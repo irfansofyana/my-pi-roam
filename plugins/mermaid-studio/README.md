@@ -6,7 +6,6 @@ Draw Mermaid diagrams in Pi Roam: a live studio beside the chat, a section in th
 
 - **Mermaid diagrams** (kind `mermaid-studio.diagram`): a Mermaid diagram the people and the agents write together, one live text several editors type into at once. Each has its **studio** view: the drawn diagram, the code editor, or both; copy the diagram (SVG) or its code; download SVG, PNG or `.mmd`; zoom and go fullscreen; start from a template (flowchart, sequence, class, state, ER, gantt, pie, journey, mindmap, timeline, git graph, quadrant).
 - **A side pane in a session** (`mermaid-studio.pane`): open it from the session area's "+" menu to keep the studio beside the chat while talking with the session's agent. Its first screen lists the diagrams the reader sees there and makes a new one in Global.
-- **A Mermaid section in the coding rail** (below Places): the diagrams in Global, each row opening its studio, and **New diagram**.
 - **The `mermaid_render` direct tool**: the agent draws a Mermaid diagram inline in the chat, as its call's card, with its code one copy away.
 - **Agent tools for the kind** (behind code mode, `mermaid_studio__diagram`): `make`, `read`, `write`, `edit`. Writing a diagram's code updates every open studio at once (the live text).
 
@@ -26,7 +25,7 @@ Elanor's `Diagram` draws the Mermaid source with the page's own **Pele** engine 
 | `studio.tsx` | The studio: modes, toolbar, templates, copy and download |
 | `mermaid-diagram.tsx` | `Diagram` wrapped to read its drawn SVG back for copy and download |
 | `templates.ts` | The starting templates |
-| `rail.tsx`, `side-pane.tsx`, `tool-cards.tsx` | The rail section, the side pane and the `mermaid_render` card |
+| `side-pane.tsx`, `tool-cards.tsx`, `tools.ts` | The side pane, the `mermaid_render` card, shared names |
 
 ## Development
 

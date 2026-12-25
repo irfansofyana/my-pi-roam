@@ -1,6 +1,6 @@
 # Mermaid Studio — `mermaid-studio`
 
-Draw Mermaid diagrams in Pi Roam: a live studio in the coding rail and beside the chat, with agent tools that read, edit and render diagrams.
+Draw Mermaid diagrams in Pi Roam: a live studio beside the chat, with agent tools that read, edit and render diagrams.
 
 - **Source:** `plugins/mermaid-studio/` in this repository
 - **Plugin name:** `mermaid-studio`
@@ -11,7 +11,7 @@ Draw Mermaid diagrams in Pi Roam: a live studio in the coding rail and beside th
 
 ### The studio (a diagram's view)
 
-Opened from the coding rail's **Mermaid** section or a diagram's link. Three modes:
+Opened from a diagram's link or its mention. Three modes:
 
 | Mode | Shows |
 | --- | --- |
@@ -32,10 +32,6 @@ Elanor's `Diagram` (`@earendil-works/elanor-markdown/react`) draws the Mermaid s
 
 `mermaid-studio.pane` — in a session, open it from the session area's **+** menu to keep the studio beside the chat while you talk with the session's agent. Its start screen lists the diagrams you see there (the session's and those coming down from Global) and **New diagram** makes one in Global.
 
-### Coding rail section
-
-Below Places: the diagrams in Global (Pi root), each row opening its studio, and **New diagram**.
-
 ### Agent tools
 
 - **`mermaid_render`** (direct tool): `{ code, title? }` — draws a Mermaid diagram inline in the chat, as the call's card, with its code one copy away.
@@ -54,7 +50,7 @@ Below Places: the diagrams in Global (Pi root), each row opening its studio, and
 | `studio.tsx` | The studio: modes, toolbar, templates, copy and download |
 | `mermaid-diagram.tsx` | `Diagram` wrapped to read its drawn SVG back out of the DOM for copy and download |
 | `templates.ts` | The starting templates |
-| `rail.tsx`, `side-pane.tsx`, `tool-cards.tsx`, `tools.ts` | The rail section, the side pane, the `mermaid_render` card, shared names |
+| `side-pane.tsx`, `tool-cards.tsx`, `tools.ts` | The side pane, the `mermaid_render` card, shared names |
 | `messages.ts` | The texts |
 | `test/server.test.ts` | `kindServer` tests: make input, read/write/edit by a writer, a viewer reads without writing |
 
