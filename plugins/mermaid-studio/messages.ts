@@ -52,6 +52,11 @@ export const messages = mermaidStudioPlugin.messages({
 		newDiagram: "New diagram",
 		newDiagramName: "Untitled diagram",
 		backToList: "All diagrams",
+		more: "More",
+		rename: "Rename",
+		renameDiagram: "Diagram name",
+		deleteDiagram: "Delete",
+		confirmDelete: (name: string) => `Delete “${name}”? This can't be undone.`,
 		loading: "Loading…",
 		// Cards
 		cardRendered: "Rendered a Mermaid diagram",

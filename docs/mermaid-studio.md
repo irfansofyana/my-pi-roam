@@ -14,6 +14,7 @@ Draw Mermaid diagrams in Pi Roam: a live studio beside the chat, with agent tool
 A Mermaid Live Editor–style workspace, opened from a diagram's link or its mention:
 
 - **Top bar**: brand, a segmented mode switch — **Diagram** / **Split** / **Code** — Templates menu and Download menu (SVG, PNG at 2×, `.mmd`), fullscreen (Esc exits).
+- **Responsive by container**: the studio follows the width of the pane it is in (CSS container queries, not the window): under 44rem the code and preview panels stack and get taller touch room; under 30rem the brand text hides, the mode segments get bigger and the template cards wrap to narrower columns.
 - **Code panel** (left in Split): the live collaborative editor (`TextEditor`, CodeMirror) with the line count and Copy code in its bar.
 - **Preview panel** (right in Split): a dotted canvas with the drawn diagram, zoom (− / % / + / reset), Copy diagram (the drawn SVG).
 - **Start gallery**: an empty diagram shows the templates as cards — flowchart, sequence, class, state, ER, gantt, pie, user journey, mindmap, timeline, git graph, quadrant chart.
@@ -26,7 +27,9 @@ Elanor's `Diagram` (`@earendil-works/elanor-markdown/react`) draws the Mermaid s
 
 ### Side pane in a session
 
-`mermaid-studio.pane` — in a session, open it from the session area's **+** menu to keep the studio beside the chat while you talk with the session's agent. Its start screen lists the diagrams you see there (the session's and those coming down from Global) and **New diagram** makes one in Global.
+`mermaid-studio.pane` — in a session, open it from the session area's **+** menu to keep the studio beside the chat while you talk with the session's agent. Its start screen lists the diagrams you see there (the session's and those coming down from Global) with **New diagram** (makes one in Global). Each row is treated like a file: its **⋯** menu has **Rename** (inline rename) and **Delete** (delete needs the workspace's Move tick, rename the Rename tick — Editor and above); a diagram's pane header shows its name with the same menu. Deleting asks to confirm and cannot be undone.
+
+**Where a diagram lives:** a diagram is a thing of kind `mermaid-studio.diagram` living in one place (workspace) — Global when made with **New diagram**, or the session's workspace when the agent makes it there. Its text is kept in Pi's store with the thing (`store.sqlite`), and the usual roles apply (Viewer reads, Participant writes).
 
 ### Agent tools
 

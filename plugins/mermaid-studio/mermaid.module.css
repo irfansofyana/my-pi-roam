@@ -7,6 +7,8 @@
 	block-size: 100%;
 	min-block-size: 0;
 	min-inline-size: 0;
+	container-type: inline-size;
+	container-name: studio;
 	background: var(--semantic-color-background-canvas);
 	color: var(--semantic-color-text-primary);
 }
@@ -132,10 +134,6 @@
 	padding: var(--semantic-dimension-space-padding-small);
 }
 
-.narrow .workspace {
-	flex-direction: column;
-}
-
 .panel {
 	display: flex;
 	flex-direction: column;
@@ -226,11 +224,18 @@
 	flex: none;
 	align-items: center;
 	justify-content: center;
+	max-inline-size: 100%;
 	margin: auto;
 }
 
 .stage figure {
+	max-inline-size: 100%;
 	margin: 0;
+}
+
+.stage figure svg {
+	max-inline-size: 100%;
+	block-size: auto;
 }
 
 .errorNote {
@@ -370,10 +375,34 @@
 	overflow: auto;
 }
 
-.paneRow {
+.paneRowWrap {
 	display: flex;
 	align-items: center;
+	gap: 2px;
+	border-radius: var(--semantic-dimension-radius-medium);
+	padding-inline-end: 2px;
+}
+
+.paneRowWrap:hover {
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.paneRowLine {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.paneRow {
+	display: flex;
+	flex: 1;
+	align-items: center;
 	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
 	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
 	border: 0;
 	border-radius: var(--semantic-dimension-radius-medium);
@@ -391,13 +420,25 @@
 	color: var(--semantic-color-icon-secondary);
 }
 
-.paneRow:hover {
-	background: var(--semantic-color-background-fill-secondary);
-}
-
 .paneRow:focus-visible {
 	outline: 2px solid var(--semantic-color-focus-ring);
 	outline-offset: 1px;
+}
+
+.renameInput {
+	flex: 1;
+	min-inline-size: 0;
+	padding: 4px 6px;
+	border: 1px solid var(--semantic-color-border-primary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	outline: none;
+}
+
+.renameInput:focus {
+	border-color: var(--semantic-color-focus-ring);
 }
 
 .paneRowName {
@@ -430,9 +471,21 @@
 }
 
 .paneBackTitle {
+	min-inline-size: 0;
+	overflow: hidden;
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
 	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.paneRename {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: 4px;
+	min-inline-size: 0;
 }
 
 .paneStudio {
@@ -485,4 +538,53 @@
 
 .cardCanvas figure {
 	margin: auto;
+}
+
+/* A narrow studio (a side pane, a phone or an iPad split): the code and the preview stack, and everything gets room
+   to tap and read. Container queries, so it follows the pane the studio is in, not the window. */
+@container studio (max-width: 44rem) {
+	.workspace {
+		flex-direction: column;
+		overflow: auto;
+	}
+
+	.panel {
+		flex: none;
+		min-block-size: 16rem;
+	}
+
+	.canvas {
+		min-block-size: 12rem;
+	}
+
+	.bar {
+		row-gap: 6px;
+	}
+}
+
+@container studio (max-width: 30rem) {
+	.title {
+		display: none;
+	}
+
+	.workspace {
+		padding: var(--semantic-dimension-space-padding-x-small);
+		gap: var(--semantic-dimension-space-padding-x-small);
+	}
+
+	.panelBar {
+		min-block-size: 40px;
+	}
+
+	.segment {
+		padding: 6px 8px;
+	}
+
+	.templates {
+		grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+	}
+
+	.empty {
+		padding: var(--semantic-dimension-space-padding-small);
+	}
 }

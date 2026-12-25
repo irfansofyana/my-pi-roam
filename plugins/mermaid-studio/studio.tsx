@@ -165,7 +165,7 @@ function OpenStudio({ text, write, title }: { text: OpenText; write: Write | und
 	const lineCount = code === "" ? 0 : code.split("\n").length;
 	return (
 		<div
-			className={`${styles.studio}${narrow ? ` ${styles.narrow}` : ""}${expanded ? ` ${styles.expanded}` : ""}`}
+			className={`${styles.studio}${expanded ? ` ${styles.expanded}` : ""}`}
 			data-mermaid-studio=""
 			data-mermaid-mode={mode}
 		>
