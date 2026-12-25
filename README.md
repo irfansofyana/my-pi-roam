@@ -42,4 +42,4 @@ After an edit: apply it to the running Pi — `pi__control__plugins__apply` from
 
 ## License
 
-Add a `LICENSE` file to this repository if you want to set the terms.
+[MIT](LICENSE)
