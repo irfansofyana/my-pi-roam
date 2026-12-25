@@ -77,3 +77,15 @@ export function fieldTime(value: string): number | undefined {
 	const time = new Date(value).getTime();
 	return Number.isFinite(time) ? time : undefined;
 }
+
+const CLOCK: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
+
+/** `until` as the person reads it: the time alone today, else with its day; nothing for an indefinite snooze. */
+export function wakeLabel(until: number, now: number, language?: string): string | undefined {
+	if (until >= INDEFINITE) return undefined;
+	const date = new Date(until);
+	if (date.toDateString() === new Date(now).toDateString()) return date.toLocaleTimeString(language, CLOCK);
+	const soon = until - now < 6 * 24 * HOUR;
+	const day = soon ? ({ weekday: "short" } as const) : ({ month: "short", day: "numeric" } as const);
+	return date.toLocaleString(language, { ...day, ...CLOCK });
+}

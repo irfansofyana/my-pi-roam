@@ -4,12 +4,17 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { Components, componentOf } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailActions, RailView } from "@earendil-works/pi-roam/v1/web/coding";
+import { SessionMark } from "@earendil-works/pi-roam/v1/web/sessions";
 import { ACTIONS } from "./actions.ts";
 import { messages } from "./messages.ts";
 import { ThreadsRail } from "./rail.tsx";
+import { ThreadsSessionMark } from "./session-mark.tsx";
 
 export default defineFacet((_host, self) => {
-	self.contribute(Components, [componentOf(RailView, ThreadsRail, { replaces: true })]);
+	self.contribute(Components, [
+		componentOf(RailView, ThreadsRail, { replaces: true }),
+		componentOf(SessionMark, ThreadsSessionMark, { replaces: true }),
+	]);
 	self.contribute(CodingRailActions, ACTIONS);
 	self.contribute(Translations, messages.translations);
 });

@@ -1,9 +1,9 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "threads",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"title": "Threads",
-	"description": "A sidebar that groups sessions into Open, Working, Snoozed, Settled, Pinned and Archived, with a snooze sheet and settle in each row's menu.",
+	"description": "A sidebar that groups sessions into Open, Working, Snoozed, Settled, Pinned and Archived, with two-line rows (status, machine, project, pull requests), quick actions, a snooze sheet and New's last project.",
 	"icon": "inbox",
 	"requires": ["pi.coding", "pi.sessions"]
 }

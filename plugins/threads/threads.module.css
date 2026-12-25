@@ -18,7 +18,18 @@
 }
 
 .tabs {
-	margin-inline: calc(-1 * var(--semantic-dimension-space-padding-small));
+	/* Full-bleed divider; labels sit at the rail's text inset. */
+	margin-inline: calc(-1 * var(--rail-inset, 0px));
+	padding-inline: calc(var(--rail-inset, 0px) + var(--rail-row-start, var(--semantic-dimension-space-padding-small)));
+}
+
+.tabs :is([data-active], [aria-selected="true"]) {
+	font: var(--semantic-typography-ui-label);
+}
+
+.tabIndicator {
+	background: var(--semantic-color-text-link);
+	block-size: 2px;
 }
 
 .panel {
@@ -59,12 +70,25 @@
 	flex-direction: column;
 }
 
+/* SideNavigation's own gaps and group padding make each session far too tall; the rows carry their own rhythm. */
+.threads .groupRoot {
+	gap: 0;
+}
+
+.threads .group {
+	gap: 0;
+	padding-block-end: 0;
+}
+
+.threads .groupList {
+	gap: 0;
+}
+
 .groupLabel {
 	padding-inline: var(--rail-row-start, var(--semantic-dimension-space-padding-small))
 		var(--rail-row-end, var(--semantic-dimension-space-padding-small));
 }
 
-.groupHead,
 .fold {
 	display: flex;
 	align-items: center;
@@ -175,4 +199,277 @@
 .customInput:focus-visible {
 	outline: var(--semantic-dimension-border-width-default) solid var(--semantic-color-focus-ring);
 	outline-offset: calc(-1 * var(--semantic-dimension-border-width-default));
+}
+
+/* The SessionMark token's replacement: a 16px accent ring while working, an 8px accent dot unread, ErrorIcon
+ * failed, and an empty slot of the same size idle. */
+.markSlot {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+.markRing {
+	box-sizing: border-box;
+	inline-size: 16px;
+	block-size: 16px;
+	border: 2px solid var(--semantic-color-text-link);
+	border-radius: 50%;
+}
+
+.markDot {
+	inline-size: 8px;
+	block-size: 8px;
+	border-radius: 50%;
+	background: var(--semantic-color-text-link);
+}
+
+.markError {
+	display: inline-flex;
+	inline-size: 16px;
+	block-size: 16px;
+	color: var(--semantic-color-icon-negative);
+}
+
+.markError svg {
+	inline-size: 100%;
+	block-size: 100%;
+}
+
+/* A session's two-line row over the coding app's RailRowView: the first line holds the name and status, with the
+ * quick actions taking the status's place under a pointer; the second line holds the machine, project and pull
+ * requests. The whole row is the link and the highlight. */
+.threads :is(ul) {
+	gap: 0;
+}
+
+.sessionRow {
+	position: relative;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	column-gap: var(--semantic-dimension-space-gap-small);
+	padding-block: var(--semantic-dimension-space-gap-x-small);
+	padding-inline: var(--rail-row-start, var(--semantic-dimension-space-padding-small))
+		var(--rail-row-end, var(--semantic-dimension-space-padding-small));
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.sessionRow:has([data-active]) {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.sessionRow:has([data-coding-row]:focus-visible) {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	outline-offset: 0;
+}
+
+/* The coding row's own end (time, mark, ⋯) is hidden: our status and quick actions stand in its right column. Its
+ * fill, padding and focus belong to this row. Its line goes static so the link covers the whole row. */
+.main {
+	grid-area: 1 / 1;
+	min-inline-size: 0;
+	--rail-row-start: 0px;
+	--rail-row-end: 0px;
+	--semantic-color-background-fill-ghost-neutral-hover: transparent;
+	--semantic-color-background-fill-ghost-neutral-active: transparent;
+}
+
+.main:has([data-coding-row]:focus-visible) {
+	--semantic-color-focus-halo: transparent;
+}
+
+.main > div {
+	position: static;
+	min-block-size: var(--semantic-dimension-size-small);
+}
+
+.main > div > span:last-child {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-end: var(--rail-row-end, var(--semantic-dimension-space-padding-small));
+	visibility: hidden;
+}
+
+.status,
+.quick {
+	grid-area: 1 / 2;
+	display: inline-flex;
+	align-items: center;
+	justify-content: flex-end;
+}
+
+.status {
+	gap: var(--semantic-dimension-space-gap-x-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.status[data-threads-status="failed"] {
+	color: var(--semantic-color-text-negative);
+}
+
+.status[data-threads-status="needs-you"] {
+	color: var(--semantic-color-text-primary);
+}
+
+.about {
+	grid-column: 1 / -1;
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	min-inline-size: 0;
+	min-block-size: var(--semantic-dimension-size-icon);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-weight: 400;
+}
+
+.sessionRow > [data-error-line] {
+	grid-column: 1 / -1;
+}
+
+.place {
+	display: inline-flex;
+	flex: 1;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+}
+
+.machine,
+.project {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+	white-space: nowrap;
+}
+
+.machine {
+	flex: none;
+	color: var(--semantic-color-icon-secondary);
+}
+
+.machineIcon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	inline-size: 0.95rem;
+	block-size: 0.95rem;
+}
+
+.machineIcon svg {
+	inline-size: 100%;
+	block-size: 100%;
+}
+
+.project {
+	flex: 1;
+}
+
+.machineName,
+.projectName {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.separator {
+	flex: none;
+	color: var(--semantic-color-text-secondary);
+}
+
+.pulls {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+}
+
+.about :is(a, button) {
+	position: relative;
+	z-index: 1;
+}
+
+.pullLink {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 0.25em;
+	color: var(--semantic-color-text-secondary);
+	font: inherit;
+	white-space: nowrap;
+	text-decoration: none;
+}
+
+.pullLink:hover,
+.pullLink:focus-visible {
+	color: var(--semantic-color-text-primary);
+	text-decoration: underline;
+}
+
+.pullNumber {
+	font-weight: 600;
+}
+
+/* Quick actions sit hidden but focusable until the row is hovered or focused, when they take the status's place. */
+.quick {
+	gap: var(--semantic-dimension-space-gap-x-small);
+	display: none;
+	z-index: 1;
+}
+
+.quick button {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.quick button:hover {
+	color: var(--semantic-color-text-primary);
+}
+
+@media (hover: hover) and (width >= 48rem) {
+	.sessionRow:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+
+	.quick {
+		position: absolute;
+		inset-inline-end: var(--rail-row-end, var(--semantic-dimension-space-padding-small));
+		display: inline-flex;
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	.sessionRow:is(:hover, :has(:focus-visible), :has([data-popup-open])):not(:has([data-coding-row][hidden])) > .quick {
+		position: static;
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	.sessionRow:is(:hover, :has(:focus-visible), :has([data-popup-open])) > .status {
+		display: none;
+	}
+}
+
+/* Without a pointer there is no right click either: the coding row's ⋯ stays at the row's end. */
+@media (hover: none), (width < 48rem) {
+	.sessionRow {
+		padding-inline-end: var(--semantic-dimension-size-x-large);
+	}
+
+	.main > div > span:last-child {
+		inset-inline-end: 0;
+	}
+
+	.main [data-coding-more] {
+		visibility: visible;
+		z-index: 1;
+	}
 }

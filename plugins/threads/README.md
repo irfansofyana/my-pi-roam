@@ -6,19 +6,30 @@ A sidebar for Pi Roam's coding rail that groups sessions by what they need from 
 
 ## What it adds
 
-- **A Threads tab in the coding app's rail**, beside the built-in **Projects** tab. Threads is the triage list; Projects keeps the project tree, Pinned, Search and every other section plugins contribute.
+- **A Threads tab in the coding app's rail**, beside the built-in **Projects** tab. Threads is the triage list; Projects keeps the project tree, Pinned, Search and every other section plugins contribute. The tabs sit on a full-bleed divider with their labels at the rail's text inset, a 2px accent indicator under the active one (`--semantic-color-text-link`), and the active tab in the UI-label font.
 - **Groups**, decided on the page from each session's row facts, the person's own marks, the clock and the person's open requests:
   - **Pinned**: sessions you pinned (the coding app's own `pi.coding.pinned` mark), while not snoozed or settled.
-  - **Open**: sessions in play that aren't currently working or pinned — finished, failed, idle, or with an open request. Always open.
+  - **Open**: sessions in play that aren't currently working or pinned — finished, failed, idle, or with an open request. Starts open and folds like the other groups.
   - **Working**: sessions whose agent is running, without an open request.
   - **Snoozed**: sessions put away until a time, or until you wake them.
   - **Settled**: sessions you are done with.
-  - **Archived**: archived sessions below the root, folded by default; a press restores one and opens it (where its place gives Move).
+  - **Archived**: archived sessions below the root, folded by default; a press restores one and opens it (where its place gives Move). Shown only when there are some.
+  - Every group with a count of zero is hidden (except Open, which always shows its header; when empty it says so).
+- **Two-line session rows**: the coding app's own `RailRowView` (name and link) with, at the first line's end, a **status word** — `Wakes 9:00` / `Snoozed` (indefinitely), `Needs you` (an open request), `Failed`, `Done` — nothing for a working session (the Working group says it; no second label) or an idle one. The second line has:
+  - the **machine** (`ComputerIcon` for This device, `CloudIcon` for a remote machine, with its name) and the **project** name after a dot separator (the scratch folder's name outside a project);
+  - **pull request links**: each `#<number>` and its state (`Open`, `Draft`, `Merged`, `Closed`), linking to GitHub.
+- **Clearer status marks**: the web facet overrides the sessions plugin's `SessionMark` token: a 16px accent ring (`--semantic-color-text-link`) while working, an 8px accent dot unread, an `ErrorIcon` failed (its reason in the name and tooltip), and the same empty 16px slot idle. It is the mark at the coding row's end; Threads adds no second mark or Working label in the meta line.
+- **Quick actions** overlay the row's end under the pointer or keyboard focus: **Snooze** and **Settle**, or **Wake** / **Reopen** on parked sessions (hidden on touch devices, where the row menu carries them). The whole two-line row is the click target with its hover/selection fill across both lines; the meta line is smaller type than the name.
 - **Per-person filing marks** (`threads.filed`, `threads.filed-at`, `threads.snoozed-until`, `threads.failed-before`): private to each person, kept by Pi's things layer, so groups follow you across devices and other people in a shared workspace never see them.
-- **Row menu items** on every session row, in the Threads tab and the project tree alike: **Snooze…**, **Wake** / **Reopen**, **Settle**. Pin / Unpin is the coding app's own.
-  - **Snooze…** opens a sheet with the quick choices (30 minutes, 1 hour, tomorrow 9:00, next Monday 9:00, indefinitely), spans **In 1–24 hours** and **In 1–14 days**, and a **custom date and time** (`datetime-local`). A quick choice whose time an earlier one already gives is left out (on a Sunday, "next Monday" is tomorrow).
+- **Row menu items** on every session row, in both tabs: **Snooze…** (a sheet: 30 minutes, 1 hour, tomorrow 9:00, next Monday 9:00, indefinitely; In 1–24 hours; In 1–14 days; custom date and time), **Wake** / **Reopen**, **Settle**. Pin / Unpin is the coding app's own.
 - **New** starts the start screen in the project of your last made session (falling back to the rail's root) when a session can start there; the add sheet otherwise.
 - **Automatic return**: a snoozed session comes back to Open at its time (or early if it fails or asks you something since); a settled session comes back when it gets a new message.
+
+## Pull requests
+
+- A session gets a pull request when one of its agents runs `gh pr create|edit|merge|…` naming it (the URL printed by `create`/`edit`, or the URL typed after the command), or when a person sends its GitHub PR link in a message. A `gh pr list`/`status`/`search`/`api` beside it is ignored.
+- The **worker** finds these from shell tool results and user messages and tells the server (`SessionPulls.found`), with the machine the conversation worked on; a command that can change state (`edit`, `ready`, `merge`, `close`, `reopen`) marks stored states due again.
+- The **server** reads due pull requests with `gh pr view <url> --json title,state,isDraft` on that machine (`gh` must be signed in there), refreshing every 5 minutes while open or draft, hourly when closed, and never once merged. Refusals leave the row as it was and retry when due. Rows are forgotten when the session is removed.
 
 ## Behaviour
 
@@ -30,25 +41,26 @@ A sidebar for Pi Roam's coding rail that groups sessions by what they need from 
 
 ## Not here yet
 
-- Two-line session rows (machine, project badge, pull requests) and hover quick **Snooze · Settle** / **Wake · Reopen** buttons — rows are the coding app's one-line `RailRowView` with actions in the right-click menu.
-- Pull request tracking with the GitHub CLI (the reference's worker facet).
-- Waking a snooze when an [Automation](https://github.com/dbachelder/pi-roam-automation) wait ends (depends on that plugin).
+- Waking a snooze when an [Automation](https://github.com/dbachelder/pi-roam-automation) wait ends (depends on that plugin; our own Automations plugin has no waits).
 
 ## Files
 
 | File | Role |
 | --- | --- |
 | `plugin.json`, `plugin.ts`, `web-plugin.ts` | The manifest and the name makers |
-| `contract.ts` | The four marks and the eight Selections the sidebar reads |
-| `server.ts` | `serveMarks` and `serveSelections` |
+| `contract.ts` | The four marks, the eight Selections, `Pull`, `SessionPulls` |
+| `server.ts`, `pulls-server.ts` | `serveMarks`, `serveSelections`, the pull request store and `SessionPulls` (`gh pr view`, cleanup on `SessionRemoved`) |
+| `worker.ts`, `pulls.ts` | The worker hooks finding pull requests in shell commands and messages; the pure parsing/due rules |
 | `grouping.ts` | Pure grouping rules (`groupOf`, `grouped`, `nextWake`, `returnedAt`) |
-| `filing.ts`, `presets.ts` | The mark writes and the snooze times (quick choices, spans, custom field) |
+| `filing.ts`, `presets.ts` | The mark writes and the snooze times (quick choices, spans, custom field, wake labels) |
 | `asking.ts`, `snooze-sheet.tsx` | The snooze sheet's ask store and UI |
 | `marks-held.ts` | Holds `MyMarks` for the rail's menu items |
 | `use-waiting.ts`, `use-now.ts` | The person's open requests and the ticking clock |
 | `actions.ts` | The row-menu items (`CodingRailActions`) |
-| `rail.tsx`, `threads.tsx`, `threads.module.css` | The rail replacement (tabs, New, Projects sections), the Threads tab, Archived and the sheet |
-| `web.tsx` | The web facet: replaces `RailView`, contributes the actions and texts |
+| `session-row.tsx`, `pull-links.tsx` | The two-line row (status, machine · project, quick actions) and the pull request links and their refresh |
+| `rail.tsx`, `threads.tsx`, `screen.ts`, `threads.module.css` | The rail replacement (tabs, New, Projects sections), the Threads tab, Archived and the sheet |
+| `session-mark.tsx` | The `SessionMark` token replacement (ring / dot / ErrorIcon / slot) |
+| `web.tsx` | The web facet: replaces `RailView` and `SessionMark`, contributes the actions and texts |
 
 ## Development
 
@@ -56,5 +68,8 @@ A sidebar for Pi Roam's coding rail that groups sessions by what they need from 
 cd ~/repos/my-pi-roam
 npm run format
 npm run check
-npm test
+npm test          # server/pure tests
+npm run test:page # page stand-in tests (jsdom)
 ```
+
+Tests: pure rules (`test/grouping.test.ts`, `filing.test.ts`, `pulls.test.ts`) and page stand-ins (`test/rail.test.tsx`: tabs, folding Open, two-line row, quick Snooze/Settle, Archived restore, pull request links and their refresh call; `test/session-mark.test.tsx`: ring, dot, ErrorIcon and idle slot).

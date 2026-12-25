@@ -2,7 +2,25 @@
 // sidebar reads. A server condition can't read the clock nor the person's open requests, so each Selection is one
 // slice and the page pools them and decides each session's group (`grouping.ts`).
 
-import { allOf, attention, bool, type EpochMs, int, marked, oneOf, unread } from "@earendil-works/pi-roam/v1";
+import {
+	allOf,
+	arr,
+	attention,
+	bool,
+	EpochMs,
+	int,
+	listOf,
+	marked,
+	method,
+	obj,
+	oneOf,
+	Server,
+	SessionId,
+	type Static,
+	str,
+	unread,
+} from "@earendil-works/pi-roam/v1";
+import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { threadsPlugin } from "./plugin.ts";
 
@@ -85,6 +103,47 @@ export const MadeSessions = threadsPlugin.selection("made", {
 
 /** Every mark the threads plugin declares. */
 export const MARKS = [Filed, FiledAt, SnoozedUntil, FailedBefore] as const;
+
+/** How GitHub has a pull request: open, a draft, merged, or closed. */
+export const PULL_STATES = ["open", "draft", "merged", "closed"] as const;
+
+/** A pull request's state (one of `PULL_STATES`). */
+export const PullState = oneOf(...PULL_STATES);
+
+/** A pull request's state (see `PullState`). */
+export type PullState = Static<typeof PullState>;
+
+/** A pull request of a session's, as GitHub last said it; `syncedAt` 0 and no title: not asked yet. */
+export const Pull = obj({
+	url: str({ min: 1, max: 300 }),
+	repo: str(),
+	number: int({ min: 1 }),
+	title: str(),
+	state: PullState,
+	syncedAt: EpochMs,
+});
+
+/** A pull request of a session's (see `Pull`). */
+export type Pull = Static<typeof Pull>;
+
+/**
+ * A session's pull requests, for whoever is present in it: its worker finds them in what its agents ran and its
+ * people linked, the page showing them asks the server to read those due again with `gh` on the machine the session
+ * worked on.
+ */
+export const SessionPulls = threadsPlugin.remote("pulls", {
+	version: 1,
+	params: { session: SessionId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { pulls: listOf(Pull) },
+	methods: {
+		/** The session's agents, on `machine`, worked on `urls`; `changed`: what is stored may be out of date. */
+		found: method(obj({ urls: arr(str({ max: 300 }), { max: 50 }), machine: MachineId, changed: bool() })),
+		/** Reads the pull requests that are due (`dueAt`) from GitHub again. */
+		refresh: method(obj({})),
+	},
+});
 
 /** Every Selection the threads plugin registers. */
 export const SELECTIONS = [

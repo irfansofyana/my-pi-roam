@@ -1,7 +1,8 @@
 // The Threads tab: the sessions anywhere below the rail's root, grouped by what they need from the person, and the
 // archived sessions below it. Each Selection is one slice of the stored marks and row facts; the page pools them into
 // the groups (`grouping.ts`), as a server condition can't read the clock nor the person's open requests. A row is the
-// coding app's own `RailRowView`, so opening, the row menu, dragging and the session's status mark stay the app's.
+// coding app's own `RailRowView` with our second line and quick actions (`session-row.tsx`), so opening, the row
+// menu, dragging and the session's status mark stay the app's.
 
 import { Button, SideNavigation } from "@earendil-works/elanor-react";
 import {
@@ -26,8 +27,8 @@ import {
 	useSelection,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
-import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
-import { memo, useEffect, useId, useMemo, useRef } from "react";
+import type { RailModel } from "@earendil-works/pi-roam/v1/web/coding";
+import { useEffect, useId, useRef } from "react";
 import {
 	PinnedSessions,
 	ReturnedSessions,
@@ -41,6 +42,7 @@ import { giveBack } from "./filing.ts";
 import { filingOf, type Group, grouped, nextWake, returnedAt, type Waiting } from "./grouping.ts";
 import { messages } from "./messages.ts";
 import { RAIL_SCREEN } from "./screen.ts";
+import { type Machines, SessionRow, useMachineNames } from "./session-row.tsx";
 import styles from "./threads.module.css";
 import { useNow } from "./use-now.ts";
 import { useWaiting } from "./use-waiting.ts";
@@ -51,7 +53,6 @@ type AnyList = ReturnType<typeof useSelection<WorkspaceId>>;
 type ArchivedHold = ReturnType<typeof useArchived>;
 
 const NO_READ = [] as const;
-const ARCHIVED_READ = ["info"] as const;
 
 /** The person's folds, kept on this device; `null`: as the group starts. */
 const Folds = threadsWeb.pageSlot("fold", {
@@ -59,8 +60,8 @@ const Folds = threadsWeb.pageSlot("fold", {
 	stored: { version: 1, schema: nullable(bool()) },
 });
 
-/** The groups that start open; Open is always open, Snoozed, Settled and Archived start folded. */
-const STARTS_OPEN: ReadonlySet<Group> = new Set(["pinned", "working"]);
+/** The groups that start open; Open, Pinned and Working start open, Snoozed, Settled and Archived start folded. */
+const STARTS_OPEN: ReadonlySet<Group> = new Set(["open", "pinned", "working"]);
 
 const rowsOf = (list: AnyList): readonly Row[] => (list.kind === "ready" ? list.rows : []);
 
@@ -77,31 +78,62 @@ export function Threads({ model }: { readonly model: RailModel }) {
 	const snoozed = useSelection(SnoozedSessions, options);
 	const settled = useSelection(SettledSessions, options);
 	const archived = useArchived(root, RAIL_SCREEN);
+	const machines = useMachineNames(root);
 	const lists: readonly AnyList[] = [unfiled, returned, revived, pinned, working, snoozed, settled];
 	const rows = lists.flatMap(rowsOf);
 	const waiting = useWaiting();
 	const now = useNow(nextWake(rowsOf(snoozed), Date.now()));
 	useReturns(rowsOf(snoozed), waiting, now);
 	const groups = grouped(rows, waiting, now);
+	const shared = { machines, now, waiting };
 	if (unfiled.kind === "unavailable") return <p className={styles.empty}>{t("unavailable")}</p>;
 	const failed = lists.find((list) => list.kind === "failed");
 	const more = nextPages(lists);
 	return (
 		<div className={styles.threads} data-threads-panel={root}>
 			{failed !== undefined && failed.kind === "failed" ? <ErrorLine text={failed.error} /> : null}
-			<GroupBlock model={model} root={root} group="pinned" label={t("pinned")} rows={groups.pinned} />
+			{groups.pinned.length > 0 ? (
+				<GroupBlock model={model} root={root} group="pinned" label={t("pinned")} rows={groups.pinned} {...shared} />
+			) : null}
 			<GroupBlock
 				empty={t("emptyOpen")}
 				label={t("open")}
 				model={model}
-				open
 				root={root}
 				group="open"
 				rows={groups.open}
+				{...shared}
 			/>
-			<GroupBlock model={model} root={root} group="working" label={t("working")} rows={groups.working} />
-			<GroupBlock model={model} root={root} group="snoozed" label={t("snoozed")} rows={groups.snoozed} />
-			<GroupBlock model={model} root={root} group="settled" label={t("settled")} rows={groups.settled} />
+			{groups.working.length > 0 ? (
+				<GroupBlock
+					model={model}
+					root={root}
+					group="working"
+					label={t("working")}
+					rows={groups.working}
+					{...shared}
+				/>
+			) : null}
+			{groups.snoozed.length > 0 ? (
+				<GroupBlock
+					model={model}
+					root={root}
+					group="snoozed"
+					label={t("snoozed")}
+					rows={groups.snoozed}
+					{...shared}
+				/>
+			) : null}
+			{groups.settled.length > 0 ? (
+				<GroupBlock
+					model={model}
+					root={root}
+					group="settled"
+					label={t("settled")}
+					rows={groups.settled}
+					{...shared}
+				/>
+			) : null}
 			<ArchivedBlock root={root} archived={archived} />
 			{more === undefined ? null : <MoreButton label={t("more")} more={more} />}
 		</div>
@@ -158,38 +190,42 @@ type GroupBlockProps = {
 	readonly group: Group;
 	readonly label: string;
 	readonly rows: readonly Row[];
-	/** Always open: Open has no fold. */
-	readonly open?: boolean;
 	/** Said under the heading while the group is open and has no rows. */
 	readonly empty?: string;
+	readonly machines: Machines;
+	readonly waiting: Waiting;
+	readonly now: number;
 };
 
-/** One group under its heading: a fold (or the always-open Open group), its count, and its session rows. */
-function GroupBlock({ model, root, group, label, rows, open: alwaysOpen = false, empty }: GroupBlockProps) {
+/** One group under its heading: its fold, its count, and its session rows. */
+function GroupBlock({ model, root, group, label, rows, empty, machines, waiting, now }: GroupBlockProps) {
 	const id = useId();
 	const [chosen, setChosen] = usePageSlot(Folds, `${root} ${group}`);
-	const open = alwaysOpen || (chosen ?? STARTS_OPEN.has(group));
+	const open = chosen ?? STARTS_OPEN.has(group);
 	return (
-		<SideNavigation.Root aria-labelledby={id} data-threads-group={group}>
+		<SideNavigation.Root aria-labelledby={id} className={styles.groupRoot} data-threads-group={group}>
 			<SideNavigation.Group aria-labelledby={id} className={styles.group} role="group">
 				<SideNavigation.GroupLabel className={styles.groupLabel} id={id}>
-					{alwaysOpen ? (
-						<span className={styles.groupHead}>
-							<span className={styles.groupName}>{label}</span>
-							<span className={styles.count}>{rows.length}</span>
+					<button aria-expanded={open} className={styles.fold} onClick={() => setChosen(!open)} type="button">
+						<KeyboardArrowDownIcon className={styles.chevron} />
+						<span className={styles.groupName}>{label}</span>
+						<span className={styles.count} data-threads-count="">
+							{rows.length}
 						</span>
-					) : (
-						<button aria-expanded={open} className={styles.fold} onClick={() => setChosen(!open)} type="button">
-							<KeyboardArrowDownIcon className={styles.chevron} />
-							<span className={styles.groupName}>{label}</span>
-							<span className={styles.count}>{rows.length}</span>
-						</button>
-					)}
+					</button>
 				</SideNavigation.GroupLabel>
 				{open && rows.length > 0 ? (
-					<SideNavigation.List>
+					<SideNavigation.List className={styles.groupList}>
 						{rows.map((row) => (
-							<SessionItem key={row.row} model={model} row={row} />
+							<SessionItem
+								asks={waiting.has(row.row)}
+								group={group}
+								key={row.row}
+								machines={machines}
+								model={model}
+								now={now}
+								row={row}
+							/>
 						))}
 					</SideNavigation.List>
 				) : null}
@@ -199,37 +235,27 @@ function GroupBlock({ model, root, group, label, rows, open: alwaysOpen = false,
 	);
 }
 
-/** One session's row, made again only when what it shows changes. */
-const SessionItem = memo(function SessionItem({ row, model }: { readonly row: Row; readonly model: RailModel }) {
-	const railRow = useMemo(() => railRowOf(row), [row]);
+/** One session's item: its two-line row (`session-row.tsx`) on a rail row of the coding app's own. */
+function SessionItem({
+	model,
+	machines,
+	row,
+	group,
+	asks,
+	now,
+}: {
+	readonly model: RailModel;
+	readonly machines: Machines;
+	readonly row: Row;
+	readonly group: Group;
+	readonly asks: boolean;
+	readonly now: number;
+}) {
 	return (
 		<SideNavigation.Item data-threads-item={row.row}>
-			<RailRowView model={model} row={railRow} />
+			<SessionRow asks={asks} group={group} machines={machines} model={model} now={now} row={row} />
 		</SideNavigation.Item>
 	);
-});
-
-/**
- * A Selection's row as the rail's row: present (a Selection lists only rows its reader is present in) with the row's
- * facts and marks; its path its parent and itself, all a Selection's row names (`RailRow`).
- */
-function railRowOf(row: Row): RailRow {
-	return {
-		kind: "workspace",
-		workspace: row.row,
-		workspaceKind: row.kind,
-		name: row.name,
-		path: [row.parent, row.row],
-		presence: {
-			kind: "present",
-			touchedAt: row.touchedAt,
-			attention: row.attention,
-			summary: row.summary,
-			marks: row.marks,
-		},
-		// A Selection's row says nothing of the place's own access: no mark here.
-		access: undefined,
-	};
 }
 
 /** The Archived group: the archived sessions below the root, folded by default; a click restores one and opens it. */
@@ -239,26 +265,27 @@ function ArchivedBlock({ root, archived }: { readonly root: WorkspaceId; readonl
 	const [chosen, setChosen] = usePageSlot(Folds, `${root} archived`);
 	const open = chosen ?? false;
 	const rows = archived.kind === "ready" ? archived.rows.filter((row) => row.kind === SessionWorkspace.name) : [];
+	if (archived.kind === "loading" || (archived.kind === "ready" && rows.length === 0)) return null;
 	return (
-		<SideNavigation.Root aria-labelledby={id} data-threads-group="archived">
+		<SideNavigation.Root aria-labelledby={id} className={styles.groupRoot} data-threads-group="archived">
 			<SideNavigation.Group aria-labelledby={id} className={styles.group} role="group">
 				<SideNavigation.GroupLabel className={styles.groupLabel} id={id}>
 					<button aria-expanded={open} className={styles.fold} onClick={() => setChosen(!open)} type="button">
 						<KeyboardArrowDownIcon className={styles.chevron} />
 						<span className={styles.groupName}>{t("archived")}</span>
-						<span className={styles.count}>{rows.length}</span>
+						<span className={styles.count} data-threads-count="">
+							{rows.length}
+						</span>
 					</button>
 				</SideNavigation.GroupLabel>
 				{open ? (
-					archived.kind === "loading" ? null : archived.kind === "unavailable" ? (
+					archived.kind === "unavailable" ? (
 						<p className={styles.empty}>{t("unavailable")}</p>
 					) : archived.kind === "failed" ? (
 						<ErrorLine text={archived.error} />
-					) : rows.length === 0 ? (
-						<p className={styles.empty}>{t("emptyArchived")}</p>
 					) : (
 						<>
-							<SideNavigation.List>
+							<SideNavigation.List className={styles.groupList}>
 								{rows.map((row) => (
 									<ArchivedItem key={row.workspace} row={row} />
 								))}
@@ -279,7 +306,7 @@ function ArchivedBlock({ root, archived }: { readonly root: WorkspaceId; readonl
 function ArchivedItem({ row }: { readonly row: ArchivedRow }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
-	const place = useWorkspace(row.parent, ARCHIVED_READ);
+	const place = useWorkspace(row.parent, NO_READ);
 	const held = place.kind === "ready" ? place.held : undefined;
 	const action = useAction(held);
 	const move = held?.can.move;

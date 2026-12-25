@@ -53,7 +53,7 @@ export function ThreadsRail({ model }: { readonly model: RailModel }) {
 				<Tabs.List aria-label={t("views")} className={styles.tabs}>
 					<Tabs.Tab value="threads">{t("threads")}</Tabs.Tab>
 					<Tabs.Tab value="projects">{t("projects")}</Tabs.Tab>
-					<Tabs.Indicator />
+					<Tabs.Indicator className={styles.tabIndicator} />
 				</Tabs.List>
 				<Tabs.Panel value="threads" className={styles.panel}>
 					<Threads model={model} />

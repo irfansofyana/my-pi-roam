@@ -15,6 +15,7 @@ import {
 	nextMondayAtNine,
 	quickChoices,
 	tomorrowAtNine,
+	wakeLabel,
 } from "../presets.ts";
 
 const HOUR = 3_600_000;
@@ -185,5 +186,12 @@ describe("snooze choices", () => {
 		assert.equal(fieldValue(atTime), "2026-05-09T14:05");
 		assert.equal(fieldTime("2026-05-09T14:05"), atTime);
 		assert.equal(fieldTime(""), undefined);
+	});
+
+	it("labels a wake by time today, by day later, and nothing indefinitely", () => {
+		const now = new Date(2026, 0, 5, 10, 0).getTime();
+		assert.match(wakeLabel(new Date(2026, 0, 5, 21, 30).getTime(), now, "en-US") ?? "", /9:30/);
+		assert.match(wakeLabel(new Date(2026, 0, 6, 9, 0).getTime(), now, "en-US") ?? "", /9:00/);
+		assert.equal(wakeLabel(INDEFINITE, now), undefined);
 	});
 });
