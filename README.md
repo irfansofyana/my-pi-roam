@@ -1,0 +1,45 @@
+# my-pi-roam
+
+My [Pi Roam](https://pi.dev) plugins: one repository, each plugin in its own folder under `plugins/`.
+
+## Plugins
+
+| Plugin | Name | What it does | Folder |
+| --- | --- | --- | --- |
+| [Web tools](docs/web-tools.md) | `web-tools` | `web_search` and `web_fetch` agent tools through Tavily and Exa, with per-place switches and API keys saved encrypted in Pi's vault | [`plugins/web-tools/`](plugins/web-tools/) |
+
+Each plugin's `README.md` is the source of truth for its latest behaviour; the pages in `docs/` explain each one in full.
+
+## Installing on a Pi
+
+This repository is a plugin suite: the whole repo is **one plugin source**, and Pi Roam discovers every plugin folder under `plugins/*`. On the machine Pi runs on:
+
+```sh
+pi-roam plugin install git:github.com/irfansofyana/my-pi-roam
+```
+
+Or from a local checkout: `pi-roam plugin install /full/path/to/my-pi-roam`. In the app: **Settings → Plugins** and add the source; from a session an agent can do it with `pi__control__plugins__install`.
+
+## Adding a plugin
+
+A plugin is a folder under `plugins/<name>/` with its own `plugin.json`, `plugin.ts` and facets (`server.ts`, `worker.ts`, `web.tsx`, …). The root `package.json` declares `"chord": { "plugins": ["plugins/*"] }`, so every folder there is picked up on the next Apply. Add its contract to `exports` in the root `package.json`:
+
+```json
+"./<name>/contract": "./plugins/<name>/contract.ts"
+```
+
+## Developing
+
+```sh
+npm install --ignore-scripts --legacy-peer-deps
+npm run format
+npm run check     # tsc, Biome, pi-roam plugin check
+npm test          # server tests (node --test with /v1/testing/register)
+npm run test:page # page tests (*.test.tsx), where a plugin has any
+```
+
+After an edit: apply it to the running Pi — `pi__control__plugins__apply` from a session, or **Apply** on the Plugins page. Pi Roam's docs live in the docs plugin's tools (`pi__docs__tools`): start at `pi:pi-roam`, then `pi:writing-plugins`, `pi:plugins` and `pi:recipes`.
+
+## License
+
+Add a `LICENSE` file to this repository if you want to set the terms.
