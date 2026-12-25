@@ -180,7 +180,7 @@ function OpenStudio({ text, write, title }: { text: OpenText; write: Write | und
 		const svg = exportSvg();
 		if (svg === undefined) return;
 		try {
-			download(await svgToPng(svg), `${base}.png`);
+			download(await svgToPng(svg, drawn.palette), `${base}.png`);
 		} catch {
 			note(t("copyFailed"));
 		}
@@ -506,8 +506,8 @@ function download(blob: Blob, name: string): void {
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Draws the SVG `svg` to a PNG blob at twice its size. */
-function svgToPng(svg: string): Promise<Blob> {
+/** Draws the SVG `svg` to a PNG blob at twice its size, over `palette`'s background. */
+function svgToPng(svg: string, palette: string | undefined): Promise<Blob> {
 	const box = /viewBox="\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(svg);
 	const width = Number(box?.[1] ?? 800) || 800;
 	const height = Number(box?.[2] ?? 600) || 600;
@@ -522,6 +522,11 @@ function svgToPng(svg: string): Promise<Blob> {
 				canvas.height = Math.ceil(height * scale);
 				const ctx = canvas.getContext("2d");
 				if (ctx === null) throw new Error("no canvas");
+				const background = palette === undefined ? undefined : /--pele-bg\s*:\s*([^;]+)/.exec(palette)?.[1]?.trim();
+				if (background !== undefined && background !== "") {
+					ctx.fillStyle = background;
+					ctx.fillRect(0, 0, canvas.width, canvas.height);
+				}
 				ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
 				canvas.toBlob((blob) => {
 					URL.revokeObjectURL(url);

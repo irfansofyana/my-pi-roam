@@ -16,6 +16,19 @@ export const TEMPLATES: readonly Template[] = [
   D --> B`,
 	},
 	{
+		title: "Colourful flowchart",
+		hint: "Per-node colours with classDef",
+		code: `flowchart LR
+  Plan[Plan] --> Build[Build] --> Check{Tests pass?}
+  Check -->|Yes| Ship[Ship]
+  Check -->|No| Fix[Fix]
+  Fix --> Build
+  classDef todo fill:#fff4dd,stroke:#d4a72c,color:#333
+  classDef ok fill:#d9f2e6,stroke:#2da44e,color:#1a7f37
+  class Plan,Build,Fix,Check todo
+  class Ship ok`,
+	},
+	{
 		title: "Sequence diagram",
 		hint: "Messages over time",
 		code: `sequenceDiagram

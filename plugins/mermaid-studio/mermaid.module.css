@@ -589,49 +589,59 @@
 	}
 }
 
-/* The diagram's own theme: only the drawing's Pele variables change — never the app's colours around it. */
+/* The diagram's own theme: only the drawing's Pele variables change — never the app's colours around it.
+   Light and Dark are colourful, Mermaid-style palettes: lavender nodes with purple borders (light), indigo
+   nodes with blue borders (dark); the series colours drive pie charts, git graphs and the other chart types. */
+.themeLight figure,
+.themeDark figure {
+	padding: var(--semantic-dimension-space-padding-small);
+	border-radius: var(--semantic-dimension-radius-medium);
+}
+
 .themeLight figure {
 	--pele-bg: #ffffff;
-	--pele-fg: #1f2328;
-	--pele-fg-on-light: #1f2328;
+	--pele-fg: #333333;
+	--pele-fg-on-light: #333333;
 	--pele-fg-on-dark: #ffffff;
-	--pele-muted: #656d76;
-	--pele-line: #57606a;
-	--pele-surface: #f6f8fa;
-	--pele-surface-alt: #eaeef2;
-	--pele-border: #8c959f;
-	--pele-accent: #0969da;
-	--pele-critical: #cf222e;
-	--pele-error: #cf222e;
-	--pele-series-1: #0969da;
-	--pele-series-2: #1a7f37;
-	--pele-series-3: #9a6700;
-	--pele-series-4: #8250df;
-	--pele-series-5: #bf3989;
-	--pele-series-6: #cf222e;
-	--pele-series-7: #0e8a9a;
-	--pele-series-8: #6e7781;
+	--pele-muted: #666666;
+	--pele-line: #333333;
+	--pele-surface: #ececff;
+	--pele-surface-alt: #ffffde;
+	--pele-border: #9370db;
+	--pele-accent: #9370db;
+	--pele-critical: #e45756;
+	--pele-error: #e45756;
+	--pele-series-1: #4c78a8;
+	--pele-series-2: #f58518;
+	--pele-series-3: #e45756;
+	--pele-series-4: #72b7b2;
+	--pele-series-5: #54a24b;
+	--pele-series-6: #eeca3b;
+	--pele-series-7: #b279a2;
+	--pele-series-8: #ff9da6;
+	background: #ffffff;
 }
 
 .themeDark figure {
-	--pele-bg: #0d1117;
+	--pele-bg: #1b1f27;
 	--pele-fg: #e6edf3;
 	--pele-fg-on-light: #1f2328;
 	--pele-fg-on-dark: #ffffff;
-	--pele-muted: #8b949e;
-	--pele-line: #c9d1d9;
-	--pele-surface: #161b22;
-	--pele-surface-alt: #21262d;
-	--pele-border: #30363d;
-	--pele-accent: #58a6ff;
-	--pele-critical: #ff7b72;
-	--pele-error: #ff7b72;
-	--pele-series-1: #58a6ff;
-	--pele-series-2: #3fb950;
-	--pele-series-3: #d29922;
-	--pele-series-4: #bc8cff;
-	--pele-series-5: #f778ba;
-	--pele-series-6: #ff7b72;
-	--pele-series-7: #39c5cf;
-	--pele-series-8: #8b949e;
+	--pele-muted: #9aa4b2;
+	--pele-line: #c0caf5;
+	--pele-surface: #26324d;
+	--pele-surface-alt: #3a3320;
+	--pele-border: #7aa2f7;
+	--pele-accent: #7aa2f7;
+	--pele-critical: #f7768e;
+	--pele-error: #f7768e;
+	--pele-series-1: #7aa2f7;
+	--pele-series-2: #ff9e64;
+	--pele-series-3: #f7768e;
+	--pele-series-4: #7dcfff;
+	--pele-series-5: #9ece6a;
+	--pele-series-6: #e0af68;
+	--pele-series-7: #bb9af7;
+	--pele-series-8: #ff7eb6;
+	background: #1b1f27;
 }
