@@ -8,7 +8,7 @@ import { threadsPlugin } from "./plugin.ts";
 
 /**
  * How the person filed a session: not at all, snoozed, settled, or returned (woken or taken out of Settled, so it
- * stands in the Inbox at the time it came back rather than at its last message).
+ * stands in Open at the time it came back rather than at its last message).
  */
 export const Filed = threadsPlugin.mark("filed", oneOf("", "snoozed", "settled", "returned"), "");
 
@@ -30,7 +30,7 @@ export const PinMark = { name: "pi.coding.pinned" } as const;
 const SESSIONS = { kinds: [SessionWorkspace], depth: "below" } as const;
 const NEWEST = [{ by: "touchedAt", dir: "desc" }] as const;
 
-/** Never filed, not pinned, not at work: most of the Inbox. */
+/** Never filed, not pinned, not at work: most of Open. */
 export const UnfiledSessions = threadsPlugin.selection("unfiled", {
 	...SESSIONS,
 	where: allOf(marked(Filed, ""), marked(PinMark, false), attention("none", "failed", "needs-you")),
@@ -44,7 +44,7 @@ export const ReturnedSessions = threadsPlugin.selection("returned", {
 	sort: [{ by: "mark", mark: FiledAt.name, dir: "desc" }],
 });
 
-/** Settled, then spoken in again: back in play, so the Inbox shows it. */
+/** Settled, then spoken in again: back in play, so Open shows it. */
 export const RevivedSessions = threadsPlugin.selection("revived", {
 	...SESSIONS,
 	where: allOf(marked(Filed, "settled"), unread(FiledAt, "touchedAt")),

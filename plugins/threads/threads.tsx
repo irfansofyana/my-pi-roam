@@ -59,7 +59,7 @@ const Folds = threadsWeb.pageSlot("fold", {
 	stored: { version: 1, schema: nullable(bool()) },
 });
 
-/** The groups that start open; the Inbox is always open, Snoozed, Settled and Archived start folded. */
+/** The groups that start open; Open is always open, Snoozed, Settled and Archived start folded. */
 const STARTS_OPEN: ReadonlySet<Group> = new Set(["pinned", "working"]);
 
 const rowsOf = (list: AnyList): readonly Row[] => (list.kind === "ready" ? list.rows : []);
@@ -91,13 +91,13 @@ export function Threads({ model }: { readonly model: RailModel }) {
 			{failed !== undefined && failed.kind === "failed" ? <ErrorLine text={failed.error} /> : null}
 			<GroupBlock model={model} root={root} group="pinned" label={t("pinned")} rows={groups.pinned} />
 			<GroupBlock
-				empty={t("emptyInbox")}
-				label={t("inbox")}
+				empty={t("emptyOpen")}
+				label={t("open")}
 				model={model}
 				open
 				root={root}
-				group="inbox"
-				rows={groups.inbox}
+				group="open"
+				rows={groups.open}
 			/>
 			<GroupBlock model={model} root={root} group="working" label={t("working")} rows={groups.working} />
 			<GroupBlock model={model} root={root} group="snoozed" label={t("snoozed")} rows={groups.snoozed} />
@@ -158,13 +158,13 @@ type GroupBlockProps = {
 	readonly group: Group;
 	readonly label: string;
 	readonly rows: readonly Row[];
-	/** Always open: the Inbox has no fold. */
+	/** Always open: Open has no fold. */
 	readonly open?: boolean;
 	/** Said under the heading while the group is open and has no rows. */
 	readonly empty?: string;
 };
 
-/** One group under its heading: a fold (or the always-open Inbox), its count, and its session rows. */
+/** One group under its heading: a fold (or the always-open Open group), its count, and its session rows. */
 function GroupBlock({ model, root, group, label, rows, open: alwaysOpen = false, empty }: GroupBlockProps) {
 	const id = useId();
 	const [chosen, setChosen] = usePageSlot(Folds, `${root} ${group}`);

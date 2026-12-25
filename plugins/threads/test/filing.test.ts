@@ -46,7 +46,7 @@ describe("filing a session", () => {
 		assert.equal(value(calls, PinMark.name), false);
 	});
 
-	it("gives it back to the Inbox at the time it returned", async () => {
+	it("gives it back to Open at the time it returned", async () => {
 		const { calls, set } = recorder();
 		await giveBack(set, SESSION, 999, ctx);
 		assert.equal(value(calls, Filed.name), "returned");

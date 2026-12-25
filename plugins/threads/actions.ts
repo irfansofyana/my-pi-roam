@@ -1,5 +1,5 @@
 // What the threads plugin adds to a session's row menu: Snooze (the sheet asks for the time), Wake from Snoozed,
-// Settle and Back to Inbox.
+// Settle and Reopen.
 
 import type { Context } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";

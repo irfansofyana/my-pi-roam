@@ -60,7 +60,7 @@ export function settle(set: SetMark, session: WorkspaceId, facts: SessionFacts, 
 	);
 }
 
-/** Back to the Inbox, standing at `at` (the time it returned). */
+/** Back to Open, standing at `at` (the time it returned). */
 export function giveBack(set: SetMark, session: WorkspaceId, at: number, ctx: Context): Promise<void> {
 	return write(
 		set,

@@ -37,14 +37,14 @@ const snoozed = (
 	facts({ [Filed.name]: "snoozed", [FiledAt.name]: NOW - 30 * 60_000, [SnoozedUntil.name]: until, ...extra }, over);
 
 describe("groupOf", () => {
-	it("files an idle unfiled session in the Inbox", () => {
-		assert.equal(groupOf(facts(), undefined, NOW), "inbox");
+	it("files an idle unfiled session as open", () => {
+		assert.equal(groupOf(facts(), undefined, NOW), "open");
 	});
 
 	it("puts a working session in Working unless it waits on a request", () => {
 		const working = facts({}, { attention: "working" });
 		assert.equal(groupOf(working, undefined, NOW), "working");
-		assert.equal(groupOf(working, NOW - 1_000, NOW), "inbox");
+		assert.equal(groupOf(working, NOW - 1_000, NOW), "open");
 	});
 
 	it("shows a pinned session in Pinned unless it is snoozed or settled", () => {
@@ -55,12 +55,12 @@ describe("groupOf", () => {
 
 	it("keeps a snoozed session out of sight until its time, unless it fails or asks since", () => {
 		assert.equal(groupOf(snoozed(NOW + HOUR), undefined, NOW), "snoozed");
-		assert.equal(groupOf(snoozed(NOW - 1), undefined, NOW), "inbox");
+		assert.equal(groupOf(snoozed(NOW - 1), undefined, NOW), "open");
 		// A request raised after the snooze wakes it; one already open then was put off with it.
-		assert.equal(groupOf(snoozed(NOW + HOUR), NOW - 1_000, NOW), "inbox");
+		assert.equal(groupOf(snoozed(NOW + HOUR), NOW - 1_000, NOW), "open");
 		assert.equal(groupOf(snoozed(NOW + HOUR), NOW - HOUR, NOW), "snoozed");
 		// A failure after the snooze wakes it; a failure already there when snoozed doesn't.
-		assert.equal(groupOf(snoozed(NOW + HOUR, { attention: "failed" }), undefined, NOW), "inbox");
+		assert.equal(groupOf(snoozed(NOW + HOUR, { attention: "failed" }), undefined, NOW), "open");
 		assert.equal(
 			groupOf(snoozed(NOW + HOUR, { attention: "failed" }, { [FailedBefore.name]: true }), undefined, NOW),
 			"snoozed",
@@ -70,20 +70,20 @@ describe("groupOf", () => {
 	it("settles a session until it gets a newer message or waits on a request", () => {
 		const settled = facts({ [Filed.name]: "settled", [FiledAt.name]: NOW - 1_000 });
 		assert.equal(groupOf(settled, undefined, NOW), "settled");
-		assert.equal(groupOf(settled, NOW - 500, NOW), "inbox");
+		assert.equal(groupOf(settled, NOW - 500, NOW), "open");
 		assert.equal(
 			groupOf(
 				facts({ [Filed.name]: "settled", [FiledAt.name]: NOW - HOUR }, { touchedAt: at(NOW - 1) }),
 				undefined,
 				NOW,
 			),
-			"inbox",
+			"open",
 		);
 	});
 
 	it("reads a returned session as an unfiled one, standing where it returned", () => {
 		const back = facts({ [Filed.name]: "returned", [FiledAt.name]: NOW - 10_000 });
-		assert.equal(groupOf(back, undefined, NOW), "inbox");
+		assert.equal(groupOf(back, undefined, NOW), "open");
 	});
 });
 
@@ -108,9 +108,9 @@ describe("grouped", () => {
 			row(3, { attention: "working", touchedAt: at(NOW - 2) }),
 		];
 		const g = grouped(rows, new Map([[3 as never, NOW - 1]]), NOW);
-		// Session 3 waits on a request, so it is in the Inbox rather than Working.
+		// Session 3 waits on a request, so it is in Open rather than Working.
 		assert.deepEqual(
-			g.inbox.map((r) => r.row),
+			g.open.map((r) => r.row),
 			[2, 3, 1],
 		);
 		assert.equal(g.working.length, 0);

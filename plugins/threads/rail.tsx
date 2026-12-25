@@ -1,4 +1,4 @@
-// The coding app's rail with two tabs: Threads (the inbox sidebar, `threads.tsx`) and Projects (every section the
+// The coding app's rail with two tabs: Threads (the triage sidebar, `threads.tsx`) and Projects (every section the
 // coding app and other plugins contribute). Replacing `RailView` replaces its "+ New" too, so that is drawn here.
 
 import { Button, Heading, Stack, Tabs } from "@earendil-works/elanor-react";
