@@ -1,21 +1,32 @@
-// The studio: a diagram's live Mermaid code and the diagram the page's engine draws, one of three modes (the diagram,
-// the code editor, or both), a toolbar to copy, download, zoom and go fullscreen, and templates to start from. Used by
-// the diagram kind's view and by its side pane beside a session's chat.
+// The studio: a Mermaid editor and its preview beside each other (Mermaid Live Editor's two panes), with a top bar
+// holding the mode switch (Diagram / Split / Code), templates and download, a zoomable dotted preview canvas and the
+// page's own collaborative code editor. Used by the diagram kind's view and by its side pane beside a session's chat.
 
-import { Button, Text } from "@earendil-works/elanor-react";
+import { Button, IconButton } from "@earendil-works/elanor-react";
 import type { CollabText } from "@earendil-works/pi-roam/v1/web";
 import {
 	type Access,
+	CodeIcon,
+	CompressIcon,
+	DownloadIcon,
+	DrawIcon,
 	ErrorLine,
+	Menu,
+	OpenInFullIcon,
 	TextEditor,
 	useAction,
 	useCollabText,
 	useErrorText,
 	useMessages,
 	useNarrowViewport,
+	usePopup,
+	ViewColumn2Icon,
+	VisibilityIcon,
+	WarningIcon,
 } from "@earendil-works/pi-roam/v1/web";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ComponentType, useCallback, useEffect, useRef, useState } from "react";
 import { type DiagramKind, DiagramText } from "./contract.ts";
+import styles from "./mermaid.module.css";
 import { type Drawn, MermaidDiagram } from "./mermaid-diagram.tsx";
 import { messages } from "./messages.ts";
 import { TEMPLATES, type Template } from "./templates.ts";
@@ -29,6 +40,17 @@ type OpenText = Extract<CollabText, { readonly kind: "open" }>;
 
 /** What the studio shows: the diagram, the code, or both. */
 type Mode = "diagram" | "split" | "code";
+
+/** The mode switch's choices, in order. */
+const MODES: readonly {
+	readonly mode: Mode;
+	readonly label: "modeDiagram" | "modeSplit" | "modeCode";
+	readonly Icon: ComponentType;
+}[] = [
+	{ mode: "diagram", label: "modeDiagram", Icon: VisibilityIcon },
+	{ mode: "split", label: "modeSplit", Icon: ViewColumn2Icon },
+	{ mode: "code", label: "modeCode", Icon: CodeIcon },
+];
 
 /** The studio over `read` and `write`: nothing for a reader without Read. */
 export function Studio({
@@ -73,14 +95,14 @@ function OpenStudio({ text, write, title }: { text: OpenText; write: Write | und
 	const { t } = useMessages(messages);
 	const code = useTextString(text.session);
 	const narrow = useNarrowViewport();
-	const [mode, setMode] = useState<Mode>("diagram");
+	const [mode, setMode] = useState<Mode>(() => (narrow ? "diagram" : "split"));
 	const [zoom, setZoom] = useState(1);
 	const [expanded, setExpanded] = useState(false);
 	const [flash, setFlash] = useState<string | undefined>(undefined);
-	const [downloads, setDownloads] = useState(false);
-	const [templates, setTemplates] = useState(false);
 	const [pending, setPending] = useState<Template | undefined>(undefined);
 	const [drawn, setDrawn] = useState<Drawn>({ svg: undefined, state: undefined });
+	const templatesPopup = usePopup();
+	const downloadPopup = usePopup();
 	const action = useAction(write);
 	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	const onDrawn = useCallback((next: Drawn) => {
@@ -131,190 +153,253 @@ function OpenStudio({ text, write, title }: { text: OpenText; write: Write | und
 		if (write === undefined) return;
 		void action.run((ctx) => write.writeText({ code: template.code }, ctx));
 		setPending(undefined);
-		setTemplates(false);
+	};
+	const pickTemplate = (template: Template) => {
+		if (code.trim() === "") apply(template);
+		else setPending(template);
 	};
 	const showCode = mode === "code" || mode === "split";
 	const showDiagram = mode === "diagram" || mode === "split";
 	const canWrite = write !== undefined;
+	const empty = code.trim() === "";
+	const lineCount = code === "" ? 0 : code.split("\n").length;
 	return (
 		<div
+			className={`${styles.studio}${narrow ? ` ${styles.narrow}` : ""}${expanded ? ` ${styles.expanded}` : ""}`}
 			data-mermaid-studio=""
 			data-mermaid-mode={mode}
-			style={{
-				display: "flex",
-				flexDirection: "column",
-				gap: 8,
-				height: "100%",
-				minHeight: 0,
-				padding: 8,
-				boxSizing: "border-box",
-				...(expanded
-					? { position: "fixed", inset: 0, zIndex: 1000, background: "Canvas", color: "CanvasText" }
-					: {}),
-			}}
 		>
-			<div data-mermaid-toolbar="" style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-				{(["diagram", "split", "code"] as const).map((each) => (
-					<Button
-						key={each}
-						density="compact"
-						hierarchy={mode === each ? "primary" : "tertiary"}
-						data-mermaid-mode-button={each}
-						onClick={() => setMode(each)}
-					>
-						{t(each === "diagram" ? "modeDiagram" : each === "split" ? "modeSplit" : "modeCode")}
-					</Button>
-				))}
-				{showDiagram ? (
-					<>
-						<Button
-							density="compact"
-							hierarchy="tertiary"
-							onClick={() => setZoom((now) => Math.max(0.25, now - 0.25))}
-						>
-							{t("zoomOut")}
-						</Button>
-						<Button
-							density="compact"
-							hierarchy="tertiary"
-							onClick={() => setZoom((now) => Math.min(4, now + 0.25))}
-						>
-							{t("zoomIn")}
-						</Button>
-						<Button density="compact" hierarchy="tertiary" onClick={() => setZoom(1)}>
-							{t("zoomReset")}
-						</Button>
-					</>
-				) : null}
-				<Button
-					density="compact"
-					hierarchy="tertiary"
-					disabled={drawn.svg === undefined}
-					data-mermaid-copy={""}
-					onClick={() => drawn.svg !== undefined && void copy(drawn.svg)}
-				>
-					{t("copyDiagram")}
-				</Button>
-				<Button density="compact" hierarchy="tertiary" data-mermaid-copy-code={""} onClick={() => void copy(code)}>
-					{t("copyCode")}
-				</Button>
-				<Button density="compact" hierarchy="tertiary" onClick={() => setDownloads((now) => !now)}>
-					{t("download")}
-				</Button>
-				{canWrite ? (
-					<Button density="compact" hierarchy="tertiary" onClick={() => setTemplates((now) => !now)}>
-						{templates ? t("hideTemplates") : t("templates")}
-					</Button>
-				) : null}
-				<Button density="compact" hierarchy="tertiary" onClick={() => setExpanded((now) => !now)}>
-					{expanded ? t("exitFullscreen") : t("fullscreen")}
-				</Button>
-				{flash === undefined ? null : <Text data-mermaid-flash="">{flash}</Text>}
-			</div>
-			{downloads ? (
-				<div data-mermaid-downloads="" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-					<Button density="compact" hierarchy="tertiary" disabled={drawn.svg === undefined} onClick={downloadSvg}>
-						{t("downloadSvg")}
-					</Button>
-					<Button
-						density="compact"
-						hierarchy="tertiary"
-						disabled={drawn.svg === undefined}
-						onClick={() => void downloadPng()}
-					>
-						{t("downloadPng")}
-					</Button>
-					<Button density="compact" hierarchy="tertiary" onClick={downloadMmd}>
-						{t("downloadMmd")}
-					</Button>
+			<div className={styles.bar} data-mermaid-toolbar="">
+				<div className={styles.brand}>
+					<span className={styles.mark}>
+						<DrawIcon />
+					</span>
+					<span className={styles.title}>{t("studioTitle")}</span>
 				</div>
-			) : null}
-			{canWrite && (templates || code.trim() === "") ? (
-				<div data-mermaid-templates="" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-					{TEMPLATES.map((template) => (
-						<Button
-							key={template.title}
-							density="compact"
-							hierarchy="tertiary"
-							pending={action.pending}
-							onClick={() => {
-								if (code.trim() === "") apply(template);
-								else setPending(template);
-							}}
+				<div className={styles.spacer} />
+				<div className={styles.segments} role="tablist" aria-label={t("studioTitle")}>
+					{MODES.map(({ mode: each, label, Icon }) => (
+						<button
+							key={each}
+							type="button"
+							role="tab"
+							aria-selected={mode === each}
+							className={styles.segment}
+							data-mermaid-mode-button={each}
+							onClick={() => setMode(each)}
 						>
-							{template.title}
-						</Button>
+							<Icon />
+							<span>{t(label)}</span>
+						</button>
 					))}
 				</div>
-			) : null}
+				<div className={styles.spacer} />
+				{flash === undefined ? null : (
+					<span className={styles.flash} data-mermaid-flash="">
+						{flash}
+					</span>
+				)}
+				<Menu.Root popup={templatesPopup}>
+					<Menu.Trigger
+						render={
+							<Button
+								density="compact"
+								hierarchy="tertiary"
+								iconStart={<DrawIcon />}
+								disabled={!canWrite}
+								data-mermaid-templates-button=""
+							/>
+						}
+					>
+						{t("templates")}
+					</Menu.Trigger>
+					<Menu.Portal>
+						<Menu.Positioner align="end" sideOffset={4}>
+							<Menu.Popup>
+								{TEMPLATES.map((template) => (
+									<Menu.Item key={template.title} onClick={() => pickTemplate(template)}>
+										{template.title}
+									</Menu.Item>
+								))}
+							</Menu.Popup>
+						</Menu.Positioner>
+					</Menu.Portal>
+				</Menu.Root>
+				<Menu.Root popup={downloadPopup}>
+					<Menu.Trigger
+						render={
+							<Button
+								density="compact"
+								hierarchy="tertiary"
+								iconStart={<DownloadIcon />}
+								data-mermaid-download-button=""
+							/>
+						}
+					>
+						{t("download")}
+					</Menu.Trigger>
+					<Menu.Portal>
+						<Menu.Positioner align="end" sideOffset={4}>
+							<Menu.Popup>
+								<Menu.Item
+									icon={<DownloadIcon />}
+									data-mermaid-download="svg"
+									onClick={() => drawn.svg !== undefined && downloadSvg()}
+								>
+									{t("downloadSvg")}
+								</Menu.Item>
+								<Menu.Item
+									icon={<DownloadIcon />}
+									data-mermaid-download="png"
+									onClick={() => void downloadPng()}
+								>
+									{t("downloadPng")}
+								</Menu.Item>
+								<Menu.Item icon={<DownloadIcon />} data-mermaid-download="mmd" onClick={downloadMmd}>
+									{t("downloadMmd")}
+								</Menu.Item>
+							</Menu.Popup>
+						</Menu.Positioner>
+					</Menu.Portal>
+				</Menu.Root>
+				<IconButton
+					aria-label={expanded ? t("exitFullscreen") : t("fullscreen")}
+					density="compact"
+					hierarchy="tertiary"
+					data-mermaid-fullscreen=""
+					onClick={() => setExpanded((now) => !now)}
+				>
+					{expanded ? <CompressIcon /> : <OpenInFullIcon />}
+				</IconButton>
+			</div>
 			{pending !== undefined ? (
-				<div data-mermaid-confirm="" style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-					<Text>{t("replaceTemplate", pending.title)}</Text>
-					<Button density="compact" data-mermaid-replace="" onClick={() => apply(pending)}>
-						{t("replace")}
-					</Button>
+				<div className={styles.banner} data-mermaid-confirm="">
+					<span>{t("replaceTemplate", pending.title)}</span>
+					<span className={styles.spacer} />
 					<Button density="compact" hierarchy="tertiary" onClick={() => setPending(undefined)}>
 						{t("cancel")}
 					</Button>
+					<Button density="compact" data-mermaid-replace="" onClick={() => apply(pending)}>
+						{t("replace")}
+					</Button>
 				</div>
 			) : null}
-			<ErrorLine text={action.error} />
-			<div
-				style={{
-					display: "flex",
-					flexDirection: narrow ? "column" : "row",
-					gap: 8,
-					flex: 1,
-					minHeight: 0,
-				}}
-			>
-				{showDiagram ? (
-					<div
-						data-mermaid-pane="diagram"
-						style={{
-							flex: 1,
-							minHeight: 160,
-							overflow: "auto",
-							border: "1px solid var(--color-border, #d0d0d0)",
-							borderRadius: 6,
-							padding: 8,
-						}}
-					>
-						{code.trim() === "" ? (
-							<Text>{t("empty")}</Text>
-						) : (
-							<div
-								data-mermaid-canvas=""
-								style={{
-									transform: `scale(${zoom})`,
-									transformOrigin: "top left",
-									width: `${100 / zoom}%`,
-								}}
-							>
-								<MermaidDiagram source={code} label={t("diagramLabel")} onDrawn={onDrawn} />
-							</div>
-						)}
-						{drawn.state === "source" ? <Text data-mermaid-error="">{t("diagramError")}</Text> : null}
-					</div>
-				) : null}
+			{action.error === undefined ? null : (
+				<div className={styles.banner}>
+					<ErrorLine text={action.error} />
+				</div>
+			)}
+			<div className={styles.workspace}>
 				{showCode ? (
-					<div
-						data-mermaid-pane="code"
-						style={{
-							flex: 1,
-							minHeight: 200,
-							display: "flex",
-							flexDirection: "column",
-							border: "1px solid var(--color-border, #d0d0d0)",
-							borderRadius: 6,
-							overflow: "hidden",
-						}}
-					>
-						<div data-mermaid-editor="" style={{ flex: 1, minHeight: 0 }}>
+					<section className={styles.panel} data-mermaid-pane="code">
+						<div className={styles.panelBar}>
+							<CodeIcon />
+							<span className={styles.panelTitle}>{t("codeLabel")}</span>
+							{canWrite ? null : <span className={styles.meta}>{t("readOnly")}</span>}
+							<span className={styles.spacer} />
+							<span className={styles.meta} data-mermaid-lines="">
+								{t("lines", lineCount)}
+							</span>
+							<Button
+								density="compact"
+								hierarchy="tertiary"
+								data-mermaid-copy-code=""
+								onClick={() => void copy(code)}
+							>
+								{t("copyCode")}
+							</Button>
+						</div>
+						<div className={styles.editor} data-mermaid-editor="">
 							<TextEditor label={t("editorLabel")} language="plain" text={text} />
 						</div>
-						{write === undefined ? <Text>{t("readOnly")}</Text> : null}
-					</div>
+					</section>
+				) : null}
+				{showDiagram ? (
+					<section className={styles.panel} data-mermaid-pane="diagram">
+						<div className={styles.panelBar}>
+							<VisibilityIcon />
+							<span className={styles.panelTitle}>{t("previewLabel")}</span>
+							<span className={styles.spacer} />
+							<Button
+								density="compact"
+								hierarchy="tertiary"
+								aria-label={t("zoomOut")}
+								data-mermaid-zoom-out=""
+								onClick={() => setZoom((now) => Math.max(0.25, now - 0.25))}
+							>
+								−
+							</Button>
+							<span className={styles.zoom} data-mermaid-zoom="">
+								{Math.round(zoom * 100)}%
+							</span>
+							<Button
+								density="compact"
+								hierarchy="tertiary"
+								aria-label={t("zoomIn")}
+								data-mermaid-zoom-in=""
+								onClick={() => setZoom((now) => Math.min(4, now + 0.25))}
+							>
+								+
+							</Button>
+							<Button
+								density="compact"
+								hierarchy="tertiary"
+								data-mermaid-zoom-reset=""
+								onClick={() => setZoom(1)}
+							>
+								{t("zoomReset")}
+							</Button>
+							<span className={styles.divider} />
+							<Button
+								density="compact"
+								hierarchy="tertiary"
+								disabled={drawn.svg === undefined}
+								data-mermaid-copy=""
+								onClick={() => drawn.svg !== undefined && void copy(drawn.svg)}
+							>
+								{t("copyDiagram")}
+							</Button>
+						</div>
+						<div className={styles.canvas} data-mermaid-canvas="">
+							{empty ? (
+								canWrite ? (
+									<div className={styles.empty} data-mermaid-empty="">
+										<div className={styles.emptyMark}>
+											<DrawIcon />
+										</div>
+										<div className={styles.emptyTitle}>{t("startTitle")}</div>
+										<div className={styles.emptyHint}>{t("startHint")}</div>
+										<div className={styles.templates}>
+											{TEMPLATES.map((template) => (
+												<button
+													key={template.title}
+													type="button"
+													className={styles.templateCard}
+													data-mermaid-template={template.title}
+													onClick={() => apply(template)}
+												>
+													<span className={styles.templateCardTitle}>{template.title}</span>
+													<span className={styles.templateCardHint}>{template.hint}</span>
+												</button>
+											))}
+										</div>
+									</div>
+								) : (
+									<div className={styles.emptyHint}>{t("empty")}</div>
+								)
+							) : (
+								<div className={styles.stage} data-mermaid-stage="" style={{ zoom }}>
+									<MermaidDiagram source={code} label={t("diagramLabel")} onDrawn={onDrawn} />
+								</div>
+							)}
+							{drawn.state === "source" && !empty ? (
+								<div className={styles.errorNote} data-mermaid-error="">
+									<WarningIcon />
+									<span>{t("diagramError")}</span>
+								</div>
+							) : null}
+						</div>
+					</section>
 				) : null}
 			</div>
 		</div>

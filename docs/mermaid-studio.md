@@ -11,16 +11,12 @@ Draw Mermaid diagrams in Pi Roam: a live studio beside the chat, with agent tool
 
 ### The studio (a diagram's view)
 
-Opened from a diagram's link or its mention. Three modes:
+A Mermaid Live Editor–style workspace, opened from a diagram's link or its mention:
 
-| Mode | Shows |
-| --- | --- |
-| **Diagram** | the drawn diagram (zoom, fullscreen) |
-| **Split** | the code editor beside the diagram (stacked on a narrow screen) |
-| **Code** | the live code editor alone |
-
-- **Copy diagram** (the drawn SVG), **Copy code**; **Download** SVG, PNG or `.mmd` (PNG at 2×).
-- **Templates**: flowchart, sequence, class, state, ER, gantt, pie, user journey, mindmap, timeline, git graph, quadrant chart.
+- **Top bar**: brand, a segmented mode switch — **Diagram** / **Split** / **Code** — Templates menu and Download menu (SVG, PNG at 2×, `.mmd`), fullscreen (Esc exits).
+- **Code panel** (left in Split): the live collaborative editor (`TextEditor`, CodeMirror) with the line count and Copy code in its bar.
+- **Preview panel** (right in Split): a dotted canvas with the drawn diagram, zoom (− / % / + / reset), Copy diagram (the drawn SVG).
+- **Start gallery**: an empty diagram shows the templates as cards — flowchart, sequence, class, state, ER, gantt, pie, user journey, mindmap, timeline, git graph, quadrant chart.
 - Edits are autosaved as a collaborative text (like Pi Roam's documents): people and agents type into the same text at once and see each other's changes live.
 - Read is Viewer, Write is Participant.
 

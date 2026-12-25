@@ -2,10 +2,11 @@
 // the person keeps talking while seeing the diagram; without a piece, the diagrams the reader sees there and a button
 // making one in the root place (Global).
 
-import { Button, Text } from "@earendil-works/elanor-react";
+import { Button, IconButton, Text } from "@earendil-works/elanor-react";
 import { compareNames, mayMake, PI_WORKSPACE, type SessionId } from "@earendil-works/pi-roam/v1";
 import {
 	AddIcon,
+	ArrowBackIcon,
 	DrawIcon,
 	ErrorLine,
 	NotAvailable,
@@ -18,6 +19,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import type { SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type DiagramId, DiagramKind } from "./contract.ts";
+import styles from "./mermaid.module.css";
 import { messages } from "./messages.ts";
 import { Studio } from "./studio.tsx";
 
@@ -48,53 +50,56 @@ function DiagramPicker({
 	const action = useAction();
 	const rows = diagrams.kind === "ready" ? [...diagrams.rows].sort(compareNames) : undefined;
 	return (
-		<div
-			data-mermaid-side-picker=""
-			style={{
-				display: "flex",
-				flexDirection: "column",
-				gap: 8,
-				padding: 12,
-				height: "100%",
-				boxSizing: "border-box",
-				overflow: "auto",
-			}}
-		>
-			<Text data-mermaid-side-title="">{t("pickTitle")}</Text>
-			<Text>{t("pickHint")}</Text>
-			{diagrams.kind === "unavailable" ? <NotAvailable /> : null}
-			{diagrams.kind === "failed" ? <ErrorLine text={diagrams.error} /> : null}
-			{rows === undefined ? null : rows.length === 0 ? (
-				<Text>{t("noDiagrams")}</Text>
-			) : (
-				rows.map((row) => (
-					<Button
-						key={row.thing}
-						hierarchy="tertiary"
-						iconStart={<DrawIcon />}
-						data-mermaid-picker-row={row.thing}
-						onClick={() => onPick(row.thing as DiagramId)}
-					>
-						{row.name}
-					</Button>
-				))
-			)}
-			{canMake && rootId !== undefined ? (
-				<Button
-					iconStart={<AddIcon />}
-					pending={action.pending}
-					data-mermaid-picker-new=""
-					onClick={async () => {
-						const done = await action.run((ctx) =>
-							make(rootId, DiagramKind, { name: t("newDiagramName"), input: { code: "" } }, ctx),
-						);
-						if (done.kind === "done") onPick(done.value.thing as DiagramId);
-					}}
-				>
-					{t("newDiagram")}
-				</Button>
-			) : null}
-			<ErrorLine text={action.error} />
+		<div className={styles.pane} data-mermaid-side-picker="">
+			<div className={styles.paneHead}>
+				<div className={styles.paneTitleRow}>
+					<span className={styles.mark}>
+						<DrawIcon />
+					</span>
+					<span className={styles.title}>{t("pickTitle")}</span>
+					<span className={styles.spacer} />
+					{canMake && rootId !== undefined ? (
+						<Button
+							density="compact"
+							iconStart={<AddIcon />}
+							pending={action.pending}
+							data-mermaid-picker-new=""
+							onClick={async () => {
+								const done = await action.run((ctx) =>
+									make(rootId, DiagramKind, { name: t("newDiagramName"), input: { code: "" } }, ctx),
+								);
+								if (done.kind === "done") onPick(done.value.thing as DiagramId);
+							}}
+						>
+							{t("newDiagram")}
+						</Button>
+					) : null}
+				</div>
+				<div className={styles.paneHint}>{t("pickHint")}</div>
+			</div>
+			<div className={styles.paneList}>
+				{diagrams.kind === "unavailable" ? <NotAvailable /> : null}
+				{diagrams.kind === "failed" ? <ErrorLine text={diagrams.error} /> : null}
+				{rows === undefined ? null : rows.length === 0 ? (
+					<div className={styles.paneEmpty} data-mermaid-empty-list="">
+						{t("noDiagrams")}
+					</div>
+				) : (
+					rows.map((row) => (
+						<button
+							key={row.thing}
+							type="button"
+							className={styles.paneRow}
+							data-mermaid-picker-row={row.thing}
+							onClick={() => onPick(row.thing as DiagramId)}
+						>
+							<DrawIcon />
+							<span className={styles.paneRowName}>{row.name}</span>
+						</button>
+					))
+				)}
+				<ErrorLine text={action.error} />
+			</div>
 		</div>
 	);
 }
@@ -112,16 +117,20 @@ function DiagramPaneDiagram({
 	const { t } = useMessages(messages);
 	const hold = useThing(DiagramKind, session, diagram, NOTHING);
 	return (
-		<div
-			data-mermaid-side-diagram={diagram}
-			style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}
-		>
-			<div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 8px" }}>
-				<Button hierarchy="tertiary" density="compact" data-mermaid-back="" onClick={onBack}>
-					{t("backToList")}
-				</Button>
+		<div className={styles.paneDiagram} data-mermaid-side-diagram={diagram}>
+			<div className={styles.paneBack}>
+				<IconButton
+					aria-label={t("backToList")}
+					density="compact"
+					hierarchy="tertiary"
+					data-mermaid-back=""
+					onClick={onBack}
+				>
+					<ArrowBackIcon />
+				</IconButton>
+				<span className={styles.paneBackTitle}>{t("pickTitle")}</span>
 			</div>
-			<div data-mermaid-side-body="" style={{ flex: 1, minHeight: 0 }}>
+			<div className={styles.paneStudio} data-mermaid-side-body="">
 				{hold.kind === "loading" ? <Text>{t("loading")}</Text> : null}
 				{hold.kind === "unavailable" ? <NotAvailable /> : null}
 				{hold.kind === "failed" ? <ErrorLine text={hold.error} /> : null}

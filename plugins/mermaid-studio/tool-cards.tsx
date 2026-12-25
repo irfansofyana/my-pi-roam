@@ -1,10 +1,11 @@
-// The `mermaid_render` tool's card: the diagram drawn right in the transcript, with its title, code copy and a
-// `Copy code` button. The call's result shows in place after the call.
+// The `mermaid_render` tool's card: the diagram drawn right in the transcript, with its title and a Copy code
+// button. The call's result shows in place after the call.
 
-import { Button, Text } from "@earendil-works/elanor-react";
-import { useMessages } from "@earendil-works/pi-roam/v1/web";
+import { Button } from "@earendil-works/elanor-react";
+import { DrawIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { ToolCall, ToolCard } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useState } from "react";
+import styles from "./mermaid.module.css";
 import { MermaidDiagram } from "./mermaid-diagram.tsx";
 import { messages } from "./messages.ts";
 
@@ -20,7 +21,7 @@ export const RENDER_CARD: ToolCard = {
 function Rendered({ call }: { readonly call: ToolCall }) {
 	const { t } = useMessages(messages);
 	const [copied, setCopied] = useState(false);
-	const code = codeOf(call);
+	const code = stringOf(call, "code");
 	if (code === undefined || code.trim() === "") return null;
 	const title = stringOf(call, "title");
 	const copy = async () => {
@@ -33,34 +34,20 @@ function Rendered({ call }: { readonly call: ToolCall }) {
 		}
 	};
 	return (
-		<div
-			data-mermaid-card=""
-			style={{
-				display: "flex",
-				flexDirection: "column",
-				gap: 6,
-				padding: 8,
-				border: "1px solid var(--color-border, #d0d0d0)",
-				borderRadius: 8,
-				marginTop: 6,
-			}}
-		>
-			{title === undefined ? null : <Text data-mermaid-card-title="">{title}</Text>}
-			<div data-mermaid-card-drawn="">
-				<MermaidDiagram source={code} label={title ?? t("diagramLabel")} />
-			</div>
-			<div>
+		<div className={styles.card} data-mermaid-card="">
+			<div className={styles.cardHead}>
+				<DrawIcon />
+				<span className={styles.cardTitle}>{title ?? t("cardTitle")}</span>
+				<span className={styles.spacer} />
 				<Button density="compact" hierarchy="tertiary" data-mermaid-card-copy="" onClick={() => void copy()}>
 					{copied ? t("copied") : t("copyCode")}
 				</Button>
 			</div>
+			<div className={styles.cardCanvas} data-mermaid-card-drawn="">
+				<MermaidDiagram source={code} label={title ?? t("diagramLabel")} />
+			</div>
 		</div>
 	);
-}
-
-/** A call's Mermaid source: its arguments' `code`, else its live details' `code`. */
-function codeOf(call: ToolCall): string | undefined {
-	return stringOf(call, "code");
 }
 
 /** String argument `key` of a call, from its arguments or its live details. */

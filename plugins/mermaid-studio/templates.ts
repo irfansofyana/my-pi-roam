@@ -1,13 +1,14 @@
-// Templates people start a Mermaid diagram from: a flowchart, sequence, class, state, ER, gantt, pie, journey,
-// mindmap, timeline, git graph and quadrant chart, each a small Mermaid 12 source.
+// Templates people start a Mermaid diagram from: a title, a one-line hint and a small Mermaid 12 source for each of
+// the most-used diagrams.
 
-/** One template: its name and Mermaid source. */
-export type Template = { readonly title: string; readonly code: string };
+/** One template: its name, a short hint and its Mermaid source. */
+export type Template = { readonly title: string; readonly hint: string; readonly code: string };
 
 /** The templates the studio offers, in order. */
 export const TEMPLATES: readonly Template[] = [
 	{
 		title: "Flowchart",
+		hint: "Boxes and arrows",
 		code: `flowchart LR
   A[Start] --> B{Ready?}
   B -->|Yes| C[Go]
@@ -16,6 +17,7 @@ export const TEMPLATES: readonly Template[] = [
 	},
 	{
 		title: "Sequence diagram",
+		hint: "Messages over time",
 		code: `sequenceDiagram
   Alice->>Bob: Hello Bob
   Bob-->>Alice: Hi Alice
@@ -23,6 +25,7 @@ export const TEMPLATES: readonly Template[] = [
 	},
 	{
 		title: "Class diagram",
+		hint: "Classes and their relations",
 		code: `classDiagram
   class Animal {
     +String name
@@ -33,6 +36,7 @@ export const TEMPLATES: readonly Template[] = [
 	},
 	{
 		title: "State diagram",
+		hint: "States and transitions",
 		code: `stateDiagram-v2
   [*] --> Idle
   Idle --> Working: start
@@ -41,6 +45,7 @@ export const TEMPLATES: readonly Template[] = [
 	},
 	{
 		title: "Entity relationship",
+		hint: "Entities and how they relate",
 		code: `erDiagram
   CUSTOMER ||--o{ ORDER : places
   ORDER ||--|{ LINE_ITEM : contains
@@ -51,6 +56,7 @@ export const TEMPLATES: readonly Template[] = [
 	},
 	{
 		title: "Gantt chart",
+		hint: "A project plan",
 		code: `gantt
   title Plan
   dateFormat YYYY-MM-DD
@@ -60,6 +66,7 @@ export const TEMPLATES: readonly Template[] = [
 	},
 	{
 		title: "Pie chart",
+		hint: "Parts of a whole",
 		code: `pie title Pets
   "Dogs" : 386
   "Cats" : 85
@@ -67,6 +74,7 @@ export const TEMPLATES: readonly Template[] = [
 	},
 	{
 		title: "User journey",
+		hint: "Steps and how they feel",
 		code: `journey
   title My day
   section Morning
@@ -77,6 +85,7 @@ export const TEMPLATES: readonly Template[] = [
 	},
 	{
 		title: "Mindmap",
+		hint: "A tree of ideas",
 		code: `mindmap
   root((Mermaid Studio))
     Draw
@@ -85,6 +94,7 @@ export const TEMPLATES: readonly Template[] = [
 	},
 	{
 		title: "Timeline",
+		hint: "Events over time",
 		code: `timeline
   title History
   2024 : Start
@@ -93,6 +103,7 @@ export const TEMPLATES: readonly Template[] = [
 	},
 	{
 		title: "Git graph",
+		hint: "Commits and branches",
 		code: `gitGraph
   commit
   branch develop
@@ -102,6 +113,7 @@ export const TEMPLATES: readonly Template[] = [
 	},
 	{
 		title: "Quadrant chart",
+		hint: "Two axes, four quadrants",
 		code: `quadrantChart
   title Reach
   x-axis Low --> High

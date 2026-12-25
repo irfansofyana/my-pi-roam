@@ -1,4 +1,4 @@
-// The Mermaid Studio plugin's texts people read: its titles, its buttons and notes, its rail section and its cards.
+// The Mermaid Studio plugin's texts people read: its titles, toolbars, templates gallery, side pane and cards.
 
 import { mermaidStudioPlugin } from "./plugin.ts";
 
@@ -9,21 +9,25 @@ export const messages = mermaidStudioPlugin.messages({
 		view: "Studio",
 		tickRead: "Read",
 		tickWrite: "Edit",
+		studioTitle: "Mermaid Studio",
 		// Modes
 		modeDiagram: "Diagram",
 		modeSplit: "Split",
 		modeCode: "Code",
-		// Toolbar
+		// Panels
+		codeLabel: "Code",
+		previewLabel: "Preview",
+		lines: (count: number) => (count === 1 ? "1 line" : `${count} lines`),
+		// Actions
 		copyDiagram: "Copy diagram",
 		copyCode: "Copy code",
 		copied: "Copied",
 		copyFailed: "Couldn't copy",
 		download: "Download",
-		downloadSvg: "SVG",
-		downloadPng: "PNG",
-		downloadMmd: ".mmd",
+		downloadSvg: "SVG image",
+		downloadPng: "PNG image",
+		downloadMmd: "Mermaid source (.mmd)",
 		templates: "Templates",
-		hideTemplates: "Hide templates",
 		replaceTemplate: (title: string) => `Replace the code with the "${title}" template?`,
 		replace: "Replace",
 		cancel: "Cancel",
@@ -32,23 +36,23 @@ export const messages = mermaidStudioPlugin.messages({
 		zoomReset: "Reset zoom",
 		fullscreen: "Fullscreen",
 		exitFullscreen: "Exit fullscreen",
-		// Notes
-		empty: "Start from a template, or write Mermaid code in Code.",
+		// States and notes
+		startTitle: "Start from a template",
+		startHint: "Pick a template to get going, then edit the Mermaid code in the editor.",
+		empty: "Write Mermaid code, or start from a template.",
 		readOnly: "View only",
 		editorLabel: "Mermaid code",
 		diagramLabel: "Rendered diagram",
-		diagramError: "Mermaid couldn't draw this:",
-		// Rail section
-		railTitle: "Mermaid",
-		newDiagram: "New diagram",
-		newDiagramName: "Untitled diagram",
-		loading: "Loading…",
+		diagramError: "Mermaid could not draw this — its source is shown instead.",
 		// Side pane
 		paneTitle: "Mermaid",
-		pickTitle: "Mermaid diagrams",
-		pickHint: "Pick a diagram to draw, or make a new one.",
-		noDiagrams: "No diagrams yet.",
+		pickTitle: "Mermaid Studio",
+		pickHint: "Pick a diagram to draw it beside the chat.",
+		noDiagrams: "No diagrams yet — make one to start.",
+		newDiagram: "New diagram",
+		newDiagramName: "Untitled diagram",
 		backToList: "All diagrams",
+		loading: "Loading…",
 		// Cards
 		cardRendered: "Rendered a Mermaid diagram",
 		cardRendering: "Rendering a Mermaid diagram",
@@ -60,5 +64,6 @@ export const messages = mermaidStudioPlugin.messages({
 		cardReading: "Reading a Mermaid diagram",
 		cardEdited: "Edited a Mermaid diagram",
 		cardEditing: "Editing a Mermaid diagram",
+		cardTitle: "Mermaid diagram",
 	},
 });
