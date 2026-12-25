@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "memory",
+	"version": "0.1.0",
+	"title": "Memory",
+	"description": "Curated memory for the agents: durable notes and preferences, staged as drafts for a person to review, injected as a compact snapshot.",
+	"icon": "memory",
+	"requires": ["pi.harness"]
+}

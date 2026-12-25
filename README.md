@@ -8,6 +8,8 @@ My [Pi Roam](https://pi.dev) plugins: one repository, each plugin in its own fol
 | --- | --- | --- | --- |
 | [Web tools](docs/web-tools.md) | `web-tools` | `web_search` and `web_fetch` agent tools through Tavily and Exa, with per-place switches and API keys saved encrypted in Pi's vault | [`plugins/web-tools/`](plugins/web-tools/) |
 | [Mermaid Studio](docs/mermaid-studio.md) | `mermaid-studio` | Mermaid diagrams in a live studio (side pane beside the chat), with agent tools and a `mermaid_render` chat card | [`plugins/mermaid-studio/`](plugins/mermaid-studio/) |
+| [Memory](docs/memory.md) | `memory` | Curated memory the agents save across sessions, staged as drafts for review and injected as a frozen snapshot | [`plugins/memory/`](plugins/memory/) |
+| [Learned skills](docs/learned-skills.md) | `learned-skills` | Procedures the agents learn as SKILL.md-format drafts, indexed briefly in the prompt and loaded on demand (`/learn`) | [`plugins/learned-skills/`](plugins/learned-skills/) |
 
 Each plugin's `README.md` is the source of truth for its latest behaviour; the pages in `docs/` explain each one in full.
 

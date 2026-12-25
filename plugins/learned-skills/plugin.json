@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "learned-skills",
+	"version": "0.1.0",
+	"title": "Learned skills",
+	"description": "Procedures the agents learn from sessions: SKILL.md-format drafts a person reviews, listed compactly in the prompt and loaded on demand.",
+	"icon": "menu_book",
+	"requires": ["pi.harness"]
+}
