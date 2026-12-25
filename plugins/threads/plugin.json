@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "threads",
+	"version": "0.1.0",
+	"title": "Threads",
+	"description": "An inbox sidebar for Pi Roam: sessions grouped into Inbox, Working, Snoozed, Settled and Pinned, with snooze and settle in each row's menu.",
+	"icon": "inbox",
+	"requires": ["pi.coding", "pi.sessions"]
+}

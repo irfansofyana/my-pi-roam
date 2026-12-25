@@ -1,0 +1,172 @@
+/* The Threads sidebar: the rail itself, the Threads/Projects tabs, the contributed sections on the Projects tab, and
+ * the group headings and folds of the Threads tab. Rows are the coding app's `RailRowView`; its styles are its own. */
+
+.rail {
+	/* The rows' inset from the sidebar's or the drawer's edges (`--rail-inset`), inside the scroller. */
+	padding-inline: var(--rail-inset, 0px);
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.controls {
+	gap: 0;
+}
+
+.newAction {
+	justify-content: flex-start;
+}
+
+.tabs {
+	margin-inline: calc(-1 * var(--semantic-dimension-space-padding-small));
+}
+
+.panel {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.actions {
+	gap: 0;
+}
+
+.section {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.sectionTitle {
+	margin: 0;
+	padding-inline: var(--rail-row-start, var(--semantic-dimension-space-padding-small));
+}
+
+.threads {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.group {
+	display: flex;
+	flex-direction: column;
+}
+
+.groupLabel {
+	padding-inline: var(--rail-row-start, var(--semantic-dimension-space-padding-small))
+		var(--rail-row-end, var(--semantic-dimension-space-padding-small));
+}
+
+.groupHead,
+.fold {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	inline-size: 100%;
+}
+
+.fold {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+
+.fold:focus-visible {
+	outline: var(--semantic-dimension-border-width-default) solid var(--semantic-color-focus-ring);
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-default));
+}
+
+.chevron {
+	flex: none;
+	transition: transform 120ms ease;
+}
+
+.fold[aria-expanded="false"] .chevron {
+	transform: rotate(-90deg);
+}
+
+.groupName {
+	flex: 1;
+}
+
+.count {
+	color: var(--semantic-color-text-secondary);
+	font-variant-numeric: tabular-nums;
+}
+
+.empty {
+	margin: 0;
+	padding-inline: var(--rail-row-start, var(--semantic-dimension-space-padding-small));
+	color: var(--semantic-color-text-secondary);
+}
+
+.more {
+	margin-inline-start: var(--rail-row-start, var(--semantic-dimension-space-padding-small));
+}
+
+/* Archived sessions: a row that restores and opens its session, with the words of what a press does. */
+.archivedRow {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-small);
+	inline-size: 100%;
+	padding-inline: var(--rail-row-start, var(--semantic-dimension-space-padding-small))
+		var(--rail-row-end, var(--semantic-dimension-space-padding-small));
+}
+
+.archivedName {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.archivedHint {
+	flex: none;
+	color: var(--semantic-color-text-secondary);
+}
+
+/* The snooze sheet: the quick choices, the span grids and the custom date and time. */
+.snoozeBody {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.grid > button {
+	justify-content: flex-start;
+}
+
+.custom {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.customInput {
+	block-size: var(--semantic-dimension-size-medium);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+}
+
+.customInput:focus-visible {
+	outline: var(--semantic-dimension-border-width-default) solid var(--semantic-color-focus-ring);
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-default));
+}

@@ -32,6 +32,7 @@
 		"./mermaid-studio/contract": "./plugins/mermaid-studio/contract.ts",
 		"./mermaid-studio/contract.web": "./plugins/mermaid-studio/contract.web.ts",
 		"./memory/contract": "./plugins/memory/contract.ts",
-		"./learned-skills/contract": "./plugins/learned-skills/contract.ts"
+		"./learned-skills/contract": "./plugins/learned-skills/contract.ts",
+		"./threads/contract": "./plugins/threads/contract.ts"
 	}
 }
