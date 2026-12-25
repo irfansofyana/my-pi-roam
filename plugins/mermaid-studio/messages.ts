@@ -34,6 +34,10 @@ export const messages = mermaidStudioPlugin.messages({
 		zoomIn: "Zoom in",
 		zoomOut: "Zoom out",
 		zoomReset: "Reset zoom",
+		theme: "Theme",
+		themeAuto: "Match Pi Roam",
+		themeLight: "Light diagram",
+		themeDark: "Dark diagram",
 		fullscreen: "Fullscreen",
 		exitFullscreen: "Exit fullscreen",
 		// States and notes

@@ -588,3 +588,50 @@
 		padding: var(--semantic-dimension-space-padding-small);
 	}
 }
+
+/* The diagram's own theme: only the drawing's Pele variables change — never the app's colours around it. */
+.themeLight figure {
+	--pele-bg: #ffffff;
+	--pele-fg: #1f2328;
+	--pele-fg-on-light: #1f2328;
+	--pele-fg-on-dark: #ffffff;
+	--pele-muted: #656d76;
+	--pele-line: #57606a;
+	--pele-surface: #f6f8fa;
+	--pele-surface-alt: #eaeef2;
+	--pele-border: #8c959f;
+	--pele-accent: #0969da;
+	--pele-critical: #cf222e;
+	--pele-error: #cf222e;
+	--pele-series-1: #0969da;
+	--pele-series-2: #1a7f37;
+	--pele-series-3: #9a6700;
+	--pele-series-4: #8250df;
+	--pele-series-5: #bf3989;
+	--pele-series-6: #cf222e;
+	--pele-series-7: #0e8a9a;
+	--pele-series-8: #6e7781;
+}
+
+.themeDark figure {
+	--pele-bg: #0d1117;
+	--pele-fg: #e6edf3;
+	--pele-fg-on-light: #1f2328;
+	--pele-fg-on-dark: #ffffff;
+	--pele-muted: #8b949e;
+	--pele-line: #c9d1d9;
+	--pele-surface: #161b22;
+	--pele-surface-alt: #21262d;
+	--pele-border: #30363d;
+	--pele-accent: #58a6ff;
+	--pele-critical: #ff7b72;
+	--pele-error: #ff7b72;
+	--pele-series-1: #58a6ff;
+	--pele-series-2: #3fb950;
+	--pele-series-3: #d29922;
+	--pele-series-4: #bc8cff;
+	--pele-series-5: #f778ba;
+	--pele-series-6: #ff7b72;
+	--pele-series-7: #39c5cf;
+	--pele-series-8: #8b949e;
+}

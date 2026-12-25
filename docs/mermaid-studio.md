@@ -17,6 +17,7 @@ A Mermaid Live Editor–style workspace, opened from a diagram's link or its men
 - **Responsive by container**: the studio follows the width of the pane it is in (CSS container queries, not the window): under 44rem the code and preview panels stack and get taller touch room; under 30rem the brand text hides, the mode segments get bigger and the template cards wrap to narrower columns.
 - **Code panel** (left in Split): the live collaborative editor (`TextEditor`, CodeMirror) with the line count and Copy code in its bar.
 - **Preview panel** (right in Split): a dotted canvas with the drawn diagram, zoom (− / % / + / reset), Copy diagram (the drawn SVG).
+- **Diagram theme** — the **Theme** menu in the top bar: *Match Pi Roam*, *Light diagram* or *Dark diagram*. Only the drawing's colours (Pele's CSS variables on its figure) change; the app around it stays as it is. The choice is kept in this browser, and Copy diagram / Download SVG / PNG bake the current Pele palette into the exported SVG so the file keeps the theme it was drawn in.
 - **Start gallery**: an empty diagram shows the templates as cards — flowchart, sequence, class, state, ER, gantt, pie, user journey, mindmap, timeline, git graph, quadrant chart.
 - Edits are autosaved as a collaborative text (like Pi Roam's documents): people and agents type into the same text at once and see each other's changes live.
 - Read is Viewer, Write is Participant.

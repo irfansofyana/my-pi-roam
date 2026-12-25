@@ -6,6 +6,7 @@ import { Button, IconButton } from "@earendil-works/elanor-react";
 import type { CollabText } from "@earendil-works/pi-roam/v1/web";
 import {
 	type Access,
+	CheckIcon,
 	CodeIcon,
 	CompressIcon,
 	DownloadIcon,
@@ -40,6 +41,12 @@ type OpenText = Extract<CollabText, { readonly kind: "open" }>;
 
 /** What the studio shows: the diagram, the code, or both. */
 type Mode = "diagram" | "split" | "code";
+
+/** The diagram's own theme: the page's (`auto`), or always light or dark, whatever Pi Roam's appearance is. */
+type Theme = "auto" | "light" | "dark";
+
+/** Where the diagram's theme is kept: per browser, not in the diagram. */
+const THEME_KEY = "mermaid-studio.theme";
 
 /** The mode switch's choices, in order. */
 const MODES: readonly {
@@ -90,23 +97,48 @@ function useTextString(session: OpenText["session"]): string {
 	return shown.session === session ? shown.code : session.text.toString();
 }
 
+/** The diagram theme, kept in this browser. */
+function useDiagramTheme(): readonly [Theme, (value: Theme) => void] {
+	const [theme, setTheme] = useState<Theme>(() => {
+		try {
+			const saved = localStorage.getItem(THEME_KEY);
+			return saved === "light" || saved === "dark" || saved === "auto" ? saved : "auto";
+		} catch {
+			return "auto";
+		}
+	});
+	const set = useCallback((value: Theme) => {
+		setTheme(value);
+		try {
+			localStorage.setItem(THEME_KEY, value);
+		} catch {
+			// The page may keep no storage: the theme holds for this view then.
+		}
+	}, []);
+	return [theme, set] as const;
+}
+
 /** The studio for an open text. */
 function OpenStudio({ text, write, title }: { text: OpenText; write: Write | undefined; title?: string }) {
 	const { t } = useMessages(messages);
 	const code = useTextString(text.session);
 	const narrow = useNarrowViewport();
+	const [theme, setTheme] = useDiagramTheme();
 	const [mode, setMode] = useState<Mode>(() => (narrow ? "diagram" : "split"));
 	const [zoom, setZoom] = useState(1);
 	const [expanded, setExpanded] = useState(false);
 	const [flash, setFlash] = useState<string | undefined>(undefined);
 	const [pending, setPending] = useState<Template | undefined>(undefined);
-	const [drawn, setDrawn] = useState<Drawn>({ svg: undefined, state: undefined });
+	const [drawn, setDrawn] = useState<Drawn>({ svg: undefined, state: undefined, palette: undefined });
 	const templatesPopup = usePopup();
 	const downloadPopup = usePopup();
+	const themePopup = usePopup();
 	const action = useAction(write);
 	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	const onDrawn = useCallback((next: Drawn) => {
-		setDrawn((now) => (now.svg === next.svg && now.state === next.state ? now : next));
+		setDrawn((now) =>
+			now.svg === next.svg && now.state === next.state && now.palette === next.palette ? now : next,
+		);
 	}, []);
 	useEffect(
 		() => () => {
@@ -137,13 +169,18 @@ function OpenStudio({ text, write, title }: { text: OpenText; write: Write | und
 		}
 	};
 	const base = slug(title ?? "mermaid-diagram");
+	// The drawn SVG with the theme's Pele variables on its root: what is copied or saved keeps the theme it shows.
+	const exportSvg = (): string | undefined =>
+		drawn.svg === undefined ? undefined : withPalette(drawn.svg, drawn.palette);
 	const downloadSvg = () => {
-		if (drawn.svg !== undefined) download(new Blob([drawn.svg], { type: "image/svg+xml" }), `${base}.svg`);
+		const svg = exportSvg();
+		if (svg !== undefined) download(new Blob([svg], { type: "image/svg+xml" }), `${base}.svg`);
 	};
 	const downloadPng = async () => {
-		if (drawn.svg === undefined) return;
+		const svg = exportSvg();
+		if (svg === undefined) return;
 		try {
-			download(await svgToPng(drawn.svg), `${base}.png`);
+			download(await svgToPng(svg), `${base}.png`);
 		} catch {
 			note(t("copyFailed"));
 		}
@@ -163,11 +200,14 @@ function OpenStudio({ text, write, title }: { text: OpenText; write: Write | und
 	const canWrite = write !== undefined;
 	const empty = code.trim() === "";
 	const lineCount = code === "" ? 0 : code.split("\n").length;
+	const themeName = t(theme === "auto" ? "themeAuto" : theme === "light" ? "themeLight" : "themeDark");
+	const themeClass = theme === "light" ? styles.themeLight : theme === "dark" ? styles.themeDark : undefined;
 	return (
 		<div
-			className={`${styles.studio}${expanded ? ` ${styles.expanded}` : ""}`}
+			className={`${styles.studio}${themeClass === undefined ? "" : ` ${themeClass}`}${expanded ? ` ${styles.expanded}` : ""}`}
 			data-mermaid-studio=""
 			data-mermaid-mode={mode}
+			data-mermaid-theme={theme}
 		>
 			<div className={styles.bar} data-mermaid-toolbar="">
 				<div className={styles.brand}>
@@ -199,6 +239,27 @@ function OpenStudio({ text, write, title }: { text: OpenText; write: Write | und
 						{flash}
 					</span>
 				)}
+				<Menu.Root popup={themePopup}>
+					<Menu.Trigger render={<Button density="compact" hierarchy="tertiary" data-mermaid-theme-button="" />}>
+						{`${t("theme")}: ${themeName}`}
+					</Menu.Trigger>
+					<Menu.Portal>
+						<Menu.Positioner align="end" sideOffset={4}>
+							<Menu.Popup>
+								{(["auto", "light", "dark"] as const).map((value) => (
+									<Menu.Item
+										key={value}
+										icon={theme === value ? <CheckIcon /> : undefined}
+										data-mermaid-theme-option={value}
+										onClick={() => setTheme(value)}
+									>
+										{t(value === "auto" ? "themeAuto" : value === "light" ? "themeLight" : "themeDark")}
+									</Menu.Item>
+								))}
+							</Menu.Popup>
+						</Menu.Positioner>
+					</Menu.Portal>
+				</Menu.Root>
 				<Menu.Root popup={templatesPopup}>
 					<Menu.Trigger
 						render={
@@ -355,7 +416,10 @@ function OpenStudio({ text, write, title }: { text: OpenText; write: Write | und
 								hierarchy="tertiary"
 								disabled={drawn.svg === undefined}
 								data-mermaid-copy=""
-								onClick={() => drawn.svg !== undefined && void copy(drawn.svg)}
+								onClick={() => {
+									const svg = exportSvg();
+									if (svg !== undefined) void copy(svg);
+								}}
 							>
 								{t("copyDiagram")}
 							</Button>
@@ -404,6 +468,20 @@ function OpenStudio({ text, write, title }: { text: OpenText; write: Write | und
 			</div>
 		</div>
 	);
+}
+
+/** `svg` with `palette`'s Pele variables added to its root's style, so the file keeps the theme it was drawn in. */
+function withPalette(svg: string, palette: string | undefined): string {
+	if (palette === undefined) return svg;
+	const open = /^<svg\b[^>]*>/.exec(svg);
+	if (open === null) return svg;
+	const tag = open[0];
+	const style = /\sstyle="([^"]*)"/.exec(tag);
+	const next =
+		style === null
+			? tag.replace(/^<svg\b/, `<svg style="${palette}"`)
+			: tag.replace(style[0], ` style="${style[1]};${palette}"`);
+	return next + svg.slice(tag.length);
 }
 
 /** A file name from a title. */
