@@ -28,6 +28,8 @@
 	},
 	"exports": {
 		".": "./package.json",
-		"./web-tools/contract": "./plugins/web-tools/contract.ts"
+		"./web-tools/contract": "./plugins/web-tools/contract.ts",
+		"./mermaid-studio/contract": "./plugins/mermaid-studio/contract.ts",
+		"./mermaid-studio/contract.web": "./plugins/mermaid-studio/contract.web.ts"
 	}
 }

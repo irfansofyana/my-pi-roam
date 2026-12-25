@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "mermaid-studio",
+	"version": "0.1.0",
+	"title": "Mermaid Studio",
+	"description": "Mermaid diagrams in a live editor beside the chat: draw them, copy or export them, and let the agents read, edit and render them.",
+	"icon": "draw",
+	"requires": ["pi.harness"]
+}

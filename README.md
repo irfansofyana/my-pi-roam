@@ -7,6 +7,7 @@ My [Pi Roam](https://pi.dev) plugins: one repository, each plugin in its own fol
 | Plugin | Name | What it does | Folder |
 | --- | --- | --- | --- |
 | [Web tools](docs/web-tools.md) | `web-tools` | `web_search` and `web_fetch` agent tools through Tavily and Exa, with per-place switches and API keys saved encrypted in Pi's vault | [`plugins/web-tools/`](plugins/web-tools/) |
+| [Mermaid Studio](docs/mermaid-studio.md) | `mermaid-studio` | Mermaid diagrams in a live studio (coding rail + side pane beside the chat), with agent tools and a `mermaid_render` chat card | [`plugins/mermaid-studio/`](plugins/mermaid-studio/) |
 
 Each plugin's `README.md` is the source of truth for its latest behaviour; the pages in `docs/` explain each one in full.
 

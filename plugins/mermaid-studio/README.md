@@ -1,0 +1,38 @@
+# Mermaid Studio
+
+Draw Mermaid diagrams in Pi Roam: a live studio beside the chat, a section in the coding rail, and agent tools that read, edit and render Mermaid diagrams.
+
+## What it adds
+
+- **Mermaid diagrams** (kind `mermaid-studio.diagram`): a Mermaid diagram the people and the agents write together, one live text several editors type into at once. Each has its **studio** view: the drawn diagram, the code editor, or both; copy the diagram (SVG) or its code; download SVG, PNG or `.mmd`; zoom and go fullscreen; start from a template (flowchart, sequence, class, state, ER, gantt, pie, journey, mindmap, timeline, git graph, quadrant).
+- **A side pane in a session** (`mermaid-studio.pane`): open it from the session area's "+" menu to keep the studio beside the chat while talking with the session's agent. Its first screen lists the diagrams the reader sees there and makes a new one in Global.
+- **A Mermaid section in the coding rail** (below Places): the diagrams in Global, each row opening its studio, and **New diagram**.
+- **The `mermaid_render` direct tool**: the agent draws a Mermaid diagram inline in the chat, as its call's card, with its code one copy away.
+- **Agent tools for the kind** (behind code mode, `mermaid_studio__diagram`): `make`, `read`, `write`, `edit`. Writing a diagram's code updates every open studio at once (the live text).
+
+## How it draws
+
+Elanor's `Diagram` draws the Mermaid source with the page's own **Pele** engine (the one Markdown diagrams use), so the plugin bundles no renderer of its own and the drawing follows the page's theme.
+
+## Files
+
+| File | Role |
+| --- | --- |
+| `plugin.json`, `plugin.ts`, `web-plugin.ts` / `contract.web.ts` | The manifest and the name makers; the side pane token and its route shape |
+| `contract.ts` | `DiagramKind` (live text, `readText` / `writeText` / `edit`, ticks Read and Write), `DiagramText`, `DiagramView` |
+| `server.ts` | `thingServer`: the kind's live text server, its methods and `making` |
+| `worker.ts` | The kind's code-mode tools (`make`, `read`, `write`, `edit`) and the direct `mermaid_render` tool |
+| `web.tsx` | The kind's page, the side pane, the rail section, the tool card, the texts |
+| `studio.tsx` | The studio: modes, toolbar, templates, copy and download |
+| `mermaid-diagram.tsx` | `Diagram` wrapped to read its drawn SVG back for copy and download |
+| `templates.ts` | The starting templates |
+| `rail.tsx`, `side-pane.tsx`, `tool-cards.tsx` | The rail section, the side pane and the `mermaid_render` card |
+
+## Development
+
+```sh
+cd ~/repos/my-pi-roam
+npm run format
+npm run check
+npm test
+```
