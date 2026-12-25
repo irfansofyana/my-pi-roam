@@ -31,6 +31,12 @@
 	gap: 0;
 }
 
+/* Rail header controls (Automations, New automation, Search) align with + New on the left. */
+.actions > * {
+	justify-content: flex-start;
+	text-align: start;
+}
+
 .section {
 	display: flex;
 	flex-direction: column;

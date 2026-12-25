@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "automations",
+	"version": "0.1.0",
+	"title": "Automations",
+	"description": "Saved prompts on a schedule or webhook: start a session or wake one, with run history, guardrails and agent tools.",
+	"icon": "calendar_month",
+	"requires": ["pi.harness", "pi.sessions", "pi.coding"]
+}

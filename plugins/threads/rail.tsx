@@ -44,6 +44,11 @@ export function ThreadsRail({ model }: { readonly model: RailModel }) {
 	return (
 		<nav aria-label={t("rail")} className={styles.rail} data-threads-rail={root}>
 			<NewSession model={model} />
+			<Stack align="stretch" className={styles.actions}>
+				{header.map((section) => (
+					<Section key={section.part} model={model} root={root} section={section} />
+				))}
+			</Stack>
 			<Tabs.Root value={view} onValueChange={(next) => setView(next === "projects" ? "projects" : "threads")}>
 				<Tabs.List aria-label={t("views")} className={styles.tabs}>
 					<Tabs.Tab value="threads">{t("threads")}</Tabs.Tab>
@@ -54,11 +59,6 @@ export function ThreadsRail({ model }: { readonly model: RailModel }) {
 					<Threads model={model} />
 				</Tabs.Panel>
 				<Tabs.Panel value="projects" className={styles.panel}>
-					<Stack align="stretch" className={styles.actions}>
-						{header.map((section) => (
-							<Section key={section.part} model={model} root={root} section={section} />
-						))}
-					</Stack>
 					<Stack align="stretch" gap="small">
 						{body.map((section) => (
 							<section className={styles.section} data-coding-section={section.part} key={section.part}>
