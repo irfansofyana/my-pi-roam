@@ -1,6 +1,7 @@
-// The Todos panel on page stand-ins: heading counts and labels, the parked four-row budget (blocked, in progress
-// with its Progress note, pending), the icons (check, loading circle, warning, hollow circle), collapse and clear
-// controls, "from earlier" and "agent idle", and the folded all-completed card.
+// The Todos panel on page stand-ins: the heading counts and labels, every step in the list's own order (completed
+// too, so the scrollable body can reach the first and last), its status icons, an in-progress step's Progress note,
+// collapse and clear controls, "from earlier" and "agent idle", the folded all-completed heading, and a long list
+// rendered whole in order.
 
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -28,7 +29,7 @@ const STEPS: readonly TodoStep[] = [
 ];
 
 describe("the Todos panel", () => {
-	it("shows the heading and at most three rows, prioritizing blocked, in progress and pending steps", async () => {
+	it("shows the heading and every step in order (completed too), with its status icons", async () => {
 		let cleared = 0;
 		page.render(
 			<TodosPanel
@@ -51,18 +52,25 @@ describe("the Todos panel", () => {
 		const rows = Array.from(document.querySelectorAll("[data-todos-step]"));
 		assert.deepEqual(
 			rows.map((row) => row.getAttribute("data-todos-step")),
-			["blocked", "in_progress", "pending"],
+			["completed", "in_progress", "blocked", "pending", "pending"],
 		);
-		assert.match(rows[0]?.textContent ?? "", /Fix the tests · waiting on the API/);
+		assert.match(rows[0]?.textContent ?? "", /Read the code/);
 		assert.match(rows[1]?.textContent ?? "", /Update the card/);
-		assert.match(rows[2]?.textContent ?? "", /Write docs/);
-		assert.equal(rows[0]?.querySelector("svg") !== null, true, "a warning mark on the blocked step");
+		assert.match(rows[2]?.textContent ?? "", /Fix the tests · waiting on the API/);
+		assert.match(rows[3]?.textContent ?? "", /Write docs/);
+		assert.match(rows[4]?.textContent ?? "", /Ship it/);
+		assert.equal(rows[0]?.querySelector("svg") !== null, true, "a check mark on the completed step");
 		assert.equal(
 			rows[1]?.querySelector('[role="img"] span') !== null,
 			true,
 			"a loading circle on the step in progress",
 		);
-		assert.equal(rows[2]?.querySelector("svg") === null, true, "a hollow circle on a pending step");
+		assert.equal(rows[2]?.querySelector("svg") !== null, true, "a warning mark on the blocked step");
+		assert.equal(rows[3]?.querySelector("svg") === null, true, "a hollow circle on a pending step");
+		assert.match(
+			document.querySelector("[data-todos-progress]")?.textContent ?? "",
+			/Progress: Tightening the layout/,
+		);
 		const clear = document.querySelector("[aria-label='Clear todos']");
 		assert.ok(clear !== null);
 		await page.user.click(clear!);
@@ -70,7 +78,7 @@ describe("the Todos panel", () => {
 		assert.equal(page.errors.length, 0);
 	});
 
-	it("shows an in-progress step's note as a Progress line, and folds when closed or all completed", async () => {
+	it("shows an in-progress step's note as a Progress line under its row", async () => {
 		const steps: readonly TodoStep[] = [
 			{ text: "Read the code", status: "completed" },
 			{ text: "Read the tests", status: "completed" },
@@ -87,7 +95,7 @@ describe("the Todos panel", () => {
 		);
 		assert.deepEqual(
 			Array.from(document.querySelectorAll("[data-todos-step]")).map((row) => row.getAttribute("data-todos-step")),
-			["in_progress", "pending"],
+			["completed", "completed", "in_progress", "pending"],
 		);
 	});
 
@@ -109,12 +117,15 @@ describe("the Todos panel", () => {
 		await page.screen.findByText(/Todos · 0\/1 completed · from earlier/);
 	});
 
-	it("folds an all-completed list to its heading with a check", async () => {
+	it("folds an all-completed list to its heading with a check, opening to the completed steps", async () => {
+		let toggled = 0;
 		page.render(
 			<TodosPanel
 				busy={false}
-				onToggle={() => {}}
-				open
+				onToggle={() => {
+					toggled++;
+				}}
+				open={false}
 				stale={false}
 				steps={[{ text: "A", status: "completed" }]}
 			/>,
@@ -122,9 +133,28 @@ describe("the Todos panel", () => {
 		await waitFor(() =>
 			assert.equal(document.querySelector("[data-todos-card]")?.getAttribute("data-todos-card"), "done"),
 		);
-		assert.match(document.querySelector("[data-todos-heading]")?.textContent ?? "", /Todos · 1\/1 completed/);
+		assert.match(document.querySelector("[data-todos-toggle]")?.textContent ?? "", /Todos · 1\/1 completed/);
 		assert.equal(document.querySelector("[data-todos-list]"), null);
-		assert.equal(document.querySelector("[data-todos-toggle]"), null);
+		const toggle = document.querySelector("[data-todos-toggle]");
+		assert.ok(toggle !== null);
+		await page.user.click(toggle!);
+		assert.equal(toggled, 1);
 		assert.ok(document.querySelector("[data-todos-card] svg") !== null);
+	});
+
+	it("renders a long list whole in order so the body can scroll to every step", async () => {
+		const steps = Array.from({ length: 10 }, (_, index) => ({
+			text: `Step ${index + 1}`,
+			status: (index < 4 ? "completed" : index === 4 ? "in_progress" : "pending") as TodoStep["status"],
+		}));
+		page.render(<TodosPanel busy onToggle={() => {}} open stale={false} steps={steps} />);
+		await waitFor(() =>
+			assert.match(document.querySelector("[data-todos-card]")?.textContent ?? "", /Todos · 4\/10 completed/),
+		);
+		const rows = Array.from(document.querySelectorAll("[data-todos-step]"));
+		assert.equal(rows.length, 10);
+		assert.match(rows[0]?.textContent ?? "", /Step 1/);
+		assert.match(rows[9]?.textContent ?? "", /Step 10/);
+		assert.equal(rows[4]?.getAttribute("data-todos-step"), "in_progress");
 	});
 });

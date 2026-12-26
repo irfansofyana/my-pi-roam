@@ -2,11 +2,12 @@
 // into the conversation's column just above the composer, between the transcript and its dock. It reads the session's
 // todo list thing (`todos.list`, written by `update_todos`, followed live) and the conversation's run state from the
 // session's agent thing, and draws a small resting panel like the pi-setup Todos extension's: a heading
-// ("Todos · 2/5 completed", "· 1 blocked", "· agent idle", "· from earlier"), then at most three rows, prioritizing
-// blocked steps, the step in progress (with its note as a "Progress:" line when it differs from its title) and the
-// steps to come. Completed steps appear only in the count; an all-completed list folds to its heading. Clicking the
-// heading collapses or opens the panel (kept per conversation in a page slot); a small × clears the list for someone
-// who may write the thing.
+// ("Todos · 2/5 completed", "· 1 blocked", "· agent idle", "· from earlier"), then every step in the list's own
+// order in a scrollable body (completed ones with a check, the step in progress with a loading circle and its note as
+// a "Progress:" line when it differs from its title, blocked ones with a warning and note, pending ones with a hollow
+// circle). The list scrolls within the card, so a long list stays small and every step (the old ones and the last
+// one) can be reached. An all-completed list starts folded to its heading; clicking the heading collapses or opens
+// the panel (kept per conversation in a page slot). A small × clears the list for someone who may write the thing.
 
 import { idOf, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
@@ -41,44 +42,32 @@ const LISTS_READ = ["lists"] as const;
 /** What the card reads of the conversation's feed: only its view, for the newest input's time. */
 const VIEW_READ = ["view"] as const;
 
-/** Whether the panel is collapsed, by conversation (kept across remounts and plugin reloads). */
-const Collapsed = todosWeb.pageSlot<boolean>("collapsed", { initial: false });
+/** Whether the panel is open, by conversation (`null`: the default — open while unfinished, folded when all done).
+ * Kept across remounts and plugin reloads. */
+const OpenChoice = todosWeb.pageSlot<boolean | null>("open", { initial: null });
 
 type ConversationViewLike = Parameters<typeof lastInputAt>[0];
 
-/** The resting panel's rows, its heading among them (as in the pi-setup Todos extension: at most four rows). */
-const MAX_ROWS = 4;
-
+/** One row under the heading: a step, or the Progress note of the step in progress (when it differs from its title). */
 type Row =
 	| { readonly kind: "step"; readonly key: string; readonly step: TodoStep }
 	| { readonly kind: "progress"; readonly key: string; readonly note: string };
 
-/** The rows under the heading: blocked, then the step in progress (with its note), then the steps to come. */
-export function restingRows(steps: readonly TodoStep[]): readonly Row[] {
-	const rank: Record<TodoStatus, number> = { blocked: 0, in_progress: 1, pending: 2, completed: 3 };
-	const sorted = steps
-		.filter((step) => step.status !== "completed")
-		.map((step, index) => ({ step, index }))
-		.sort((a, b) => rank[a.step.status] - rank[b.step.status] || a.index - b.index)
-		.map(({ step }) => step);
+/** Every step in the list's order (completed too; the list scrolls), with an in-progress step's Progress note. */
+export function panelRows(steps: readonly TodoStep[]): readonly Row[] {
 	const rows: Row[] = [];
-	let shown = 0;
-	for (const step of sorted) {
-		if (rows.length >= MAX_ROWS - 1) break;
-		rows.push({ kind: "step", key: `s:${shown}:${step.text}`, step });
-		shown++;
+	steps.forEach((step, index) => {
+		rows.push({ kind: "step", key: `s:${index}:${step.text}`, step });
 		const note = step.note?.trim();
 		if (
-			shown === 1 &&
 			step.status === "in_progress" &&
 			note !== undefined &&
 			note !== "" &&
-			note.toLowerCase() !== step.text.toLowerCase() &&
-			rows.length < MAX_ROWS - 1
+			note.toLowerCase() !== step.text.toLowerCase()
 		) {
-			rows.push({ kind: "progress", key: `p:${step.text}`, note });
+			rows.push({ kind: "progress", key: `p:${index}:${step.text}`, note });
 		}
-	}
+	});
 	return rows;
 }
 
@@ -101,7 +90,7 @@ export function TodosPanel({ steps, busy, stale, open, onToggle, canClear, clear
 	const { completed, blocked, total, inProgress } = todoCounts(steps);
 	const allCompleted = total > 0 && completed === total;
 	const idle = inProgress && !busy;
-	const rows = restingRows(steps);
+	const rows = panelRows(steps);
 	const expanded = rows.length > 0 && open;
 	const headingText = [
 		t("heading", completed, total),
@@ -244,7 +233,7 @@ export function TodosCard({
 	const listHold = useThing(TodoListKind, session, listId, LISTS_READ);
 	const action = useAction(listHold.kind === "ready" ? listHold.held : undefined);
 	const writer = listHold.kind === "ready" ? listHold.held.can.write : undefined;
-	const [collapsed, setCollapsed] = usePageSlot(Collapsed, `${session}/${conversation}`);
+	const [chosen, setChosen] = usePageSlot(OpenChoice, `${session}/${conversation}`);
 	const conversations = agent.kind === "ready" ? agent.held.data.conversations.rows : undefined;
 	const info = conversations?.find((each) => each.conversation === conversation);
 	const busy = info?.run.kind === "busy";
@@ -267,14 +256,16 @@ export function TodosCard({
 		writer === undefined
 			? undefined
 			: () => void action.run((ctx) => writer.setTodos({ conversation, steps: [] }, ctx));
+	const allCompleted = steps.every((step) => step.status === "completed");
+	const open = chosen ?? !allCompleted;
 	return (
 		<TodosPanel
 			busy={busy}
 			canClear={clear !== undefined}
 			clearing={action.pending}
 			onClear={clear}
-			onToggle={() => setCollapsed(!collapsed)}
-			open={!collapsed}
+			onToggle={() => setChosen(!open)}
+			open={open}
 			stale={stale}
 			steps={steps}
 		/>

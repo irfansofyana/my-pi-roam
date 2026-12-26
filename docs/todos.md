@@ -4,19 +4,23 @@ A plugin for Pi Roam that puts a small checklist card in the chat for what the a
 
 ## What it shows
 
-A small resting panel above the composer, in the conversation's column:
+A small card above the composer, in the conversation's column; about three rows show at a time and the body scrolls for the rest:
 
 ```
-✓ Todos · 2/5 completed · 1 blocked
-! Fix the tests · waiting on the API
-◐ Update the card
-…  Progress: Tightening the layout
+✓ Todos · 4/10 completed
+✓ Read the code
+✓ Read the tests
+✓ Fix the tests
+✓ Update the card
+◐ Try scrolling to step 10
+   Progress: Waiting on you
 ○ Write docs
+○ … (scroll for the rest)
 ```
 
 - **Heading:** `Todos · completed/total completed`; `· N blocked` when a step is blocked; `· agent idle` when a step is `in_progress` after the run ended (completion is explicit and never inferred).
-- **At most three rows under the heading**: blocked steps first (with their note), then the step in progress (a loading circle; its `note` shows as an indented `Progress: …` line when it differs from the title and is the first row), then the steps to come (a hollow circle). Completed steps appear only in the count.
-- **All done** folds to the heading with a check. Press the heading to collapse or open the rows while there are rows.
+- **Every step in the list's own order**, in a body that shows about three rows and scrolls for the rest: completed steps with a check, blocked steps with `!` and their note, the step in progress with a loading circle and its `note` as an indented `Progress: …` line when it differs from the title, pending steps with a hollow circle. A long list stays small and every step — the first, the last, and the completed ones — is reachable by scrolling.
+- **All done** starts folded to the heading with a check; press the heading to collapse or open the list (kept per conversation; unfinished lists start open).
 - **Before the list arrives** while the agent works, one line: `Working…`.
 
 ## How it works

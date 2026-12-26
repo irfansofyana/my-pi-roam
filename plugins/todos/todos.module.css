@@ -161,13 +161,25 @@ button.head:focus-visible {
 	block-size: var(--semantic-dimension-size-icon-small);
 }
 
-/* At most three lines under the heading, as the pi-setup panel's resting budget: one line each, cut with "…". */
+/* Every step in order, one line each (cut with "…"): only about three rows show at a time, the rest scroll inside
+ * the card, so a long list stays small and every step stays reachable. */
 .list {
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-xx-small);
+	max-block-size: calc(
+		3 *
+		20px +
+		2 *
+		var(--semantic-dimension-space-gap-xx-small) +
+		var(--semantic-dimension-space-padding-x-small)
+	);
 	margin: 0;
 	padding: 0 var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-x-small);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-color: var(--semantic-color-icon-secondary) transparent;
+	scrollbar-width: thin;
 	list-style: none;
 }
 
@@ -208,6 +220,15 @@ button.head:focus-visible {
 
 .blocked .text {
 	color: var(--semantic-color-text-primary);
+}
+
+/* Done: a check in the positive colour, the words stepped back. */
+.completed .icon {
+	color: var(--semantic-color-icon-positive);
+}
+
+.completed .text {
+	color: var(--semantic-color-text-secondary);
 }
 
 /* Now: a loading circle; its step's words are the loud line. */
