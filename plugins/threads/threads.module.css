@@ -11,20 +11,55 @@
 
 .controls {
 	gap: 0;
+	inline-size: 100%;
 }
 
 .newAction {
+	flex: 1;
 	justify-content: flex-start;
+}
+
+.tabRow {
+	position: relative;
 }
 
 .tabs {
 	/* Full-bleed divider; labels sit at the rail's text inset. */
 	margin-inline: calc(-1 * var(--rail-inset, 0px));
 	padding-inline: calc(var(--rail-inset, 0px) + var(--rail-row-start, var(--semantic-dimension-space-padding-small)));
+	/* Room for the Search button at the strip's end. */
+	padding-inline-end: calc(
+		var(--rail-row-start, var(--semantic-dimension-space-padding-small)) +
+		var(--semantic-dimension-size-x-small) +
+		var(--semantic-dimension-space-gap-x-small)
+	);
 }
 
-.tabs :is([data-active], [aria-selected="true"]) {
-	font: var(--semantic-typography-ui-label);
+.tabSearch {
+	position: absolute;
+	inset-block-start: 50%;
+	inset-inline-end: var(--semantic-dimension-space-padding-small);
+	display: inline-flex;
+	translate: 0 -50%;
+}
+
+/* Tabs share the rail's 14px base: the active tab is weight 500 and primary, the other secondary, both 40px tall. */
+.tabs [role="tab"] {
+	display: inline-flex;
+	align-items: center;
+	min-block-size: var(--semantic-dimension-size-large);
+	padding-block: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.tabs [role="tab"]:hover,
+.tabs [role="tab"]:is([data-active], [aria-selected="true"]) {
+	color: var(--semantic-color-text-primary);
+}
+
+.tabs [role="tab"]:is([data-active], [aria-selected="true"]) {
+	font-weight: var(--semantic-font-weight-ui-selected);
 }
 
 .tabIndicator {
@@ -40,6 +75,11 @@
 
 .actions {
 	gap: 0;
+}
+
+/* New and the app rows share the rail rows' 14px type, not the taller button scale. */
+.actions :is(button, a) {
+	font: var(--semantic-typography-ui-secondary);
 }
 
 /* Rail header controls (Automations, New automation, Search) align with + New on the left. */

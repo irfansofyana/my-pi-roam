@@ -14,6 +14,7 @@ import {
 	useSelection,
 } from "@earendil-works/pi-roam/v1/web";
 import type { CodingRailSection, RailModel } from "@earendil-works/pi-roam/v1/web/coding";
+import { CommandMenuButton } from "@earendil-works/pi-roam/v1/web/commands";
 import { useCallback, useMemo, useState } from "react";
 import { MadeSessions } from "./contract.ts";
 import { useMarksForMenus } from "./marks-held.ts";
@@ -39,22 +40,28 @@ export function ThreadsRail({ model }: { readonly model: RailModel }) {
 	const [view, setView] = usePageSlot(Shown);
 	const { root, sections } = model;
 	useMarksForMenus();
-	const header = sections.filter((section) => section.slot === "header");
+	// The base coding app's Search section is drawn as an icon at the tab strip's end instead (below), not as a row here.
+	const header = sections.filter((section) => section.slot === "header" && section.part !== "pi.coding.search");
 	const body = sections.filter((section) => section.slot === "body");
 	return (
 		<nav aria-label={t("rail")} className={styles.rail} data-threads-rail={root}>
-			<NewSession model={model} />
 			<Stack align="stretch" className={styles.actions}>
+				<NewSession model={model} />
 				{header.map((section) => (
 					<Section key={section.part} model={model} root={root} section={section} />
 				))}
 			</Stack>
 			<Tabs.Root value={view} onValueChange={(next) => setView(next === "projects" ? "projects" : "threads")}>
-				<Tabs.List aria-label={t("views")} className={styles.tabs}>
-					<Tabs.Tab value="threads">{t("threads")}</Tabs.Tab>
-					<Tabs.Tab value="projects">{t("projects")}</Tabs.Tab>
-					<Tabs.Indicator className={styles.tabIndicator} />
-				</Tabs.List>
+				<div className={styles.tabRow}>
+					<Tabs.List aria-label={t("views")} className={styles.tabs}>
+						<Tabs.Tab value="threads">{t("threads")}</Tabs.Tab>
+						<Tabs.Tab value="projects">{t("projects")}</Tabs.Tab>
+						<Tabs.Indicator className={styles.tabIndicator} />
+					</Tabs.List>
+					<span className={styles.tabSearch} data-threads-search="">
+						<CommandMenuButton tipSide="bottom" />
+					</span>
+				</div>
 				<Tabs.Panel value="threads" className={styles.panel}>
 					<Threads model={model} />
 				</Tabs.Panel>

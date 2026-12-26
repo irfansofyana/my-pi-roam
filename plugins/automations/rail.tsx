@@ -3,7 +3,7 @@
 
 import { ButtonLink } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { CalendarMonthIcon, useLinks, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { BoltIcon, useLinks, useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { CodingRailSection } from "@earendil-works/pi-roam/v1/web/coding";
 import { AutomationsApp } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -15,7 +15,7 @@ function AutomationsRailOpen({ root }: { readonly root: WorkspaceId; readonly mo
 	const links = useLinks();
 	const href = links.href({ kind: "workspace", workspace: root }, { kind: "app", app: AutomationsApp });
 	return (
-		<ButtonLink data-automations-rail-open="" hierarchy="tertiary" href={href} iconStart={<CalendarMonthIcon />}>
+		<ButtonLink data-automations-rail-open="" hierarchy="tertiary" href={href} iconStart={<BoltIcon />}>
 			{t("app")}
 		</ButtonLink>
 	);

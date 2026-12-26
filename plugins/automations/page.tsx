@@ -6,7 +6,7 @@ import {
 	AddIcon,
 	AddThing,
 	type AppProps,
-	CalendarMonthIcon,
+	BoltIcon,
 	ErrorLine,
 	RowList,
 	RowNote,
@@ -58,7 +58,7 @@ export function AutomationsPage({ focus, root, path }: AppProps) {
 		<div className={styles.page} data-automations-page={tab}>
 			<header className={styles.head}>
 				<span aria-hidden="true" className={styles.headIcon}>
-					<CalendarMonthIcon />
+					<BoltIcon />
 				</span>
 				<div className={styles.headText}>
 					<Heading className={styles.title} level={2}>
@@ -173,7 +173,7 @@ function Row({ row }: { readonly row: ListedAutomation }) {
 			description={line}
 			disabled={edit === undefined || action.pending}
 			href={href}
-			Icon={CalendarMonthIcon}
+			Icon={BoltIcon}
 			label={row.name}
 			onChange={edit === undefined ? undefined : (on) => void action.run((ctx) => edit.switchOn({ on }, ctx))}
 		/>

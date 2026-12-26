@@ -2,7 +2,7 @@
 // the agent tools kind's switches in Settings, the approval request's form and texts.
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { appView, CalendarMonthIcon, requestForm, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { appView, BoltIcon, requestForm, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
 import { AUTOMATION_READ, AutomationMake, AutomationScreen } from "./automation-view.tsx";
@@ -21,7 +21,7 @@ import { AUTOMATIONS_RAIL } from "./rail.tsx";
 export default defineFacet((_host, self) => {
 	thingPage(self, AutomationKind, {
 		title: messages.message("kindTitle"),
-		icon: CalendarMonthIcon,
+		icon: BoltIcon,
 		make: { component: AutomationMake },
 		views: [
 			{
@@ -36,14 +36,14 @@ export default defineFacet((_host, self) => {
 	appView(self, {
 		id: AutomationsApp,
 		title: messages.message("app"),
-		icon: CalendarMonthIcon,
+		icon: BoltIcon,
 		component: AutomationsPage,
 	});
 	self.contribute(CodingRailSections, AUTOMATIONS_RAIL);
 	requestForm(self, ToolApproval);
 	switchesPage(self, AutomationToolsKind, {
 		title: messages.message("toolsTitle"),
-		icon: CalendarMonthIcon,
+		icon: BoltIcon,
 		note: messages.message("toolsNote"),
 		hiddenLine: messages.message("toolsHidden"),
 		switches: AUTOMATION_SWITCHES,
