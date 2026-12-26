@@ -1,5 +1,5 @@
-// The repro's clearer status marks: replaces the sessions plugin's `SessionMark` token from this plugin's web facet
-// (`web.tsx`), so a session row's end reads at a glance: a 16px accent ring while working, an 8px accent dot unread, an
+// Clearer status marks: replaces the sessions plugin's `SessionMark` token from this plugin's web facet (`web.tsx`),
+// so a session row's end reads at a glance: a 16px accent spinner arc while working, an 8px accent dot unread, an
 // ErrorIcon failed (its reason in the name and tooltip), and the same empty 16px slot idle.
 
 import { ErrorIcon, useMessages } from "@earendil-works/pi-roam/v1/web";

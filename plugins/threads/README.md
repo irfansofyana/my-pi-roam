@@ -15,10 +15,10 @@ A sidebar for Pi Roam's coding rail that groups sessions by what they need from 
   - **Settled**: sessions you are done with.
   - **Archived**: archived sessions below the root, folded by default; a press restores one and opens it (where its place gives Move). Shown only when there are some.
   - Every group with a count of zero is hidden (except Open, which always shows its header; when empty it says so).
-- **Two-line session rows**: the coding app's own `RailRowView` (name and link) with, at the first line's end, a **status word** — `Wakes 9:00` / `Snoozed` (indefinitely), `Needs you` (an open request), `Failed`, `Done` — nothing for a working session (the Working group says it; no second label) or an idle one. The second line has:
-  - the **machine** (`ComputerIcon` for This device, `CloudIcon` for a remote machine, with its name) and the **project** name after a dot separator (the scratch folder's name outside a project);
+- **Two-line session rows**: the coding app's own `RailRowView` (name and link) with, at the first line's end, a **status word** — `Wakes 9:00` / `Snoozed` (indefinitely), `Needs you` (an open request), `Failed`, `Done` — the **spinner mark** for a working session (no second word; the Working group says it), and `TimeAgo` for an idle one. The second line has:
+  - the **machine** (`ComputerIcon` alone for This device; `CloudIcon` and its name for a remote one) and the **project** name after a dot separator (the scratch folder's name outside a project);
   - **pull request links**: each `#<number>` and its state (`Open`, `Draft`, `Merged`, `Closed`), linking to GitHub.
-- **Clearer status marks**: the web facet overrides the sessions plugin's `SessionMark` token: a 16px accent ring (`--semantic-color-text-link`) while working, an 8px accent dot unread, an `ErrorIcon` failed (its reason in the name and tooltip), and the same empty 16px slot idle. It is the mark at the coding row's end; Threads adds no second mark or Working label in the meta line.
+- **Clearer status marks**: the web facet overrides the sessions plugin's `SessionMark` token: a 16px accent spinner arc (`--semantic-color-text-link`, stilled under reduced motion) while working, an 8px accent dot unread, an `ErrorIcon` failed (its reason in the name and tooltip), and the same empty 16px slot idle. The working spinner stands in the row's own end column (the coding row's end is hidden so the two-line row keeps one link); Threads adds no Working label in the meta line.
 - **Quick actions** overlay the row's end under the pointer or keyboard focus: **Snooze** and **Settle**, or **Wake** / **Reopen** on parked sessions (hidden on touch devices, where the row menu carries them). The whole two-line row is the click target with its hover/selection fill across both lines; the meta line is smaller type than the name.
 - **Per-person filing marks** (`threads.filed`, `threads.filed-at`, `threads.snoozed-until`, `threads.failed-before`): private to each person, kept by Pi's things layer, so groups follow you across devices and other people in a shared workspace never see them.
 - **Row menu items** on every session row, in both tabs: **Snooze…** (a sheet: 30 minutes, 1 hour, tomorrow 9:00, next Monday 9:00, indefinitely; In 1–24 hours; In 1–14 days; custom date and time), **Wake** / **Reopen**, **Settle**. Pin / Unpin is the coding app's own.
@@ -59,7 +59,7 @@ A sidebar for Pi Roam's coding rail that groups sessions by what they need from 
 | `actions.ts` | The row-menu items (`CodingRailActions`) |
 | `session-row.tsx`, `pull-links.tsx` | The two-line row (status, machine · project, quick actions) and the pull request links and their refresh |
 | `rail.tsx`, `threads.tsx`, `screen.ts`, `threads.module.css` | The rail replacement (tabs, New, Projects sections), the Threads tab, Archived and the sheet |
-| `session-mark.tsx` | The `SessionMark` token replacement (ring / dot / ErrorIcon / slot) |
+| `session-mark.tsx` | The `SessionMark` token replacement (spinner arc / dot / ErrorIcon / slot) |
 | `web.tsx` | The web facet: replaces `RailView` and `SessionMark`, contributes the actions and texts |
 
 ## Development
@@ -72,4 +72,4 @@ npm test          # server/pure tests
 npm run test:page # page stand-in tests (jsdom)
 ```
 
-Tests: pure rules (`test/grouping.test.ts`, `filing.test.ts`, `pulls.test.ts`) and page stand-ins (`test/rail.test.tsx`: tabs, folding Open, two-line row, quick Snooze/Settle, Archived restore, pull request links and their refresh call; `test/session-mark.test.tsx`: ring, dot, ErrorIcon and idle slot).
+Tests: pure rules (`test/grouping.test.ts`, `filing.test.ts`, `pulls.test.ts`) and page stand-ins (`test/rail.test.tsx`: tabs, folding Open, two-line row, quick Snooze/Settle, Archived restore, pull request links and their refresh call; `test/session-mark.test.tsx`: spinner arc, dot, ErrorIcon and idle slot).

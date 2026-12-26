@@ -26,7 +26,7 @@
 	flex-wrap: wrap;
 	gap: var(--semantic-dimension-space-gap-x-small);
 	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
-	border-block-end: 1px solid var(--semantic-color-border-secondary);
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 	background: var(--semantic-color-background-surface);
 }
 
@@ -42,21 +42,21 @@
 	display: grid;
 	place-items: center;
 	flex: none;
-	inline-size: 26px;
-	block-size: 26px;
+	inline-size: var(--semantic-dimension-size-small);
+	block-size: var(--semantic-dimension-size-small);
 	border-radius: var(--semantic-dimension-radius-small);
 	background: var(--semantic-color-background-fill-secondary);
 	color: var(--semantic-color-text-primary);
 }
 
 .mark svg {
-	inline-size: 16px;
-	block-size: 16px;
+	inline-size: var(--semantic-dimension-size-x-small);
+	block-size: var(--semantic-dimension-size-x-small);
 }
 
 .title {
 	font: var(--semantic-typography-ui-primary);
-	font-weight: 600;
+	font-weight: var(--semantic-font-weight-ui-emphasis);
 	white-space: nowrap;
 }
 
@@ -64,45 +64,10 @@
 	flex: 1;
 }
 
-.segments {
-	display: flex;
-	gap: 2px;
-	padding: 2px;
-	border-radius: var(--semantic-dimension-radius-full);
-	background: var(--semantic-color-background-fill-secondary);
-}
-
-.segment {
+.segmentContent {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
-	border: 0;
-	padding: 4px 10px;
-	border-radius: var(--semantic-dimension-radius-full);
-	background: transparent;
-	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-ui-secondary);
-	cursor: pointer;
-}
-
-.segment svg {
-	inline-size: 16px;
-	block-size: 16px;
-}
-
-.segment:hover {
-	color: var(--semantic-color-text-primary);
-}
-
-.segment[aria-selected="true"] {
-	background: var(--semantic-color-background-surface);
-	color: var(--semantic-color-text-primary);
-	box-shadow: 0 1px 2px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.4));
-}
-
-.segment:focus-visible {
-	outline: 2px solid var(--semantic-color-focus-ring);
-	outline-offset: 2px;
+	gap: var(--semantic-dimension-space-gap-x-small);
 }
 
 .flash {
@@ -119,7 +84,7 @@
 	flex-wrap: wrap;
 	gap: var(--semantic-dimension-space-gap-small);
 	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
-	border-block-end: 1px solid var(--semantic-color-border-secondary);
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 	background: var(--semantic-color-background-fill-secondary);
 	font: var(--semantic-typography-ui-secondary);
 }
@@ -140,7 +105,7 @@
 	flex: 1 1 0;
 	min-inline-size: 0;
 	min-block-size: 0;
-	border: 1px solid var(--semantic-color-border-secondary);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 	border-radius: var(--semantic-dimension-radius-medium);
 	background: var(--semantic-color-background-surface);
 	overflow: hidden;
@@ -152,15 +117,16 @@
 	flex: none;
 	flex-wrap: wrap;
 	gap: var(--semantic-dimension-space-gap-xx-small);
-	min-block-size: 34px;
-	padding: 4px var(--semantic-dimension-space-padding-x-small) 4px var(--semantic-dimension-space-padding-small);
-	border-block-end: 1px solid var(--semantic-color-border-secondary);
+	min-block-size: var(--semantic-dimension-size-medium);
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-x-small)
+		var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 	background: var(--semantic-color-background-surface);
 }
 
 .panelBar > svg {
-	inline-size: 16px;
-	block-size: 16px;
+	inline-size: var(--semantic-dimension-size-x-small);
+	block-size: var(--semantic-dimension-size-x-small);
 	color: var(--semantic-color-icon-secondary);
 }
 
@@ -168,12 +134,12 @@
 	margin-inline-end: var(--semantic-dimension-space-gap-xx-small);
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
-	font-weight: 600;
+	font-weight: var(--semantic-font-weight-ui-emphasis);
 	white-space: nowrap;
 }
 
 .meta {
-	color: var(--semantic-color-text-tertiary, var(--semantic-color-text-secondary));
+	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-tertiary);
 	white-space: nowrap;
 }
@@ -188,9 +154,9 @@
 
 .divider {
 	flex: none;
-	inline-size: 1px;
-	block-size: 18px;
-	margin-inline: 4px;
+	inline-size: var(--semantic-dimension-border-width-default);
+	block-size: var(--semantic-dimension-size-icon);
+	margin-inline: var(--semantic-dimension-space-gap-x-small);
 	background: var(--semantic-color-border-secondary);
 }
 
@@ -246,7 +212,7 @@
 	align-items: center;
 	gap: var(--semantic-dimension-space-gap-x-small);
 	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
-	border: 1px solid var(--semantic-color-border-secondary);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 	border-radius: var(--semantic-dimension-radius-small);
 	background: var(--semantic-color-background-surface);
 	color: var(--semantic-color-text-secondary);
@@ -255,9 +221,9 @@
 
 .errorNote svg {
 	flex: none;
-	inline-size: 16px;
-	block-size: 16px;
-	color: var(--semantic-color-text-warning, var(--semantic-color-text-secondary));
+	inline-size: var(--semantic-dimension-size-x-small);
+	block-size: var(--semantic-dimension-size-x-small);
+	color: var(--semantic-color-text-warning);
 }
 
 /* The empty studio: a gallery of templates. */
@@ -275,21 +241,21 @@
 .emptyMark {
 	display: grid;
 	place-items: center;
-	inline-size: 44px;
-	block-size: 44px;
+	inline-size: var(--semantic-dimension-size-large);
+	block-size: var(--semantic-dimension-size-large);
 	border-radius: var(--semantic-dimension-radius-full);
 	background: var(--semantic-color-background-fill-secondary);
 	color: var(--semantic-color-text-secondary);
 }
 
 .emptyMark svg {
-	inline-size: 24px;
-	block-size: 24px;
+	inline-size: var(--semantic-dimension-size-small);
+	block-size: var(--semantic-dimension-size-small);
 }
 
 .emptyTitle {
 	font: var(--semantic-typography-ui-primary);
-	font-weight: 600;
+	font-weight: var(--semantic-font-weight-ui-emphasis);
 }
 
 .emptyHint {
@@ -309,9 +275,9 @@
 	display: flex;
 	flex-direction: column;
 	align-items: flex-start;
-	gap: 2px;
+	gap: var(--semantic-dimension-space-gap-xx-small);
 	padding: var(--semantic-dimension-space-padding-small);
-	border: 1px solid var(--semantic-color-border-secondary);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 	border-radius: var(--semantic-dimension-radius-medium);
 	background: var(--semantic-color-background-surface);
 	color: var(--semantic-color-text-primary);
@@ -325,13 +291,13 @@
 }
 
 .templateCard:focus-visible {
-	outline: 2px solid var(--semantic-color-focus-ring);
-	outline-offset: 2px;
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+	outline-offset: var(--semantic-dimension-border-width-medium);
 }
 
 .templateCardTitle {
 	font: var(--semantic-typography-ui-secondary);
-	font-weight: 600;
+	font-weight: var(--semantic-font-weight-ui-emphasis);
 }
 
 .templateCardHint {
@@ -370,7 +336,7 @@
 .paneList {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
+	gap: var(--semantic-dimension-space-gap-xx-small);
 	padding: 0 var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-small);
 	overflow: auto;
 }
@@ -378,9 +344,9 @@
 .paneRowWrap {
 	display: flex;
 	align-items: center;
-	gap: 2px;
+	gap: var(--semantic-dimension-space-gap-xx-small);
 	border-radius: var(--semantic-dimension-radius-medium);
-	padding-inline-end: 2px;
+	padding-inline-end: var(--semantic-dimension-space-padding-xx-small);
 }
 
 .paneRowWrap:hover {
@@ -391,7 +357,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px;
+	gap: var(--semantic-dimension-space-gap-x-small);
 	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
 	border-radius: var(--semantic-dimension-radius-medium);
 	background: var(--semantic-color-background-fill-secondary);
@@ -415,21 +381,21 @@
 
 .paneRow svg {
 	flex: none;
-	inline-size: 18px;
-	block-size: 18px;
+	inline-size: var(--semantic-dimension-size-x-small);
+	block-size: var(--semantic-dimension-size-x-small);
 	color: var(--semantic-color-icon-secondary);
 }
 
 .paneRow:focus-visible {
-	outline: 2px solid var(--semantic-color-focus-ring);
-	outline-offset: 1px;
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+	outline-offset: var(--semantic-dimension-border-width-default);
 }
 
 .renameInput {
 	flex: 1;
 	min-inline-size: 0;
-	padding: 4px 6px;
-	border: 1px solid var(--semantic-color-border-primary);
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
 	border-radius: var(--semantic-dimension-radius-small);
 	background: var(--semantic-color-background-canvas);
 	color: var(--semantic-color-text-primary);
@@ -466,7 +432,7 @@
 	flex: none;
 	gap: var(--semantic-dimension-space-gap-xx-small);
 	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
-	border-block-end: 1px solid var(--semantic-color-border-secondary);
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 	background: var(--semantic-color-background-surface);
 }
 
@@ -475,7 +441,7 @@
 	overflow: hidden;
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
-	font-weight: 600;
+	font-weight: var(--semantic-font-weight-ui-emphasis);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -484,7 +450,7 @@
 	display: flex;
 	flex: 1;
 	align-items: center;
-	gap: 4px;
+	gap: var(--semantic-dimension-space-gap-x-small);
 	min-inline-size: 0;
 }
 
@@ -501,7 +467,7 @@
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-x-small);
 	margin-block-start: var(--semantic-dimension-space-gap-x-small);
-	border: 1px solid var(--semantic-color-border-secondary);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 	border-radius: var(--semantic-dimension-radius-medium);
 	background: var(--semantic-color-background-surface);
 	overflow: hidden;
@@ -512,18 +478,18 @@
 	align-items: center;
 	gap: var(--semantic-dimension-space-gap-x-small);
 	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
-	border-block-end: 1px solid var(--semantic-color-border-secondary);
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 }
 
 .cardHead > svg {
-	inline-size: 16px;
-	block-size: 16px;
+	inline-size: var(--semantic-dimension-size-x-small);
+	block-size: var(--semantic-dimension-size-x-small);
 	color: var(--semantic-color-icon-secondary);
 }
 
 .cardTitle {
 	font: var(--semantic-typography-ui-secondary);
-	font-weight: 600;
+	font-weight: var(--semantic-font-weight-ui-emphasis);
 	color: var(--semantic-color-text-secondary);
 }
 
@@ -558,7 +524,7 @@
 	}
 
 	.bar {
-		row-gap: 6px;
+		row-gap: var(--semantic-dimension-space-control-gap-medium);
 	}
 }
 
@@ -573,11 +539,7 @@
 	}
 
 	.panelBar {
-		min-block-size: 40px;
-	}
-
-	.segment {
-		padding: 6px 8px;
+		min-block-size: var(--semantic-dimension-size-large);
 	}
 
 	.templates {

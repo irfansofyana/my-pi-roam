@@ -1,10 +1,12 @@
 // The listed Automations app: all automations the reader may see, their recent runs, pause-all switch and New.
 
-import { Button } from "@earendil-works/elanor-react";
+import { Button, Chip, Heading, Tabs } from "@earendil-works/elanor-react";
 import { idOf, PI_WORKSPACE, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
+	AddIcon,
 	AddThing,
 	type AppProps,
+	CalendarMonthIcon,
 	ErrorLine,
 	RowList,
 	RowNote,
@@ -27,6 +29,7 @@ import {
 	MyAutomations,
 	PlaceSwitchesKind,
 	type RunRow,
+	type RunStatus,
 	SwitchesKind,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -53,74 +56,79 @@ export function AutomationsPage({ focus, root, path }: AppProps) {
 	const placeIsPaused = list.some((row) => row.workspace === place && row.placePaused);
 	return (
 		<div className={styles.page} data-automations-page={tab}>
-			<div className={styles.head}>
-				<h1 className={styles.title}>{t("app")}</h1>
-				<div className={styles.tabs} role="tablist" aria-label={t("app")}>
-					<button
-						aria-selected={tab === "all"}
-						className={styles.tab}
-						data-automations-tab="all"
-						role="tab"
-						type="button"
-						onClick={() => setTab("all")}
-					>
-						{t("tabAll")}
-					</button>
-					<button
-						aria-selected={tab === "runs"}
-						className={styles.tab}
-						data-automations-tab="runs"
-						role="tab"
-						type="button"
-						onClick={() => setTab("runs")}
-					>
-						{t("tabRuns")}
-					</button>
+			<header className={styles.head}>
+				<span aria-hidden="true" className={styles.headIcon}>
+					<CalendarMonthIcon />
+				</span>
+				<div className={styles.headText}>
+					<Heading className={styles.title} level={2}>
+						{t("app")}
+					</Heading>
 				</div>
-				<div className={styles.actions}>
+				<div className={styles.headActions}>
 					{failed > 0 ? (
 						<Button
 							density="compact"
 							data-automations-failed=""
 							hierarchy="tertiary"
+							semantic="negative"
 							onClick={() => setTab("runs")}
 						>
 							{t("failedLately", failed)}
 						</Button>
 					) : null}
-					<Button data-automation-new="" hierarchy="primary" onClick={() => setAdding(true)}>
+					<Button
+						data-automation-new=""
+						hierarchy="primary"
+						iconStart={<AddIcon />}
+						onClick={() => setAdding(true)}
+					>
 						{t("newAutomation")}
 					</Button>
 				</div>
-			</div>
-			{paused ? <div className={styles.callout}>{t("pausedAll")}</div> : null}
-			{placeIsPaused ? <div className={styles.callout}>{t("placePaused")}</div> : null}
-			<GlobalPause />
-			<PlacePause place={place} />
-			{tab === "all" ? (
-				list.length === 0 ? (
-					<RowList data-automations-none="">
-						<li>
-							<RowNote>{t("emptyTitle")}</RowNote>
-							<RowNote>{t("emptyText")}</RowNote>
-						</li>
-					</RowList>
-				) : (
-					<ul className={styles.rows}>
-						{list.map((row) => (
-							<Row key={row.automation} row={row} />
-						))}
-					</ul>
-				)
-			) : runs.length === 0 ? (
-				<RowList>
-					<li>
-						<RowNote>{t("noRuns")}</RowNote>
-					</li>
-				</RowList>
-			) : (
-				<Runs runs={runs} names={names} />
-			)}
+			</header>
+			{paused ? <p className={styles.callout}>{t("pausedAll")}</p> : null}
+			{placeIsPaused ? <p className={styles.callout}>{t("placePaused")}</p> : null}
+			<Tabs.Root value={tab} onValueChange={(next) => setTab(next === "runs" ? "runs" : "all")}>
+				<Tabs.List aria-label={t("app")} className={styles.tabs}>
+					<Tabs.Tab data-automations-tab="all" value="all">
+						{t("tabAll")}
+					</Tabs.Tab>
+					<Tabs.Tab data-automations-tab="runs" value="runs">
+						{t("tabRuns")}
+					</Tabs.Tab>
+					<Tabs.Indicator className={styles.tabIndicator} />
+				</Tabs.List>
+				<Tabs.Panel className={styles.panel} value="all">
+					<GlobalPause />
+					<PlacePause place={place} />
+					{list.length === 0 ? (
+						<RowList data={{ "data-automations-none": "" }}>
+							<li>
+								<RowNote>{t("emptyTitle")}</RowNote>
+								<RowNote>{t("emptyText")}</RowNote>
+							</li>
+						</RowList>
+					) : (
+						<RowList>
+							{list.map((row) => (
+								<Row key={row.automation} row={row} />
+							))}
+						</RowList>
+					)}
+				</Tabs.Panel>
+				<Tabs.Panel className={styles.panel} value="runs">
+					{runs.length === 0 ? (
+						<RowList>
+							<li>
+								<RowNote>{t("noRuns")}</RowNote>
+							</li>
+						</RowList>
+					) : (
+						<Runs runs={runs} names={names} />
+					)}
+				</Tabs.Panel>
+			</Tabs.Root>
 			{adding ? (
 				<AddThing
 					onAdded={() => setAdding(false)}
@@ -133,50 +141,40 @@ export function AutomationsPage({ focus, root, path }: AppProps) {
 	);
 }
 
+/** One automation's row in the list: a link to its page, its schedule in the second line, and its switch. */
 function Row({ row }: { readonly row: ListedAutomation }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const href = links.href({ kind: "thing", workspace: row.workspace, thing: row.automation as never });
+	const hold = useThing(AutomationKind, row.workspace, row.mayEdit ? (row.automation as never) : undefined, ONE_READ);
+	const edit = hold.kind === "ready" ? hold.held.can.edit : undefined;
+	const action = useAction(hold.kind === "ready" ? hold.held : undefined);
+	const enabled = hold.kind === "ready" ? hold.held.data.enabled : row.enabled;
 	const next =
 		row.enabled && row.nextAt > 0
 			? new Date(row.nextAt).toLocaleString()
 			: row.enabled
 				? t("noNextRun")
 				: t("disable");
-	const last = row.last === null ? "" : ` · ${row.last.status}`;
-	const expiry = row.expiresAt > 0 ? ` · ${t("expiresAt", new Date(row.expiresAt).toLocaleString())}` : "";
-	return (
-		<li>
-			<div className={styles.row} data-automation-row={row.automation}>
-				<div className={styles.rowMain}>
-					<a className={styles.name} href={href}>
-						{row.name}
-					</a>
-					<span className={styles.line}>
-						{`${row.triggerSummary} · ${next}${last}${expiry} · ${t("toolsLine", row.tools)}`}
-					</span>
-				</div>
-				<div className={styles.actions}>
-					{row.paused ? <span className={styles.badge}>{t("pausedBadge")}</span> : null}
-					<RowSwitch row={row} />
-				</div>
-			</div>
-		</li>
-	);
-}
-
-function RowSwitch({ row }: { readonly row: ListedAutomation }) {
-	const { t } = useMessages(messages);
-	const hold = useThing(AutomationKind, row.workspace, row.mayEdit ? (row.automation as never) : undefined, ONE_READ);
-	const edit = hold.kind === "ready" ? hold.held.can.edit : undefined;
-	const action = useAction(hold.kind === "ready" ? hold.held : undefined);
-	const enabled = hold.kind === "ready" ? hold.held.data.enabled : row.enabled;
+	const line = [
+		row.paused ? t("pausedBadge") : undefined,
+		row.triggerSummary,
+		next,
+		row.last === null ? undefined : t("lastRun", row.last.status),
+		row.expiresAt > 0 ? t("expiresAt", new Date(row.expiresAt).toLocaleString()) : undefined,
+		t("toolsLine", row.tools),
+	]
+		.filter((part): part is string => part !== undefined)
+		.join(" · ");
 	return (
 		<SwitchRow
 			checked={enabled}
-			data={{ "data-automation-row-switch": enabled ? "on" : "off" }}
+			data={{ "data-automation-row": row.automation, "data-automation-row-switch": enabled ? "on" : "off" }}
+			description={line}
 			disabled={edit === undefined || action.pending}
-			label={t("switchLabel", row.name)}
+			href={href}
+			Icon={CalendarMonthIcon}
+			label={row.name}
 			onChange={edit === undefined ? undefined : (on) => void action.run((ctx) => edit.switchOn({ on }, ctx))}
 		/>
 	);
@@ -277,16 +275,38 @@ function Runs({ runs, names }: { readonly runs: readonly RunRow[]; readonly name
 		<ul className={styles.runs} data-automations-runs="">
 			{runs.map((run) => (
 				<li className={styles.run} data-automation-run={run.run} key={`${run.automation}:${run.run}`}>
-					<strong>{names.get(run.automation) ?? run.automation}</strong>
-					<span className={styles.badge}>{run.status}</span>
-					<span>{run.source}</span>
-					<span>{new Date(run.at).toLocaleString()}</span>
-					{run.session !== "" ? (
-						<a href={links.href({ kind: "workspace", workspace: run.session as never })}>{t("openSession")}</a>
+					<div className={styles.runHead}>
+						<span className={styles.runName}>{names.get(run.automation) ?? run.automation}</span>
+						<Chip.Root density="compact" semantic={RUN_SEMANTIC[run.status]} variant="soft">
+							<Chip.Label>{run.status}</Chip.Label>
+						</Chip.Root>
+						<span className={styles.runMeta}>
+							{run.source} · {new Date(run.at).toLocaleString()}
+						</span>
+						{run.session !== "" ? (
+							<a
+								className={styles.runLink}
+								href={links.href({ kind: "workspace", workspace: run.session as never })}
+							>
+								{t("openSession")}
+							</a>
+						) : null}
+					</div>
+					{run.summary || run.error || run.reason ? (
+						<RowNote>{run.summary || run.error || run.reason}</RowNote>
 					) : null}
-					<span>{run.summary || run.error || run.reason}</span>
 				</li>
 			))}
 		</ul>
 	);
 }
+
+const RUN_SEMANTIC: Record<RunStatus, "positive" | "negative" | "warning" | "neutral"> = {
+	done: "positive",
+	failed: "negative",
+	waiting_for_approval: "warning",
+	pending: "neutral",
+	running: "neutral",
+	skipped: "neutral",
+	stopped: "neutral",
+};

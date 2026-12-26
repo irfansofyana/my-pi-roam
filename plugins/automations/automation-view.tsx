@@ -1,6 +1,6 @@
 // The automation kind's page pieces: its make form and its detail/editor view.
 
-import { Button } from "@earendil-works/elanor-react";
+import { Button, Heading } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
@@ -138,11 +138,11 @@ export function AutomationScreen({
 	const zone = next.zone;
 	const problem = "error" in next ? String(next.error) : "";
 	return (
-		<div className={styles.page} data-automation-view="">
+		<div className={`${styles.page} ${styles.view}`} data-automation-view="">
 			<div className={styles.head}>
-				<h1 className={styles.title} data-automation-name="">
+				<Heading className={styles.title} data-automation-name="" level={2}>
 					{name}
-				</h1>
+				</Heading>
 				{status.paused ? <span className={styles.badge}>{t("pausedAll")}</span> : null}
 			</div>
 			{status.off !== "" ? <div className={styles.callout}>{t("offReason", status.off)}</div> : null}
@@ -241,7 +241,9 @@ function WebhookSection({
 	const origin = typeof window === "undefined" ? "" : window.location.origin;
 	return (
 		<section className={styles.form} data-automation-webhook="" data-workspace={workspace} data-thing={thing}>
-			<h2 className={styles.title}>{t("webhookTitle")}</h2>
+			<Heading className={styles.title} level={3}>
+				{t("webhookTitle")}
+			</Heading>
 			<RowNote>{t("webhookNote")}</RowNote>
 			<div className={styles.field}>
 				<span>{t("webhookUrl")}</span>

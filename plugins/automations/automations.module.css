@@ -1,205 +1,227 @@
-/* Automations page and detail: plain, compact layout that follows the page theme. */
+/* Automations: the listed app (the Plugins page's anatomy: a page column, the head with its icon tile, Elanor Tabs,
+ * the base RowList's switched rows) and the automation's own view and forms. Elanor's tokens only. */
 
 .page {
 	display: flex;
 	flex-direction: column;
-	gap: 1rem;
-	padding: 1.25rem;
-	max-width: 60rem;
-	width: 100%;
-	margin: 0 auto;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	inline-size: 100%;
+	max-inline-size: var(--semantic-dimension-size-max-width-content-medium);
+	margin-inline: auto;
+	box-sizing: border-box;
+	padding-block: var(--semantic-dimension-space-padding-large);
+	padding-inline: var(--semantic-dimension-space-padding-medium);
+}
+
+.view {
+	gap: var(--semantic-dimension-space-gap-medium);
 }
 
 .head {
 	display: flex;
 	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: var(--semantic-dimension-space-gap-medium);
+	padding-block: var(--semantic-dimension-space-padding-medium);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+}
+
+.headIcon {
+	display: inline-flex;
+	flex: none;
 	align-items: center;
-	gap: 0.75rem;
+	justify-content: center;
+	inline-size: var(--semantic-dimension-size-large);
+	block-size: var(--semantic-dimension-size-large);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	color: var(--semantic-color-icon-primary);
+}
+
+.headIcon > svg {
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+}
+
+.headText {
+	display: flex;
+	flex: 1 1 8rem;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	min-inline-size: 0;
 }
 
 .title {
-	font-size: 1.5rem;
-	font-weight: 600;
 	margin: 0;
-	flex: 1 1 auto;
+}
+
+.headActions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin-inline-start: auto;
 }
 
 .tabs {
+	padding-inline: var(--semantic-dimension-space-padding-small);
+}
+
+.tabIndicator {
+	background: var(--semantic-color-text-link);
+	block-size: var(--semantic-dimension-border-width-medium);
+}
+
+.panel {
 	display: flex;
-	gap: 0.25rem;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-block-start: var(--semantic-dimension-space-padding-x-small);
 }
 
-.tab {
-	border: 1px solid var(--border, #ccc);
-	background: transparent;
-	color: inherit;
-	border-radius: 0.4rem;
-	padding: 0.35rem 0.7rem;
-	cursor: pointer;
-}
-
-.tab[aria-selected="true"] {
-	background: var(--accent, #2447d6);
-	color: #fff;
-	border-color: transparent;
-}
-
-.actions {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0.5rem;
-	align-items: center;
-}
-
-.rows {
-	list-style: none;
+/* Paused notices: one quiet line in the warning tint, not a card. */
+.callout {
 	margin: 0;
-	padding: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 0.5rem;
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-medium);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-fill-secondary-warning);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
 }
 
-.row {
-	display: grid;
-	grid-template-columns: 1fr auto;
-	gap: 0.75rem;
+/* The paused-all badge in the automation's own head. */
+.badge {
+	display: inline-flex;
 	align-items: center;
-	border: 1px solid var(--border, #ddd);
-	border-radius: 0.5rem;
-	padding: 0.65rem 0.8rem;
+	padding-inline: var(--semantic-dimension-space-padding-x-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-warning);
+	border-radius: var(--semantic-dimension-radius-full);
+	color: var(--semantic-color-text-warning);
+	font: var(--semantic-typography-ui-tertiary);
 }
 
-.rowMain {
-	display: flex;
-	flex-direction: column;
-	gap: 0.2rem;
-	min-width: 0;
-}
-
-.name {
-	font-weight: 600;
-	color: inherit;
-	text-decoration: none;
-}
-
-.name:hover {
-	text-decoration: underline;
-}
-
-.line {
-	font-size: 0.85rem;
-	opacity: 0.75;
-}
-
+/* The form and its fields: tokenised native controls, one column with rows of fields beside each other. */
 .form {
 	display: flex;
 	flex-direction: column;
-	gap: 0.85rem;
+	gap: var(--semantic-dimension-space-gap-medium);
 }
 
 .field {
 	display: flex;
 	flex-direction: column;
-	gap: 0.25rem;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
 }
 
 .field > span {
-	font-size: 0.85rem;
-	font-weight: 600;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
 }
 
-.field input[type="text"],
-.field input[type="number"],
-.field textarea,
-.field select {
-	font: inherit;
-	padding: 0.4rem 0.5rem;
-	border: 1px solid var(--border, #ccc);
-	border-radius: 0.35rem;
-	background: var(--surface, transparent);
-	color: inherit;
-	width: 100%;
+.field :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select) {
 	box-sizing: border-box;
+	inline-size: 100%;
+	padding: var(--semantic-dimension-space-control-padding-block-small)
+		var(--semantic-dimension-space-control-padding-inline-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
 }
 
 .field textarea {
-	min-height: 5rem;
+	min-block-size: 6rem;
 	resize: vertical;
+}
+
+.field :is(input, textarea, select):focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-ring));
+}
+
+.field :is(input, textarea, select):disabled {
+	opacity: var(--semantic-number-opacity-disabled);
 }
 
 .inline {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 0.75rem;
-	align-items: end;
+	align-items: flex-end;
+	gap: var(--semantic-dimension-space-gap-small);
 }
 
 .inline > .field {
 	flex: 1 1 10rem;
 }
 
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
 .check {
 	display: inline-flex;
 	align-items: center;
-	gap: 0.3rem;
-	font-size: 0.9rem;
-}
-
-.note {
-	font-size: 0.85rem;
-	opacity: 0.8;
-	line-height: 1.4;
-}
-
-.callout {
-	border: 1px solid var(--warning, #b7791f);
-	border-radius: 0.4rem;
-	padding: 0.5rem 0.7rem;
-	font-size: 0.9rem;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
 }
 
 .code {
-	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-	font-size: 0.82rem;
-	background: var(--surface-muted, rgba(127, 127, 127, 0.12));
-	border-radius: 0.35rem;
-	padding: 0.55rem 0.65rem;
+	margin: 0;
+	padding: var(--semantic-dimension-space-padding-small);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary);
+	font: var(--semantic-typography-code-secondary);
 	white-space: pre-wrap;
-	word-break: break-word;
-	max-height: 16rem;
+	overflow-wrap: anywhere;
+	max-block-size: 16rem;
 	overflow: auto;
 }
 
-.stand {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0.75rem;
-	align-items: center;
-}
-
-.badge {
-	font-size: 0.78rem;
-	border-radius: 999px;
-	padding: 0.1rem 0.5rem;
-	border: 1px solid var(--border, #ccc);
-}
-
+/* Run history: hairline rows like the base lists; the status is a soft Chip. */
 .runs {
-	list-style: none;
-	margin: 0;
-	padding: 0;
 	display: flex;
 	flex-direction: column;
-	gap: 0.5rem;
+	inline-size: 100%;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
 }
 
 .run {
 	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding-block: var(--semantic-dimension-space-padding-small);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+}
+
+.runHead {
+	display: flex;
 	flex-wrap: wrap;
-	gap: 0.5rem 0.9rem;
 	align-items: center;
-	border-bottom: 1px solid var(--border, #eee);
-	padding: 0.45rem 0;
-	font-size: 0.88rem;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.runName {
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+.runMeta {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.runLink {
+	font: var(--semantic-typography-ui-secondary);
 }

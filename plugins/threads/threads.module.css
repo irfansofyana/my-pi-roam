@@ -29,7 +29,7 @@
 
 .tabIndicator {
 	background: var(--semantic-color-text-link);
-	block-size: 2px;
+	block-size: var(--semantic-dimension-border-width-medium);
 }
 
 .panel {
@@ -89,6 +89,12 @@
 		var(--rail-row-end, var(--semantic-dimension-space-padding-small));
 }
 
+/* Group headings are quieter than the rows they hold: small, medium weight, secondary; the count shares their type. */
+.groupLabel {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
 .fold {
 	display: flex;
 	align-items: center;
@@ -114,6 +120,8 @@
 
 .chevron {
 	flex: none;
+	inline-size: var(--semantic-dimension-size-x-small);
+	block-size: var(--semantic-dimension-size-x-small);
 	transition: transform 120ms ease;
 }
 
@@ -127,6 +135,7 @@
 
 .count {
 	color: var(--semantic-color-text-secondary);
+	font: inherit;
 	font-variant-numeric: tabular-nums;
 }
 
@@ -201,36 +210,51 @@
 	outline-offset: calc(-1 * var(--semantic-dimension-border-width-default));
 }
 
-/* The SessionMark token's replacement: a 16px accent ring while working, an 8px accent dot unread, ErrorIcon
+/* The SessionMark token's replacement: a 16px spinner arc while working, an 8px accent dot unread, ErrorIcon
  * failed, and an empty slot of the same size idle. */
 .markSlot {
 	display: inline-flex;
 	flex: none;
 	align-items: center;
 	justify-content: center;
-	inline-size: 16px;
-	block-size: 16px;
+	inline-size: var(--semantic-dimension-size-x-small);
+	block-size: var(--semantic-dimension-size-x-small);
 }
 
 .markRing {
 	box-sizing: border-box;
-	inline-size: 16px;
-	block-size: 16px;
-	border: 2px solid var(--semantic-color-text-link);
-	border-radius: 50%;
+	inline-size: var(--semantic-dimension-size-x-small);
+	block-size: var(--semantic-dimension-size-x-small);
+	border: var(--semantic-dimension-border-width-medium) solid var(--semantic-color-border-secondary);
+	border-block-start-color: var(--semantic-color-text-link);
+	border-radius: var(--semantic-dimension-radius-full);
+	animation: mark-spin 0.9s linear infinite;
+}
+
+@keyframes mark-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.markRing {
+		animation: none;
+		border-color: var(--semantic-color-text-link);
+	}
 }
 
 .markDot {
-	inline-size: 8px;
-	block-size: 8px;
-	border-radius: 50%;
+	inline-size: var(--semantic-dimension-size-xx-small);
+	block-size: var(--semantic-dimension-size-xx-small);
+	border-radius: var(--semantic-dimension-radius-full);
 	background: var(--semantic-color-text-link);
 }
 
 .markError {
 	display: inline-flex;
-	inline-size: 16px;
-	block-size: 16px;
+	inline-size: var(--semantic-dimension-size-x-small);
+	block-size: var(--semantic-dimension-size-x-small);
 	color: var(--semantic-color-icon-negative);
 }
 
@@ -318,11 +342,21 @@
 	color: var(--semantic-color-text-primary);
 }
 
+.status[data-threads-status="working"],
+.status[data-threads-status="idle"] {
+	color: var(--semantic-color-text-secondary);
+}
+
+/* A row's name is the loud thing on the line (primary); the group heading and meta line stay secondary. */
+.sessionRow [data-coding-row] {
+	color: var(--semantic-color-text-primary);
+}
+
 .about {
 	grid-column: 1 / -1;
 	display: flex;
 	align-items: center;
-	gap: 0.4rem;
+	gap: var(--semantic-dimension-space-control-gap-medium);
 	min-inline-size: 0;
 	min-block-size: var(--semantic-dimension-size-icon);
 	color: var(--semantic-color-text-secondary);
@@ -361,8 +395,8 @@
 	align-items: center;
 	justify-content: center;
 	flex: none;
-	inline-size: 0.95rem;
-	block-size: 0.95rem;
+	inline-size: var(--semantic-dimension-size-x-small);
+	block-size: var(--semantic-dimension-size-x-small);
 }
 
 .machineIcon svg {

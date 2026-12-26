@@ -8,7 +8,7 @@ import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { CloudIcon, ComputerIcon, ErrorLine, useAction, useMessages, useThings } from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
-import { markOf, useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
+import { markOf, TimeAgo, useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { memo, useMemo } from "react";
 import { ask } from "./asking.ts";
 import { giveBack, settle } from "./filing.ts";
@@ -17,6 +17,7 @@ import { heldMarks } from "./marks-held.ts";
 import { messages } from "./messages.ts";
 import { wakeLabel } from "./presets.ts";
 import { PullLinks } from "./pull-links.tsx";
+import { ThreadsSessionMark } from "./session-mark.tsx";
 import styles from "./threads.module.css";
 
 type Row = SelectionRow<WorkspaceId>;
@@ -145,10 +146,20 @@ function SessionStatus({
 					{t("done")}
 				</span>
 			);
-		// Working is said by the group (and the mark); no second label.
+		// Working is the mark alone (our SessionMark replacement); the group says it in words.
 		case "working":
+			return (
+				<span className={styles.status}>
+					<ThreadsSessionMark status="working" />
+				</span>
+			);
+		// An idle row ends in how long ago it was last active, as the coding row's own end does.
 		case "idle":
-			return null;
+			return (
+				<span className={styles.status} data-threads-status="idle">
+					<TimeAgo at={row.touchedAt} />
+				</span>
+			);
 	}
 }
 
@@ -171,18 +182,22 @@ function Place({
 	const own = folder === undefined || folder === row.row ? undefined : folder;
 	const project = row.parent === model.root ? own : parent.kind === "ready" ? parent.value : undefined;
 	const machine = location === null ? undefined : (machines.names.get(location.machine) ?? t("otherMachine"));
+	// This device is the default place: its icon alone says it, the name (and the dot separator) only for another machine.
+	const here = location !== null && machines.here.has(location.machine);
 	if (location === null && project === undefined) return null;
 	return (
 		<span className={styles.place}>
-			{location === null || machine === undefined ? null : (
+			{location === null || machine === undefined ? null : here ? (
+				<span aria-label={machine} className={styles.machine} data-threads-machine={location.machine} role="img">
+					<ComputerIcon className={styles.machineIcon} />
+				</span>
+			) : (
 				<span className={styles.machine} data-threads-machine={location.machine}>
-					<span className={styles.machineIcon}>
-						{machines.here.has(location.machine) ? <ComputerIcon /> : <CloudIcon />}
-					</span>
+					<CloudIcon aria-hidden="true" className={styles.machineIcon} />
 					<span className={styles.machineName}>{machine}</span>
 				</span>
 			)}
-			{location !== null && machine !== undefined && project !== undefined ? (
+			{location !== null && machine !== undefined && !here && project !== undefined ? (
 				<span aria-hidden="true" className={styles.separator}>
 					·
 				</span>

@@ -2,7 +2,7 @@
 // holding the mode switch (Diagram / Split / Code), templates and download, a zoomable dotted preview canvas and the
 // page's own collaborative code editor. Used by the diagram kind's view and by its side pane beside a session's chat.
 
-import { Button, IconButton } from "@earendil-works/elanor-react";
+import { Button, IconButton, SegmentedControl } from "@earendil-works/elanor-react";
 import type { CollabText } from "@earendil-works/pi-roam/v1/web";
 import {
 	type Access,
@@ -217,22 +217,24 @@ function OpenStudio({ text, write, title }: { text: OpenText; write: Write | und
 					<span className={styles.title}>{t("studioTitle")}</span>
 				</div>
 				<div className={styles.spacer} />
-				<div className={styles.segments} role="tablist" aria-label={t("studioTitle")}>
+				<SegmentedControl.Root
+					aria-label={t("studioTitle")}
+					density="compact"
+					value={[mode]}
+					onValueChange={(next) => {
+						const chosen = next[0];
+						if (chosen === "diagram" || chosen === "split" || chosen === "code") setMode(chosen);
+					}}
+				>
 					{MODES.map(({ mode: each, label, Icon }) => (
-						<button
-							key={each}
-							type="button"
-							role="tab"
-							aria-selected={mode === each}
-							className={styles.segment}
-							data-mermaid-mode-button={each}
-							onClick={() => setMode(each)}
-						>
-							<Icon />
-							<span>{t(label)}</span>
-						</button>
+						<SegmentedControl.Item data-mermaid-mode-button={each} key={each} value={each}>
+							<span className={styles.segmentContent}>
+								<Icon />
+								<span>{t(label)}</span>
+							</span>
+						</SegmentedControl.Item>
 					))}
-				</div>
+				</SegmentedControl.Root>
 				<div className={styles.spacer} />
 				{flash === undefined ? null : (
 					<span className={styles.flash} data-mermaid-flash="">
@@ -302,21 +304,13 @@ function OpenStudio({ text, write, title }: { text: OpenText; write: Write | und
 					<Menu.Portal>
 						<Menu.Positioner align="end" sideOffset={4}>
 							<Menu.Popup>
-								<Menu.Item
-									icon={<DownloadIcon />}
-									data-mermaid-download="svg"
-									onClick={() => drawn.svg !== undefined && downloadSvg()}
-								>
+								<Menu.Item data-mermaid-download="svg" onClick={() => drawn.svg !== undefined && downloadSvg()}>
 									{t("downloadSvg")}
 								</Menu.Item>
-								<Menu.Item
-									icon={<DownloadIcon />}
-									data-mermaid-download="png"
-									onClick={() => void downloadPng()}
-								>
+								<Menu.Item data-mermaid-download="png" onClick={() => void downloadPng()}>
 									{t("downloadPng")}
 								</Menu.Item>
-								<Menu.Item icon={<DownloadIcon />} data-mermaid-download="mmd" onClick={downloadMmd}>
+								<Menu.Item data-mermaid-download="mmd" onClick={downloadMmd}>
 									{t("downloadMmd")}
 								</Menu.Item>
 							</Menu.Popup>
