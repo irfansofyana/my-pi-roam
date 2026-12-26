@@ -1,0 +1,271 @@
+/* The Todos card in the chat: a small resting panel in the conversation's column above the dock and composer, as in
+ * the pi-setup Todos extension's session plan: a heading ("Todos · 2/5 completed", "· 1 blocked", "· agent idle")
+ * and at most three rows under it, prioritizing blocked steps, the step in progress (with its "Progress:" note) and
+ * the steps to come. Elanor's tokens only. */
+
+.card {
+	margin-block: var(--semantic-dimension-space-gap-x-small);
+	overflow: hidden;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+/* In the composer's `below` slot when the page has no transcript section to stand after. */
+.fallback {
+	flex: 1 1 100%;
+	min-inline-size: 0;
+}
+
+.fallback .card {
+	margin-block: 0;
+}
+
+/* The one-line card while the agent is working before its todo list arrives. */
+.working {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	margin-block: var(--semantic-dimension-space-gap-x-small);
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.fallback .working {
+	margin-block: 0;
+}
+
+/* The heading row: the heading toggles the panel (a plain row when there is nothing under it), a quiet × clears it. */
+.headRow {
+	display: flex;
+	align-items: center;
+	min-inline-size: 0;
+}
+
+.head {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+	box-sizing: border-box;
+	margin: 0;
+	border: 0;
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+}
+
+button.head {
+	cursor: pointer;
+}
+
+button.head:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+button.head:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-ring));
+}
+
+.headIcon {
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+	color: var(--semantic-color-icon-secondary);
+}
+
+.headIcon svg {
+	inline-size: var(--semantic-dimension-size-icon-small);
+	block-size: var(--semantic-dimension-size-icon-small);
+}
+
+.headIconActive {
+	color: var(--semantic-color-icon-information);
+}
+
+.headIconBlocked {
+	color: var(--semantic-color-text-warning);
+}
+
+.headIconDone {
+	color: var(--semantic-color-icon-positive);
+}
+
+.heading {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	overflow: hidden;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.chevron {
+	display: grid;
+	flex: none;
+	place-items: center;
+	color: var(--semantic-color-icon-secondary);
+}
+
+/* The clear control: a quiet × at the heading's end. */
+.clear {
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+	margin-inline-end: var(--semantic-dimension-space-padding-x-small);
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	padding: 0;
+	background: none;
+	color: var(--semantic-color-icon-secondary);
+	cursor: pointer;
+}
+
+.clear svg {
+	inline-size: var(--semantic-dimension-size-icon-small);
+	block-size: var(--semantic-dimension-size-icon-small);
+}
+
+.clear:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+.clear:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+	outline-offset: -2px;
+}
+
+.clear:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.chevron svg {
+	inline-size: var(--semantic-dimension-size-icon-small);
+	block-size: var(--semantic-dimension-size-icon-small);
+}
+
+/* At most three lines under the heading, as the pi-setup panel's resting budget: one line each, cut with "…". */
+.list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	margin: 0;
+	padding: 0 var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-x-small);
+	list-style: none;
+}
+
+.row {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+}
+
+.icon {
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+	color: var(--semantic-color-icon-secondary);
+}
+
+.icon svg {
+	inline-size: var(--semantic-dimension-size-icon-small);
+	block-size: var(--semantic-dimension-size-icon-small);
+}
+
+.text {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	overflow: hidden;
+	color: var(--semantic-color-text-tertiary);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Blocked: "!" and the note of what it waits for. */
+.blocked .icon {
+	color: var(--semantic-color-text-warning);
+}
+
+.blocked .text {
+	color: var(--semantic-color-text-primary);
+}
+
+/* Now: a loading circle; its step's words are the loud line. */
+.in_progress .icon {
+	color: var(--semantic-color-icon-information);
+}
+
+.in_progress .text {
+	color: var(--semantic-color-text-primary);
+}
+
+/* The note of the step in progress, on its own line under it. */
+.progress {
+	display: flex;
+	min-inline-size: 0;
+	padding-inline-start: calc(var(--semantic-dimension-size-icon) + var(--semantic-dimension-space-gap-x-small));
+}
+
+.progress .text {
+	color: var(--semantic-color-text-secondary);
+}
+
+/* A small loading circle: a ring with one open quarter, turning. */
+.spinner {
+	display: inline-block;
+	inline-size: 12px;
+	block-size: 12px;
+	box-sizing: border-box;
+	border: 2px solid currentColor;
+	border-inline-end-color: transparent;
+	border-radius: var(--semantic-dimension-radius-full);
+	animation: todos-spin 0.8s linear infinite;
+}
+
+.working .spinner {
+	color: var(--semantic-color-icon-information);
+}
+
+.pendingDot {
+	display: inline-block;
+	inline-size: 10px;
+	block-size: 10px;
+	box-sizing: border-box;
+	border: 1.5px solid currentColor;
+	border-radius: var(--semantic-dimension-radius-full);
+}
+
+@keyframes todos-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.card .spinner,
+	.working .spinner {
+		animation: none;
+		border-inline-end-color: currentColor;
+		opacity: 0.6;
+	}
+}

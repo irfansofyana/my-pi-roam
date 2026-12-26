@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "todos",
+	"version": "0.1.0",
+	"title": "Todos",
+	"description": "A small checklist card in the chat: the agent breaks its work into short steps, with a loading circle where it is now and a check for each step done.",
+	"icon": "task_alt",
+	"requires": ["pi.harness", "pi.sessions", "pi.transcript"]
+}
