@@ -2,7 +2,7 @@
 
 **This file is the source of truth for where the build is.** The spec (`docs/artifacts-requirements.md`) says what must be true. The plan (`docs/artifacts-plan.md`) says how each step is done. This file says which phase we are in, which requirements are therefore done, and what proves it.
 
-**Status:** M1 done, M2 next · **Updated:** 2026-12-27 · **Builds on:** Pi Roam 1.10, `my-pi-roam` 0.2.0
+**Status:** M2 in progress (tools landed, surfaces next) · **Updated:** 2026-12-27 · **Builds on:** Pi Roam 1.10, `my-pi-roam` 0.2.0
 
 ## How an agent updates this file
 
@@ -19,7 +19,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | **M0 — Groundwork** (half day) | 1 | R1, R2 | Plugin folder, `plugin.json`, kind declared, exports and README row | `npm run check && npm test` green; Plugins page lists Artifacts | done | 4699c0f |
 | **M1 — Store** (half day) | 2, 3 | R3, R4, R5, R6 | Source, 20 revisions, stale-save refusal, size cap, share state with a stable slug, and the kind methods a tool will call | `npm test` green with the server suites | done | dc499cb |
-| **M2 — Surfaces** (one day) | 4, 4b | R7, R8, R9, R10, R11, R22, R23, R24, R25, R26, R30, R33, R34, R35, R36, R37, R38 | Pane beside the chat, project page, rail section, library route | Apply, then open a page from a card, from the rail, and from `/library` at phone width | not started | |
+| **M2 — Surfaces** (one day) | 4, 4b | R7, R8, R9, R10, R11, R22, R23, R24, R25, R26, R30, R33, R34, R35, R36, R37, R38 | Pane beside the chat, project page, rail section, library route | Apply, then open a page from a card, from the rail, and from `/library` at phone width | in progress | e0419cb |
 | **M3 — Editing** (half day) | 5, 6 | R12, R13, R14, R15, R16 | Inline text editing with the path map, source editor, debounced drafts | Edit inline, edit source, reload, both survive; stale save refused | not started | |
 | **M4 — Share** (half day) | 7 | R17, R18, R19, R20, R21 | The shared route, pin `latest` or a version, unpublish, owner-only access | Open the link on the phone signed in; a Viewer cannot; unpublish answers "not shared" | not started | |
 | **M5 — Finish** (half day) | 8, 9 | R27, R28, R29, R31, R32 | Prompt section (auto-trigger), restore, download one HTML file, docs, live smoke | Full gate green; one page made without being asked | not started | |
@@ -53,8 +53,8 @@ Every requirement has exactly one delivering phase and one test that pins it. A 
 | R19 | The shared view is chrome-free and phone width | M4 | page test at 390 px |
 | R20 | Unpublish answers "not shared", the same slug returns | M4 | `shared-route.test.ts` |
 | R21 | Only Participant publishes; the link is owner-only | M4 | `shared-route.test.ts` role cases |
-| R22 | Tools: make, list, read, write, publish, unpublish | M2 (moved from M1: the tools are a worker facet, not a kind method) | tool surface check |
-| R23 | `write` takes `expectedVersion` | M2 (moved with R22; the kind method already takes it) | `server.test.ts`, tool surface check |
+| ✅ R22 | Tools: make, read, write, revisions, publish, unpublish | M2 (moved from M1: the tools are a worker facet, not a kind method) | `worker.test.ts` sees the namespace |
+| ✅ R23 | `write` takes `expectedVersion` | M2 (moved with R22; the kind method already takes it) | `server.test.ts` |
 | R24 | A tool call updates or opens the pane once | M2 | `pane.test.tsx` |
 | R25 | A project's pages in one list, with title search | M2 | `library.test.tsx` |
 | R26 | Rename, archive, delete, naming what it takes | M2 | `server.test.ts` delete, `library.test.tsx` |
@@ -141,3 +141,5 @@ Named here so nothing is silently dropped. No requirement numbers yet; each gets
 - **2026-12-27 — M0 done** (commit `4699c0f`). Plugin skeleton, `artifacts.page` kind, exports and README row; `npm run check` clean, `npm test` 80/80. Rulings: a minimal `server.ts` was needed in Task 1 because `pi-roam plugin check` refuses a plugin with no facet; icon `web_asset` is not in `PLUGIN_ICONS`, `description` is; README stub written early for the same check. Worktree at `~/repos/my-pi-roam-artifacts` on branch `artifacts`.
 
 - **2026-12-27 — M1 done** (commit `dc499cb`). Store with one row per revision, 20 kept, stale-save refusal naming the current version, 4 MiB cap refused with the size named, share state with a stable 12-character slug and a version pin; `npm run check` clean, `npm test` 87/87. Rulings: a Chord transaction holds one table, so `publish` checks its pin in a read-only transaction and writes the share row in another, and `clear` deletes in two; the slug is generated without a uniqueness lookup (60 random bits, collision needs about 3e9 pages); `PageSource` carries twice the cap so a write just over 4 MiB reaches the store and is refused with its size named instead of failing a schema check silently. R22 and R23 moved to M2 because the tools are a worker facet.
+
+- **2026-12-27 — M2a done** (commit `e0419cb`). Worker facet with `thingTools` offering `make`, `read`, `write`, `revisions`, `publish`, `unpublish`, and `PAGE_GUIDE` with the 15-line bar and the lean rule; `npm run check` clean, `npm test` 89/89. Ruling: the kind's `instructions` reach a session that holds a page of that kind, so the worker test pins the guide's text and the tool namespace rather than the assembled prompt; the assembled prompt is checked at the M2 gate on the live Pi.
