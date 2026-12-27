@@ -1,0 +1,46 @@
+// The Artifacts plugin on a session's worker: the prompt section that says when a page is worth making reaches the
+// agent, and the plugin's page tools are offered beside it.
+
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import {
+	TEST_MODEL_PROVIDER,
+	type TestHarness,
+	type TestServer,
+	testHarness,
+	testServer,
+} from "@earendil-works/pi-roam/v1/testing";
+import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-roam/v1/worker";
+import { PAGE_GUIDE } from "../worker.ts";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+
+let t: TestServer;
+let h: TestHarness;
+beforeEach(async () => {
+	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, context);
+	h = await testHarness(t, { plugins: [ROOT] }, context);
+});
+afterEach(async () => {
+	try {
+		await h?.close(context);
+	} finally {
+		await t?.close(context);
+	}
+});
+
+it("says when a page is worth making, and how to keep it lean", () => {
+	assert.match(PAGE_GUIDE, /15 lines/);
+	assert.match(PAGE_GUIDE, /artifacts__page__make/);
+	assert.match(PAGE_GUIDE, /SVG/);
+	assert.match(PAGE_GUIDE, /expectedVersion/);
+});
+
+it("offers the page tools to a session's agent", async () => {
+	h.respond([fauxAssistantMessage([fauxText("Ready.")])]);
+	await h.ask("What can you do?", context);
+	const all = [...h.sections().values()].join("\n");
+	assert.match(all, /artifacts__page: /);
+});
