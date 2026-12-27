@@ -171,9 +171,7 @@ export function LibraryRows({ under, compact = false }: { readonly under: Worksp
 							>
 								<DescriptionIcon />
 								<span className={styles.rowName}>{entry.name}</span>
-								<span className={styles.rowLine}>
-									{`${entry.place} · v${entry.versions} · ${ago(entry.savedAt)}${entry.share.on ? ` · ${t("shared")}` : ""}`}
-								</span>
+								<span className={styles.rowLine}>{columns(entry, t("shared"))}</span>
 							</a>
 						</li>
 					))
@@ -284,6 +282,20 @@ function same(left: Entry, right: Entry): boolean {
 		left.share.on === right.share.on &&
 		left.share.pin === right.share.pin
 	);
+}
+
+/** The row's columns, in the order R35 names them: place, version count, who saved last and when, then the badge. */
+function columns(entry: Entry, shared: string): string {
+	const parts = [entry.place, `v${entry.versions}`, who(entry.savedBy), ago(entry.savedAt)];
+	if (entry.share.on) parts.push(shared);
+	return parts.filter((part) => part !== "").join(" · ");
+}
+
+/** Who saved last, as much of a caller key as a row has room for. */
+function who(by: string | undefined): string {
+	if (by === undefined || by.trim() === "") return "";
+	const tail = by.slice(by.lastIndexOf(":") + 1);
+	return tail.length <= 16 ? tail : `${tail.slice(0, 15)}…`;
 }
 
 /** When a save happened, in words short enough for a row. */
