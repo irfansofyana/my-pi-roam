@@ -27,5 +27,13 @@ export const messages = artifactsPlugin.messages({
 		cancel: "Cancel",
 		download: "Download",
 		loading: "Loading…",
+		libraryTitle: "Artifacts",
+		search: "Search titles",
+		place: "Place",
+		everyPlace: "Every place",
+		sharedOnly: "Shared only",
+		shared: "shared",
+		newIn: "New in",
+		globalPlace: "Global",
 	},
 });

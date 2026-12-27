@@ -2,14 +2,23 @@
 // menu, and its texts.
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { DescriptionIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { appView, DescriptionIcon, type RouteShape, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { SessionParts, sidePart, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
-import { PageKind, PageView } from "./contract.ts";
+import { ArtifactsApp, PageKind, PageView } from "./contract.ts";
 import { PagePane, pagePaneRoute } from "./contract.web.ts";
+import { LibraryPage } from "./library.tsx";
 import { messages } from "./messages.ts";
 import { PAGE_READ, PageScreen, PageViewRoute } from "./page-view.tsx";
+import { ARTIFACTS_RAIL } from "./rail.tsx";
 import { SidePaneView } from "./side-pane.tsx";
 import { MAKE_CARD, WRITE_CARD } from "./tool-cards.tsx";
+
+/** The library's piece of the address: none; it shows the same list wherever it is opened. */
+const LIBRARY_ROUTE: RouteShape<undefined> = {
+	parse: (segments) => (segments.length === 0 ? { value: undefined, inner: [] } : undefined),
+	format: () => [],
+};
 
 export default defineFacet((_host, self) => {
 	// A page has a page of its own: full screen on a phone, and what "Open in a tab" reaches.
@@ -27,6 +36,15 @@ export default defineFacet((_host, self) => {
 			},
 		],
 	});
+	// The library: every page across projects and Global, on a page of its own and in the coding rail.
+	appView(self, {
+		id: ArtifactsApp,
+		title: messages.message("libraryTitle"),
+		icon: DescriptionIcon,
+		component: LibraryPage,
+		route: LIBRARY_ROUTE,
+	});
+	self.contribute(CodingRailSections, ARTIFACTS_RAIL);
 	self.contribute(SessionParts, [
 		sidePart({
 			token: PagePane,

@@ -72,6 +72,9 @@ export const PageStats = obj({
 	share: ShareState,
 });
 
+/** The library app's id: every page the reader can reach, across projects and Global. */
+export const ArtifactsApp = artifactsPlugin.app("library");
+
 /** The page kind's one view (the page itself). */
 export const PageView = artifactsPlugin.view("page");
 

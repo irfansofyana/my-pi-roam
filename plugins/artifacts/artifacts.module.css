@@ -147,3 +147,77 @@
 	display: flex;
 	flex-direction: column;
 }
+
+/* The library: a search, a place filter and New over the list, on the app page and in the rail. */
+
+.libraryPage {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	gap: 8px;
+	padding: 12px;
+}
+
+.libraryHead {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--foreground);
+}
+
+.library {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-height: 0;
+}
+
+.libraryBar {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.search,
+.placeFilter {
+	padding: 4px 8px;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	background: var(--card);
+	color: var(--foreground);
+	font: inherit;
+	font-size: 12px;
+}
+
+.search {
+	flex: 1 1 140px;
+	min-width: 0;
+}
+
+.libraryList {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.libraryList li {
+	min-width: 0;
+}
+
+.rowLine {
+	margin-left: auto;
+	color: var(--muted-foreground);
+	font-size: 11px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.libraryList a.row {
+	text-decoration: none;
+	color: inherit;
+}
