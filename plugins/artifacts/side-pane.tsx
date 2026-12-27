@@ -1,0 +1,182 @@
+// The page's side pane in a session: one page's source in a sandboxed frame beside the chat, or without a page, the
+// pages the reader sees from here, each opening in place, and New page making one in the root place (Global).
+
+import { Button, IconButton } from "@earendil-works/elanor-react";
+import { compareNames, mayMake, PI_WORKSPACE, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	AddIcon,
+	ArrowBackIcon,
+	DescriptionIcon,
+	ErrorLine,
+	NotAvailable,
+	useAction,
+	useMakeIn,
+	useMessages,
+	useThing,
+	useThings,
+	useWorkspace,
+} from "@earendil-works/pi-roam/v1/web";
+import type { SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
+import { useEffect, useState } from "react";
+import styles from "./artifacts.module.css";
+import { type PageId, PageKind } from "./contract.ts";
+import { messages } from "./messages.ts";
+import { PageFrame } from "./page-frame.tsx";
+
+/** What a page's hold reads: nothing; the pane asks for the source itself. */
+const NOTHING = [] as const;
+
+/** The pane: one page's frame, else the pages to pick from. */
+export function SidePaneView({ session, route }: SidePartProps<PageId | undefined>) {
+	const page = route.value;
+	if (page === undefined) return <PagePicker session={session} onPick={(id) => route.go(id)} />;
+	return <PageBeside key={page} session={session} page={page} onBack={() => route.go(undefined)} />;
+}
+
+/** The pages the reader sees from this session, and New page. */
+function PagePicker({ session, onPick }: { readonly session: SessionId; readonly onPick: (page: PageId) => void }) {
+	const { t } = useMessages(messages);
+	const pages = useThings(session, { kind: PageKind });
+	const pi = useWorkspace(PI_WORKSPACE, ["info", "makes"]);
+	const rootId = pi.kind === "ready" ? pi.held.data.info.workspace : undefined;
+	const canMake = pi.kind === "ready" && mayMake(pi.held.data.makes, PageKind);
+	const make = useMakeIn();
+	const action = useAction();
+	const rows = pages.kind === "ready" ? [...pages.rows].sort(compareNames) : undefined;
+	return (
+		<div className={styles.pane} data-artifacts-side-picker="">
+			<div className={styles.paneHead}>
+				<div className={styles.paneTitleRow}>
+					<span className={styles.mark}>
+						<DescriptionIcon />
+					</span>
+					<span className={styles.title}>{t("pickTitle")}</span>
+					<span className={styles.spacer} />
+					{canMake && rootId !== undefined ? (
+						<Button
+							density="compact"
+							iconStart={<AddIcon />}
+							pending={action.pending}
+							data-artifacts-picker-new=""
+							onClick={async () => {
+								const done = await action.run((ctx) =>
+									make(
+										rootId as WorkspaceId,
+										PageKind,
+										{ name: t("newPageName"), input: { source: "" } },
+										ctx,
+									),
+								);
+								if (done.kind === "done") onPick(done.value.thing as PageId);
+							}}
+						>
+							{t("newPage")}
+						</Button>
+					) : null}
+				</div>
+				<div className={styles.paneHint}>{t("pickHint")}</div>
+			</div>
+			<div className={styles.paneList}>
+				{pages.kind === "unavailable" ? <NotAvailable /> : null}
+				{pages.kind === "failed" ? <ErrorLine text={pages.error} /> : null}
+				{rows === undefined ? null : rows.length === 0 ? (
+					<div className={styles.paneEmpty} data-artifacts-empty-list="">
+						{t("noPages")}
+					</div>
+				) : (
+					rows.map((row) => (
+						<button
+							type="button"
+							key={row.thing}
+							className={styles.row}
+							data-artifacts-row=""
+							onClick={() => onPick(row.thing as PageId)}
+						>
+							<DescriptionIcon />
+							<span className={styles.rowName}>{row.name}</span>
+						</button>
+					))
+				)}
+				<ErrorLine text={action.error} />
+			</div>
+		</div>
+	);
+}
+
+/** One page's source, drawn beside the chat. */
+function PageBeside({
+	session,
+	page,
+	onBack,
+}: {
+	readonly session: SessionId;
+	readonly page: PageId;
+	readonly onBack: () => void;
+}) {
+	const { t } = useMessages(messages);
+	const hold = useThing(PageKind, session, page, NOTHING);
+	const pages = useThings(session, { kind: PageKind });
+	const name = pages.kind === "ready" ? accepted(pages.rows.find((row) => row.thing === page)?.name) : undefined;
+	const action = useAction();
+	const [shown, setShown] = useState<{ source: string; version: number } | undefined>(undefined);
+	const read = hold.kind === "ready" ? hold.held.can.read : undefined;
+
+	// The source is asked for when the pane opens on a page and on Refresh. A save elsewhere does not reach this pane
+	// by itself yet: the revisions live in a table, not in the thing's live state.
+	const load = (): void => {
+		if (read === undefined) return;
+		void action
+			.run((ctx) => read.readSource({}, ctx))
+			.then((done) => {
+				if (done.kind === "done") setShown(done.value);
+			});
+	};
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the fetch follows the page, not the reference's identity.
+	useEffect(() => {
+		setShown(undefined);
+		load();
+	}, [page, session]);
+
+	return (
+		<div className={styles.pane} data-artifacts-side-page={page}>
+			<div className={styles.paneHead}>
+				<div className={styles.paneTitleRow}>
+					<IconButton
+						aria-label={t("backToList")}
+						density="compact"
+						hierarchy="tertiary"
+						data-artifacts-back=""
+						onClick={onBack}
+					>
+						<ArrowBackIcon />
+					</IconButton>
+					<span className={styles.title}>{name ?? t("paneTitle")}</span>
+					<span className={styles.spacer} />
+					{shown === undefined ? null : <span className={styles.version}>v{shown.version}</span>}
+					<Button
+						density="compact"
+						hierarchy="tertiary"
+						pending={action.pending}
+						data-artifacts-refresh=""
+						onClick={load}
+					>
+						{t("refresh")}
+					</Button>
+				</div>
+			</div>
+			<div className={styles.paneBody}>
+				{shown === undefined ? (
+					<div className={styles.paneEmpty}>{t("loading")}</div>
+				) : (
+					<PageFrame source={shown.source} title={name ?? t("paneTitle")} />
+				)}
+				<ErrorLine text={action.error} />
+			</div>
+		</div>
+	);
+}
+
+/** `name` when it is a name, not nothing. */
+function accepted(name: string | undefined): string | undefined {
+	return name === undefined || name.trim() === "" ? undefined : name;
+}
