@@ -1,0 +1,133 @@
+# Artifacts — Phases and Progress
+
+**This file is the source of truth for where the build is.** The spec (`docs/artifacts-requirements.md`) says what must be true. The plan (`docs/artifacts-plan.md`) says how each step is done. This file says which phase we are in, which requirements are therefore done, and what proves it.
+
+**Status:** M0 not started · **Updated:** 2026-12-27 · **Builds on:** Pi Roam 1.10, `my-pi-roam` 0.2.0
+
+## How an agent updates this file
+
+1. **Before starting a phase**, set its row in the phase table to `in progress` and put the date in `Updated`.
+2. **Before marking a phase done**, run its gate. A phase is done only when the gate command passes and, where the gate says so, the thing was applied and opened.
+3. **When a phase lands**, set its row to `done`, add the commit sha, and tick its requirement rows in the coverage table. Never tick a requirement whose test has not run.
+4. **When a requirement changes**, edit the spec first, then this table. A phase that loses a requirement keeps a note of where it moved.
+5. **Never renumber requirements.** New ones append at the end of their section in the spec and get added here with the phase that will deliver them.
+6. **Keep the header line true.** It is the first thing a person reads.
+
+## Phases
+
+| Phase | Plan tasks | Requirements | What lands | Gate | Status | Commit |
+| --- | --- | --- | --- | --- | --- | --- |
+| **M0 — Groundwork** (half day) | 1 | R1, R2 | Plugin folder, `plugin.json`, kind declared, exports and README row | `npm run check && npm test` green; Plugins page lists Artifacts | not started | |
+| **M1 — Store** (half day) | 2, 3 | R3, R4, R5, R6, R22, R23 | Source, 20 revisions, stale-save refusal, size cap, share state with a stable slug, read/write/list/publish tools | `npm test` green with the server suites | not started | |
+| **M2 — Surfaces** (one day) | 4, 4b | R7, R8, R9, R10, R11, R24, R25, R26, R30, R33, R34, R35, R36, R37, R38 | Pane beside the chat, project page, rail section, library route | Apply, then open a page from a card, from the rail, and from `/library` at phone width | not started | |
+| **M3 — Editing** (half day) | 5, 6 | R12, R13, R14, R15, R16 | Inline text editing with the path map, source editor, debounced drafts | Edit inline, edit source, reload, both survive; stale save refused | not started | |
+| **M4 — Share** (half day) | 7 | R17, R18, R19, R20, R21 | The shared route, pin `latest` or a version, unpublish, owner-only access | Open the link on the phone signed in; a Viewer cannot; unpublish answers "not shared" | not started | |
+| **M5 — Finish** (half day) | 8, 9 | R27, R28, R29, R31, R32 | Prompt section (auto-trigger), restore, download one HTML file, docs, live smoke | Full gate green; one page made without being asked | not started | |
+
+Total: three working days. M2 is the first phase worth applying to the live Pi; before it everything is covered by server tests.
+
+## Requirement coverage
+
+Every requirement has exactly one delivering phase and one test that pins it. A row moves to `done` only when that test runs green.
+
+| Req | What it says, short | Phase | Pinned by |
+| --- | --- | --- | --- |
+| R1 | A page is an `artifacts__page` thing in a project or Global | M0 | `smoke.test.ts` names the kind |
+| R2 | Source is html or markdown, html by default | M0 | `smoke.test.ts`, `server.test.ts` |
+| R3 | Source 4 MiB, rendered 23 MiB, refused not truncated | M1 | `server.test.ts` "refuses a source over the cap" |
+| R4 | A revision per save, 20 kept | M1 | `server.test.ts` "writes a revision per save", cap test |
+| R5 | A stale `expectedVersion` is refused, current version named | M1 | `server.test.ts` "refuses a write against a moved version" |
+| R6 | Share state on the page: off, slug, pin | M1 | `share.test.ts` |
+| R7 | Clicking a page opens it beside the chat | M2 | `pane.test.tsx` |
+| R8 | The pane keeps state across view switches | M2 | `pane.test.tsx` |
+| R9 | Header: title, version picker, Share, open in tab, close | M2 | `pane.test.tsx` |
+| R10 | Sandboxed frame, never same-origin with scripts | M2 | `frame.test.ts` |
+| R11 | The pane follows an agent update without reload | M2 | `pane.test.tsx` |
+| R12 | Inline text edits map back by node path, else refuse | M3 | `inline-edit.test.ts` |
+| R13 | Source editor beside a live preview | M3 | `source-editor.test.tsx` |
+| R14 | Autosave draft at leave, Save, or 2 s idle | M3 | `draft.test.ts` |
+| R15 | A hand edit and an agent edit never lose either | M3 | `server.test.ts` stale pair, `draft.test.ts` |
+| R16 | Inline edits never change structure | M3 | `inline-edit.test.ts` refusal cases |
+| R17 | Publishing gives a link on the Pi behind the existing sign-in | M4 | `shared-route.test.ts` |
+| R18 | The link survives updates; pin latest or a number | M4 | `shared-route.test.ts` |
+| R19 | The shared view is chrome-free and phone width | M4 | page test at 390 px |
+| R20 | Unpublish answers "not shared", the same slug returns | M4 | `shared-route.test.ts` |
+| R21 | Only Participant publishes; the link is owner-only | M4 | `shared-route.test.ts` role cases |
+| R22 | Tools: make, list, read, write, publish, unpublish | M1 | `server.test.ts`, tool surface check |
+| R23 | `write` takes `expectedVersion` | M1 | `server.test.ts` |
+| R24 | A tool call updates or opens the pane once | M2 | `pane.test.tsx` |
+| R25 | A project's pages in one list, with title search | M2 | `library.test.tsx` |
+| R26 | Rename, archive, delete, naming what it takes | M2 | `server.test.ts` delete, `library.test.tsx` |
+| R27 | Prompt section: page-shaped and roughly 15 lines or more | M5 | `prompt.test.ts` |
+| R28 | Prompt says keep it lean (CSS, SVG, summarized data) | M5 | `prompt.test.ts` |
+| R29 | Plugin off removes section and tools | M5 | `prompt.test.ts` |
+| R30 | The pane with no page lists the place's pages | M2 | `pane.test.tsx` |
+| R31 | Any version can be made current, as a new version | M5 | `restore.test.ts` |
+| R32 | Download one self-contained HTML file | M5 | `download.test.ts` |
+| R33 | Project or Global, listed accordingly | M2 | `library.test.tsx` |
+| R34 | Full screen on a phone, shared or not | M2 | page test at 390 px |
+| R35 | Artifacts rail section across places, with the columns named | M2 | `library.test.tsx` rail case |
+| R36 | Search and place filter; a row opens in main or pane | M2 | `library.test.tsx` |
+| R37 | The library has its own route, same list | M2 | `library.test.tsx` route case |
+| R38 | New page from the rail or library, choosing the place | M2 | `library.test.tsx` new case |
+
+## Phase detail
+
+### M0 — Groundwork
+
+- [ ] `plugins/artifacts/plugin.json`, `plugin.ts`, `contract.ts`, `test/smoke.test.ts`
+- [ ] Kind registered with `version: 1`, make at Participant, empty methods
+- [ ] `package.json` exports `./artifacts/contract`
+- [ ] README row under Kanban
+- [ ] Gate: `npm run check && npm test`
+
+### M1 — Store
+
+- [ ] `store.ts` with the revision table, modeled on `plugins/kanban/store.ts`
+- [ ] `server.ts` implements `read`, `write`, `revisions`
+- [ ] Size cap refuses at 4 MiB with the limit named
+- [ ] Stale `expectedVersion` refused, current version in the message
+- [ ] Prune to 20 revisions
+- [ ] `publish`, `unpublish`, `shareState` with a stable 12-character slug and a validated pin
+- [ ] Gate: `npm test`
+
+### M2 — Surfaces
+
+- [ ] `contract.web.ts`: `PagePane`, `pagePaneRoute`
+- [ ] `web.tsx`: `thingPage` with the page view, `SessionParts` side part, tool card
+- [ ] `page-view.tsx`, `page-list.tsx`, `side-pane.tsx`, `artifacts.module.css`
+- [ ] `library.tsx`, `library-route.ts`, `rail.tsx` via `CodingRailSections` (template: `git show dccf0f3^:plugins/mermaid-studio/rail.tsx`)
+- [ ] Frame attributes copied from `pi.html-widgets`, no network
+- [ ] Gate: apply, then click through card, rail, and `/library` at phone width
+
+### M3 — Editing
+
+- [ ] `inline-edit.ts` with `mapTextNode`, refusal on an unmappable path
+- [ ] `inline-bridge.ts` posting `{ path, text }`, host saves through `write` with `expectedVersion`
+- [ ] `draft.ts` with the 2 s idle flush, `source-editor.tsx` beside a live preview
+- [ ] Gate: an inline edit and a source edit both survive a reload
+
+### M4 — Share
+
+- [ ] `shared-view.tsx`, `shared-route.ts` resolving by slug through the store
+- [ ] Pin `latest` or a number; `on: false` and unknown slugs render "not shared"
+- [ ] Owner-only check on the route
+- [ ] Gate: open the link on the phone, signed in
+
+### M5 — Finish
+
+- [ ] `prompt.ts` contributed from `worker.ts`, the same way `plugins/todos/worker.ts` does
+- [ ] `restore({ version })` appending, not rewriting
+- [ ] `download.ts` and `downloadName`, Download beside Share
+- [ ] `plugins/artifacts/README.md`, `docs/artifacts.md`
+- [ ] Gate: `npm run check && npm test && npm run test:page`, then one page made without being asked
+
+## Deferred (Batch 2)
+
+Named here so nothing is silently dropped. No requirement numbers yet; each gets one when it enters the spec.
+
+- A page refreshed by an `automations` binding.
+- Buttons on a page that run an automation.
+- Comments on a page, routed to the owner session.
+- Search inside page source, not only titles.
+- A page backed by a repository file, the design-sync split.
