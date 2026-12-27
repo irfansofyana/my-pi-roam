@@ -18,6 +18,7 @@ export const messages = artifactsPlugin.messages({
 		backToList: "All pages",
 		refresh: "Refresh",
 		edit: "Edit",
+		version: "Version",
 		save: "Save",
 		cancel: "Cancel",
 		download: "Download",

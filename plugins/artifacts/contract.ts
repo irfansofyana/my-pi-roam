@@ -76,6 +76,8 @@ export const PageKind = artifactsPlugin.thing("page", {
 		writeSource: method(obj({ source: PageSource, expectedVersion: opt(int({ min: 1 })) }), PageWritten),
 		/** The page's revisions, the newest first. */
 		revisions: method(obj({}), RevisionRows),
+		/** Makes revision `version` current again, written as a new revision. Refused when there is none. */
+		restore: method(obj({ version: int({ min: 1 }) }), PageWritten),
 		/** Shares the page through a stable link, pinned to `latest` or one revision; answers its slug. */
 		publish: method(obj({ pin: opt(SharePin) }), SharePublished),
 		/** Stops sharing; the slug is kept for when it is published again. */
@@ -92,7 +94,7 @@ export const PageKind = artifactsPlugin.thing("page", {
 		},
 		write: {
 			label: messages.message("tickWrite"),
-			gives: ["writeSource"],
+			gives: ["writeSource", "restore"],
 			atLeast: participant,
 		},
 	},

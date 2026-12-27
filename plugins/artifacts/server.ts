@@ -25,6 +25,7 @@ export default defineFacet((host) => {
 						},
 						ctx,
 					),
+				restore: ({ version }, ctx) => store.restore({ page: thing, version }, ctx),
 				revisions: async (_args, ctx) =>
 					(await store.revisions.ofPage.page({ page: thing }, REVISIONS_MAX, ctx)).items,
 				publish: ({ pin }, ctx) =>

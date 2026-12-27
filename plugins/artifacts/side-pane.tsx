@@ -136,7 +136,7 @@ function PageBeside({
 	const save = async (): Promise<void> => {
 		if (write === undefined || editing === undefined) return;
 		const done = await action.run((ctx) =>
-			write.writeSource(
+			write?.writeSource(
 				{ source: editing, ...(shown === undefined ? {} : { expectedVersion: shown.version }) },
 				ctx,
 			),

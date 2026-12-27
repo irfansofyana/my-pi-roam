@@ -36,7 +36,7 @@ export const PAGE_GUIDE =
 export default defineFacet((_host, self) => {
 	thingTools(self, PageKind, {
 		description: "Artifact pages: HTML pages the agents and people make, edited in place and opened beside the chat.",
-		tools: ({ here }) => [make(here), read(), write(), revisions(), publish(), unpublish()],
+		tools: ({ here }) => [make(here), read(), write(), revisions(), restore(), publish(), unpublish()],
 	});
 	thingHarness(self, PageKind, () => ({
 		description: "Artifacts: pages the agents make, opened beside the chat, edited in place, shared through the Pi.",
@@ -116,6 +116,23 @@ function revisions() {
 				await chord(async (ctx) => {
 					const thing = await getThingWith(PageKind, page, "read", ctx);
 					return { revisions: await thing.revisions({}, ctx) };
+				}, context),
+			),
+	});
+}
+
+/** `artifacts__page__restore`: makes an old revision current again. */
+function restore() {
+	return defineTool({
+		name: "restore",
+		description: `Makes one of a page's earlier revisions current again, written as a new one (${PAGE_FROM}). Answers \`{ version }\`.`,
+		parameters: obj({ page: PageId, version: int({ min: 1 }) }),
+		structuredOutputSchema: obj({ version: int({ min: 1 }) }),
+		execute: async ({ page, version }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await getThingWith(PageKind, page, "write", ctx);
+					return await thing.restore({ version }, ctx);
 				}, context),
 			),
 	});

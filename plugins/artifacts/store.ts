@@ -53,6 +53,8 @@ export const ArtifactsStore = artifactsPlugin.local("store", {
 		),
 		/** Page `page`'s revisions, the newest first. */
 		revisions: queries(RevisionRow, { ofPage: obj({ page: PageId }) }),
+		/** Makes revision `version` of page `page` current, written as a new revision. */
+		restore: method(obj({ page: PageId, version: int({ min: 1 }) }), obj({ version: int({ min: 1 }) })),
 		/** Removes a page's revisions. Safe to repeat. */
 		clear: method(obj({ page: PageId })),
 		/** Shares page `page`, pinned to `latest` or one revision; answers its slug, the same one it had. */
@@ -155,6 +157,23 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				{ one: ({ slug }: { slug: string }) => query(Share).where((row) => eq(row.slug, slug)) },
 			),
 			// A transaction holds one table: the two deletes are two of them.
+			restore: ({ page, version }, ctx) =>
+				self.tx(async (tx) => {
+					const old = await tx.get(revisions, { page, version });
+					if (old === undefined) throw pinRefused(page, String(version));
+					const newest = await newestIn(tx, page);
+					const next = (newest?.version ?? 0) + 1;
+					tx.put(revisions, {
+						page,
+						version: next,
+						source: old.source,
+						writtenAt: epochNow(),
+						author: old.author,
+					});
+					const drop = next - REVISIONS_MAX;
+					if (drop >= 1) tx.delete(revisions, { page, version: drop });
+					return { version: next };
+				}, ctx),
 			clear: async ({ page }, ctx) => {
 				await self.tx(async (tx) => {
 					tx.deleteWhere(revisions, (row) => eq(row.page, page));
