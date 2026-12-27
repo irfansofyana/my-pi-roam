@@ -2,7 +2,7 @@
 
 **This file is the source of truth for where the build is.** The spec (`docs/artifacts-requirements.md`) says what must be true. The plan (`docs/artifacts-plan.md`) says how each step is done. This file says which phase we are in, which requirements are therefore done, and what proves it.
 
-**Status:** M2 surfaces partly open (no rail section, no library, no project page list) and M3 partly open (source editor without preview or autosave, no inline editing); M4 share and M5 finish not started. Store, tools, pane, restore and download are landed and green. · **Updated:** 2026-12-27 · **Builds on:** Pi Roam 1.10, `my-pi-roam` 0.2.0
+**Status:** M2 nearly closed (page view, library and rail landed; the app address and the rail are unverified live, a project's own page list and open-in-pane are open) and M3 partly open (source editor without preview or autosave, no inline editing); M4 share and M5 finish not started. Store, tools, stats, pane, page view, restore and download are landed and green. · **Updated:** 2026-12-27 · **Builds on:** Pi Roam 1.10, `my-pi-roam` 0.2.0
 
 ## How an agent updates this file
 
@@ -19,7 +19,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | **M0 — Groundwork** (half day) | 1 | R1, R2 | Plugin folder, `plugin.json`, kind declared, exports and README row | `npm run check && npm test` green; Plugins page lists Artifacts | done | 4699c0f |
 | **M1 — Store** (half day) | 2, 3 | R3, R4, R5, R6 | Source, 20 revisions, stale-save refusal, size cap, share state with a stable slug, and the kind methods a tool will call | `npm test` green with the server suites | done | dc499cb |
-| **M2 — Surfaces** (one day) | 4, 4b | R7, R8, R9, R10, R11, R22, R23, R24, R25, R26, R30, R33, R34, R35, R36, R37, R38 | Pane beside the chat, project page, rail section, library route | Apply, then open a page from a card, from the rail, and from `/library` at phone width | in progress (pane, tools and picker landed; page list, rail and library open) | e0419cb, 8aa7e13, f9b4d26, d1084d0 |
+| **M2 — Surfaces** (one day) | 4, 4b | R7, R8, R9, R10, R11, R22, R23, R24, R25, R26, R30, R33, R34, R35, R36, R37, R38 | Pane beside the chat, project page, rail section, library route | Apply, then open a page from a card, from the rail, and from `/library` at phone width | in progress (page view, library and rail landed; apply and the phone still to check) | e0419cb, 8aa7e13, f9b4d26, d1084d0, 486b618, f166d21 |
 | **M3 — Editing** (half day) | 5, 6 | R12, R13, R14, R15, R16 | Inline text editing with the path map, source editor, debounced drafts | Edit inline, edit source, reload, both survive; stale save refused | in progress (source editor and download landed; preview, autosave and inline editing open) | a6e6ced, 0690311 |
 | **M4 — Share** (half day) | 7 | R17, R18, R19, R20, R21 | The shared route, pin `latest` or a version, unpublish, owner-only access | Open the link on the phone signed in; a Viewer cannot; unpublish answers "not shared" | not started (share state is stored and tested; no route or view) | |
 | **M5 — Finish** (half day) | 8, 9 | R27, R28, R29, R31, R32 | Prompt section (auto-trigger), restore, download one HTML file, docs, live smoke | Full gate green; one page made without being asked | in progress (guide, restore and download landed; `list` tool, prompt test, docs, live smoke open) | f2ecc77 |
@@ -56,20 +56,20 @@ Every requirement has exactly one delivering phase and one test that pins it. A 
 | ✅ R22 | Tools: make, list, read, write, revisions, publish, unpublish | M2 (moved from M1: the tools are a worker facet, not a kind method) | `worker.test.ts` lists the pages a script made, and sees the namespace |
 | ✅ R23 | `write` takes `expectedVersion` | M2 (moved with R22; the kind method already takes it) | `server.test.ts` |
 | R24 | A tool call updates or opens the pane once | M2 | `pane.test.tsx` |
-| R25 | A project's pages in one list, with title search | M2 | `library.test.tsx` |
+| ◐ R25 | A project's pages in one list, with title search | M2 | `library.test.tsx` — the list and the search over Global; a project's rows come from the same fold over places |
 | R26 | Rename, archive, delete, naming what it takes | M2 | `server.test.ts` delete, `library.test.tsx` — delete is tested; rename and archive are the things layer's generic rows |
 | R27 | Prompt section: page-shaped and roughly 15 lines or more | M5 | `prompt.test.ts` |
 | R28 | Prompt says keep it lean (CSS, SVG, summarized data) | M5 | `prompt.test.ts` |
 | R29 | Plugin off removes section and tools | M5 | `prompt.test.ts` |
 | R30 | The pane with no page lists the place's pages | M2 | `pane.test.tsx` |
 | ✅ R31 | Any version can be made current, as a new version | M5 (moved earlier, with the pane's picker) | `restore.test.ts` |
-| ✅ R32 | Download one self-contained HTML file | M3a (moved earlier) | Download in the pane's header |
-| R33 | Project or Global, listed accordingly | M2 | `library.test.tsx` |
-| R34 | Full screen on a phone, shared or not | M2 | page test at 390 px |
-| R35 | Artifacts rail section across places, with the columns named | M2 | `library.test.tsx` rail case |
-| R36 | Search and place filter; a row opens in main or pane | M2 | `library.test.tsx` |
-| R37 | The library has its own route, same list | M2 | `library.test.tsx` route case |
-| R38 | New page from the rail or library, choosing the place | M2 | `library.test.tsx` new case |
+| ✅ R32 | Download one self-contained HTML file | M3a (moved earlier) | Download in the pane's header and on the page |
+| ◐ R33 | Project or Global, listed accordingly | M2 | `library.test.tsx` — Global is pinned; a project's section is unverified |
+| ◐ R34 | Full screen on a phone, shared or not | M2 | `page.test.tsx` pins the page view a phone opens; no 390 px run yet |
+| ◐ R35 | Artifacts rail section across places, with the columns named | M2 | the section is contributed in `rail.tsx`; the columns are pinned in `library.test.tsx`, the rail itself is not |
+| ◐ R36 | Search and place filter; a row opens in main or pane | M2 | `library.test.tsx` pins the search; the place filter and open-in-pane are open |
+| ◐ R37 | The library has its own route, same list | M2 | the app is registered; its `?app=` address drew nothing in the page stand-ins, so it is checked live |
+| ◐ R38 | New page from the rail or library, choosing the place | M2 | the control is in `library.tsx`; no test yet |
 
 ## Phase detail
 
@@ -162,19 +162,21 @@ Named here so nothing is silently dropped. No requirement numbers yet; each gets
 
 - **2026-12-27 — audit against the code on main.** The three docs were behind the code: the table still read "M3 not started" while M3a and M3b had landed, and it read `R22` as done while `list` was never written. Corrected here, with `◐` on the six requirements that are half met (R2 markdown, R3 rendered cap, R9 Share and open in a tab, R13 preview, R14 autosave, R22 `list`). No code changed in this pass.
 
+- **2026-12-27 — `stats`, the page's own page, and the library** (commits `486b618`, `f166d21`). A kind method `stats` answers a page's revision count, its newest save's time and author, and its share state, granted by the read tick, so a listing costs one call per page; it needed no store schema change, because the newest kept revision's number is the true count (versions keep counting past the 20 kept). The page kind gained a `thingPage` view, `page-view.tsx`: the frame full screen with its version picker, a Restore that writes a new revision, Download and Refresh. `library.tsx` lists every page the reader can reach, newest save first, with place, revision count, when and a share badge, a title search, a place filter and New in a chosen place; `rail.tsx` contributes the same rows as a coding-rail section. Rulings: `action.run` is one call at a time per visit and answers `busy` to a second, so every read goes through `action.overlap` (this also fixed the pane, which had been losing its own revision list); a listed page's name comes live from the things layer while its stats come from the store, so the library joins the two per row instead of copying a title into the store, and a rename never goes stale. `npm run check` clean, `npm test` 103/103, `npm run test:page` 19/19.
+
 - **2026-12-27 — the `list` tool landed** (this commit). `artifacts__page__list` answers `{ pages: [{ page, name }] }` for the pages the agent can read in its place and above it, from `ThingsList` with `ticks` filtered to `read`; test first in `worker.test.ts` ("lists the pages the session's agent can read"), which failed with `tools.artifacts__page__list does not exist` before the code. R22 is now met. `npm run check` clean, `npm test` 102/102.
 
 ## What is actually left
 
 Everything below was checked against `plugins/artifacts/` on main, not against the older "still open" notes.
 
-**M2 — browse and reach the page (biggest gap)**
-- No `thingPage` for `PageKind`: a page has no view of its own, so R34 (full screen on a phone) and half of R32 (download from the page's own page) have nowhere to live.
-- No rail section: `CodingRailSections` is not contributed, so R35 and R36 are absent. Template: `plugins/automations/rail.tsx`.
-- No library route: `appView` is not contributed, so R37 and R38 are absent. Template: `plugins/automations/page.tsx`.
-- R25: a project's pages are still the things layer's generic rows, with no version count, last saved, when, or share badge. `useThings` is per-workspace, so a cross-place library has to fold over the places the reader can reach (`useRolePlaces`) — one query per place.
-- R24: a tool call does not open or update the pane; the person opens it from the "+" menu.
-- Page tests still missing: `pane.test.tsx` (R7, R8, R9, R24, R30), `frame.test.ts` (R10), `library.test.tsx` (R25, R26, R33, R35–R38), and a 390 px run (R19, R34).
+**M2 — what a live apply has to settle**
+- The library's app address drew nothing under the page stand-ins (`?app=artifacts.library`), while the component drew fine when mounted directly; the test mounts `LibraryPage`, so **R37's route is unverified** and this is the first thing to check after Apply.
+- The rail section is contributed (`rail.tsx`, body order 45) and never drawn in a test.
+- A project's own section of the library comes from folding `useRolePlaces` and `useThings` per place; only Global is pinned by a test.
+- R38's New-page place picker has no test; R36's place filter and "open in the pane when a session is open" are open.
+- R24: a tool call still does not open the pane; the person opens it from the "+" menu.
+- Page tests still missing: `pane.test.tsx` (R7, R8, R9, R24, R30), `frame.test.ts` (R10, the CSP and the sandbox attributes), and a 390 px run (R19, R34).
 
 **M3 — editing**
 - R12 and R16: no inline editing and no path map at all.
@@ -187,7 +189,7 @@ Everything below was checked against `plugins/artifacts/` on main, not against t
 **M5 — finish**
 - R27–R29 have no test of their own; the guide text is pinned in `worker.test.ts`, and whether the plugin switch removes it is unverified.
 - No `docs/artifacts.md`, the plugin `README.md` still says "no source yet", and the live smoke on the Pi has not been run since the merge.
-- `main` is 16 commits ahead of `origin/main`: nothing is pushed yet.
+- `main` is 19 commits ahead of `origin/main`: nothing is pushed yet.
 
 ## Ready to merge
 
