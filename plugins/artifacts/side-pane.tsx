@@ -21,7 +21,7 @@ import { useEffect, useState } from "react";
 import styles from "./artifacts.module.css";
 import { type PageId, PageKind } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { PageFrame } from "./page-frame.tsx";
+import { downloadSource, PageFrame } from "./page-frame.tsx";
 
 /** What a page's hold reads: nothing; the pane asks for the source itself. */
 const NOTHING = [] as const;
@@ -106,7 +106,7 @@ function PagePicker({ session, onPick }: { readonly session: SessionId; readonly
 	);
 }
 
-/** One page's source, drawn beside the chat. */
+/** One page's source, drawn beside the chat, and edited there. */
 function PageBeside({
 	session,
 	page,
@@ -122,7 +122,9 @@ function PageBeside({
 	const name = pages.kind === "ready" ? accepted(pages.rows.find((row) => row.thing === page)?.name) : undefined;
 	const action = useAction();
 	const [shown, setShown] = useState<{ source: string; version: number } | undefined>(undefined);
+	const [editing, setEditing] = useState<string | undefined>(undefined);
 	const read = hold.kind === "ready" ? hold.held.can.read : undefined;
+	const write = hold.kind === "ready" ? hold.held.can.write : undefined;
 
 	// The newest source is asked for while the pane shows the page: a save by an agent reaches it within a poll,
 	// without a reload. The revisions live in a table, not in the thing's live state, so there is nothing to follow.
@@ -131,9 +133,22 @@ function PageBeside({
 		const done = await action.run((ctx) => read.readSource({}, ctx));
 		return done.kind === "done" ? done.value : undefined;
 	};
+	const save = async (): Promise<void> => {
+		if (write === undefined || editing === undefined) return;
+		const done = await action.run((ctx) =>
+			write.writeSource(
+				{ source: editing, ...(shown === undefined ? {} : { expectedVersion: shown.version }) },
+				ctx,
+			),
+		);
+		if (done.kind !== "done") return;
+		setShown({ source: editing, version: done.value.version });
+		setEditing(undefined);
+	};
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the fetch follows the page, not the reference's identity.
 	useEffect(() => {
 		setShown(undefined);
+		setEditing(undefined);
 		let stopped = false;
 		const tick = async () => {
 			const next = await load();
@@ -148,6 +163,7 @@ function PageBeside({
 		};
 	}, [page, session]);
 
+	const title = name ?? t("paneTitle");
 	return (
 		<div className={styles.pane} data-artifacts-side-page={page}>
 			<div className={styles.paneHead}>
@@ -161,9 +177,53 @@ function PageBeside({
 					>
 						<ArrowBackIcon />
 					</IconButton>
-					<span className={styles.title}>{name ?? t("paneTitle")}</span>
+					<span className={styles.title}>{title}</span>
 					<span className={styles.spacer} />
 					{shown === undefined ? null : <span className={styles.version}>v{shown.version}</span>}
+					{editing === undefined ? (
+						<>
+							<Button
+								density="compact"
+								hierarchy="tertiary"
+								data-artifacts-edit=""
+								disabled={write === undefined || shown === undefined}
+								onClick={() => setEditing(shown?.source ?? "")}
+							>
+								{t("edit")}
+							</Button>
+							<Button
+								density="compact"
+								hierarchy="tertiary"
+								data-artifacts-download=""
+								disabled={shown === undefined}
+								onClick={() => {
+									if (shown !== undefined) downloadSource(title, shown.source);
+								}}
+							>
+								{t("download")}
+							</Button>
+						</>
+					) : (
+						<>
+							<Button
+								density="compact"
+								hierarchy="primary"
+								pending={action.pending}
+								data-artifacts-save=""
+								onClick={() => void save()}
+							>
+								{t("save")}
+							</Button>
+							<Button
+								density="compact"
+								hierarchy="tertiary"
+								data-artifacts-cancel=""
+								onClick={() => setEditing(undefined)}
+							>
+								{t("cancel")}
+							</Button>
+						</>
+					)}
 					<Button
 						density="compact"
 						hierarchy="tertiary"
@@ -180,10 +240,17 @@ function PageBeside({
 				</div>
 			</div>
 			<div className={styles.paneBody}>
-				{shown === undefined ? (
+				{editing !== undefined ? (
+					<textarea
+						className={styles.editor}
+						data-artifacts-editor=""
+						value={editing}
+						onChange={(event) => setEditing(event.target.value)}
+					/>
+				) : shown === undefined ? (
 					<div className={styles.paneEmpty}>{t("loading")}</div>
 				) : (
-					<PageFrame source={shown.source} title={name ?? t("paneTitle")} />
+					<PageFrame source={shown.source} title={title} />
 				)}
 				<ErrorLine text={action.error} />
 			</div>

@@ -17,6 +17,10 @@ export const messages = artifactsPlugin.messages({
 		newPageName: "Untitled page",
 		backToList: "All pages",
 		refresh: "Refresh",
+		edit: "Edit",
+		save: "Save",
+		cancel: "Cancel",
+		download: "Download",
 		loading: "Loading…",
 	},
 });

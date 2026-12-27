@@ -100,3 +100,17 @@
 	border: 0;
 	background: transparent;
 }
+
+.editor {
+	flex: 1 1 auto;
+	min-height: 240px;
+	width: 100%;
+	padding: 12px;
+	border: 0;
+	resize: none;
+	background: var(--card);
+	color: var(--foreground);
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	font-size: 12px;
+	line-height: 1.5;
+}

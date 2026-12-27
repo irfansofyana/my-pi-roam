@@ -41,3 +41,20 @@ export function PageFrame({ source, title }: { readonly source: string; readonly
 		/>
 	);
 }
+
+/** Downloads a page as one self-contained HTML file, named after it. */
+export function downloadSource(name: string, source: string): void {
+	const file = `${
+		name
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, "-")
+			.replace(/^-+|-+$/g, "")
+			.slice(0, 60) || "page"
+	}.html`;
+	const url = URL.createObjectURL(new Blob([framed(source)], { type: "text/html;charset=utf-8" }));
+	const link = document.createElement("a");
+	link.href = url;
+	link.download = file;
+	link.click();
+	URL.revokeObjectURL(url);
+}
