@@ -15,6 +15,7 @@ export default defineFacet((host) => {
 			const author = authorOf(caller);
 			return {
 				readSource: (_args, ctx) => store.read({ page: thing }, ctx),
+				stats: (_args, ctx) => store.stats({ page: thing }, ctx),
 				writeSource: ({ source, expectedVersion }, ctx) =>
 					store.write(
 						{

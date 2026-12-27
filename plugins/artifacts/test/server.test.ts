@@ -20,6 +20,25 @@ afterEach(async () => {
 	await k.close();
 });
 
+describe("page stats", () => {
+	it("answers its newest version, who saved it and when, and its share state", async () => {
+		const ann = await k.person("Ann");
+		const page = await k.thingIn(k.pi, "Week", { source: "<h1>Week</h1>" });
+		await k.role(k.pi, page, { kind: "person", person: ann.person }, "participant");
+		await k.holding(ann, k.pi, page, async (ref, ctx) => {
+			const first = await ref.stats!({}, ctx);
+			assert.equal(first.versions, 1);
+			assert.equal(typeof first.savedAt, "number");
+			assert.equal(first.share.on, false);
+			await ref.writeSource!({ source: "<h1>Two</h1>" }, ctx);
+			const { slug } = await ref.publish!({}, ctx);
+			const next = await ref.stats!({}, ctx);
+			assert.equal(next.versions, 2);
+			assert.deepEqual(next.share, { on: true, slug, pin: "latest" });
+		});
+	});
+});
+
 describe("page source", () => {
 	it("starts from the make's source and writes a revision per save", async () => {
 		const ann = await k.person("Ann");

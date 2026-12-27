@@ -58,6 +58,20 @@ export const ShareState = obj({ on: bool(), slug: opt(str()), pin: opt(str()) })
 /** What publishing answers: the page's slug. */
 export const SharePublished = obj({ slug: str() });
 
+/**
+ * A page's summary, for a list beside it: how many revisions it has had, the newest save's time and author, and its
+ * share state. Read where its source is read, so a listing costs one call per page and no revision is carried.
+ */
+export const PageStats = obj({
+	/** How many revisions the page has had; `0` while it has none. */
+	versions: int({ min: 0 }),
+	/** When the newest revision was written, if there is one. */
+	savedAt: opt(EpochMs),
+	/** Who wrote the newest revision: a person's or a session's key, or `unknown`. */
+	savedBy: opt(str()),
+	share: ShareState,
+});
+
 /** The page kind's one view (the page itself). */
 export const PageView = artifactsPlugin.view("page");
 
@@ -72,6 +86,8 @@ export const PageKind = artifactsPlugin.thing("page", {
 	methods: {
 		/** The source now, whole, with its revision's number. */
 		readSource: method(obj({}), PageRead),
+		/** The page's revision count, its newest save and its share state; what a list shows beside it. */
+		stats: method(obj({}), PageStats),
 		/** Writes a whole new source as the next revision; refused against a moved `expectedVersion`. */
 		writeSource: method(obj({ source: PageSource, expectedVersion: opt(int({ min: 1 })) }), PageWritten),
 		/** The page's revisions, the newest first. */
@@ -89,7 +105,7 @@ export const PageKind = artifactsPlugin.thing("page", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["readSource", "revisions"],
+			gives: ["readSource", "revisions", "stats"],
 			atLeast: viewer,
 		},
 		write: {

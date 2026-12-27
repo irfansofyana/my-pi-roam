@@ -24,6 +24,7 @@ import {
 	PageId,
 	PageRead,
 	PageSource,
+	PageStats,
 	REVISIONS_MAX,
 	RevisionRow,
 	SharePin,
@@ -41,6 +42,8 @@ export const ArtifactsStore = artifactsPlugin.local("store", {
 	members: {
 		/** Page `page`'s newest source. Refused while it has none. */
 		read: method(obj({ page: PageId }), PageRead),
+		/** Page `page`'s revision count, its newest save and its share state. */
+		stats: method(obj({ page: PageId }), PageStats),
 		/** Writes page `page`'s next revision; refused when `expectedVersion` is not the newest. */
 		write: method(
 			obj({
@@ -96,6 +99,17 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					if (newest === undefined) throw noVersion(page);
 					return { source: newest.source, version: newest.version };
 				}, ctx),
+			stats: async ({ page }, ctx) => {
+				const newest = await self.tx(async (tx) => (await tx.page(revisions, newestFirst(page), 1)).items[0], ctx);
+				// A transaction holds one table: the share state is read in its own.
+				const shareState = await self.tx(async (tx) => shareStateOf(await tx.get(share, { page })), ctx);
+				return {
+					versions: newest?.version ?? 0,
+					savedAt: newest?.writtenAt,
+					savedBy: newest?.author,
+					share: shareState,
+				};
+			},
 			write: ({ page, source, author, expectedVersion }, ctx) =>
 				self.tx(async (tx) => {
 					const newest = await newestIn(tx, page);
@@ -144,13 +158,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					if (kept !== undefined) tx.put(share, { ...kept, on: false });
 					return null;
 				}, ctx),
-			shareState: ({ page }, ctx) =>
-				self.tx(async (tx) => {
-					const kept = await tx.get(share, { page });
-					return kept === undefined || !kept.on
-						? { on: false, slug: kept?.slug, pin: undefined }
-						: { on: true, slug: kept.slug, pin: kept.pin };
-				}, ctx),
+			shareState: ({ page }, ctx) => self.tx(async (tx) => shareStateOf(await tx.get(share, { page })), ctx),
 			bySlug: self.queries(
 				share,
 				{ map: ({ page, slug, pin }) => ({ page, slug, pin }), reads: ["page", "slug", "pin"] },
@@ -187,6 +195,13 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			},
 		};
 	});
+}
+
+/** A page's share state as its store row says it: off, or on with its slug and pin. */
+function shareStateOf(kept: { readonly on: boolean; readonly slug: string; readonly pin: string } | undefined) {
+	return kept === undefined || !kept.on
+		? { on: false, slug: kept?.slug, pin: undefined }
+		: { on: true, slug: kept.slug, pin: kept.pin };
 }
 
 /** Page `page`'s revisions, the newest first: the key, the page fixed. */

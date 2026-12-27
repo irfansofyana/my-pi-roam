@@ -131,7 +131,7 @@ function PageBeside({
 	// without a reload. The revisions live in a table, not in the thing's live state, so there is nothing to follow.
 	const load = async (): Promise<{ source: string; version: number } | undefined> => {
 		if (read === undefined) return undefined;
-		const done = await action.run((ctx) => read.readSource({}, ctx));
+		const done = await action.overlap((ctx) => read.readSource({}, ctx));
 		return done.kind === "done" ? done.value : undefined;
 	};
 	const save = async (): Promise<void> => {
@@ -165,14 +165,13 @@ function PageBeside({
 			if (stopped || next === undefined) return;
 			setShown((now) => (now !== undefined && now.version === next.version ? now : next));
 		};
-		void tick();
-		if (read !== undefined) {
-			void action
-				.run((ctx) => read.revisions({}, ctx))
-				.then((done) => {
-					if (!stopped && done.kind === "done") setVersions(done.value.map((row) => row.version));
-				});
-		}
+		// One call at a time: a second one in the same visit answers "busy".
+		void (async () => {
+			await tick();
+			if (read === undefined) return;
+			const done = await action.overlap((ctx) => read.revisions({}, ctx));
+			if (!stopped && done.kind === "done") setVersions(done.value.map((row) => row.version));
+		})();
 		const timer = setInterval(() => void tick(), POLL_MS);
 		return () => {
 			stopped = true;

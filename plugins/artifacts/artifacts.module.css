@@ -114,3 +114,36 @@
 	font-size: 12px;
 	line-height: 1.5;
 }
+
+/* The page's own page: full screen on a phone, the frame filling what the header leaves. */
+
+.pageScreen {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	min-height: 0;
+}
+
+.pageScreenHead {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--border);
+	min-width: 0;
+}
+
+.pageScreenTitle {
+	flex: 0 1 auto;
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.pageScreenBody {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}

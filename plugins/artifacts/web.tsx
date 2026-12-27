@@ -2,14 +2,31 @@
 // menu, and its texts.
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { DescriptionIcon } from "@earendil-works/pi-roam/v1/web";
+import { DescriptionIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { SessionParts, sidePart, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
+import { PageKind, PageView } from "./contract.ts";
 import { PagePane, pagePaneRoute } from "./contract.web.ts";
 import { messages } from "./messages.ts";
+import { PAGE_READ, PageScreen, PageViewRoute } from "./page-view.tsx";
 import { SidePaneView } from "./side-pane.tsx";
 import { MAKE_CARD, WRITE_CARD } from "./tool-cards.tsx";
 
 export default defineFacet((_host, self) => {
+	// A page has a page of its own: full screen on a phone, and what "Open in a tab" reaches.
+	thingPage(self, PageKind, {
+		title: messages.message("kindTitle"),
+		icon: DescriptionIcon,
+		views: [
+			{
+				id: PageView,
+				title: messages.message("view"),
+				area: "main",
+				component: PageScreen,
+				read: PAGE_READ,
+				route: PageViewRoute,
+			},
+		],
+	});
 	self.contribute(SessionParts, [
 		sidePart({
 			token: PagePane,
