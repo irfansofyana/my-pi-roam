@@ -123,6 +123,7 @@ function PageBeside({
 	const action = useAction();
 	const [shown, setShown] = useState<{ source: string; version: number } | undefined>(undefined);
 	const [editing, setEditing] = useState<string | undefined>(undefined);
+	const [versions, setVersions] = useState<readonly number[]>([]);
 	const read = hold.kind === "ready" ? hold.held.can.read : undefined;
 	const write = hold.kind === "ready" ? hold.held.can.write : undefined;
 
@@ -145,10 +146,19 @@ function PageBeside({
 		setShown({ source: editing, version: done.value.version });
 		setEditing(undefined);
 	};
+	// Makes a kept revision current again, then redraws on the new one.
+	const restore = async (version: number): Promise<void> => {
+		if (write === undefined) return;
+		const done = await action.run((ctx) => write.restore({ version }, ctx));
+		if (done.kind !== "done") return;
+		const next = await load();
+		if (next !== undefined) setShown(next);
+	};
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the fetch follows the page, not the reference's identity.
 	useEffect(() => {
 		setShown(undefined);
 		setEditing(undefined);
+		setVersions([]);
 		let stopped = false;
 		const tick = async () => {
 			const next = await load();
@@ -156,6 +166,13 @@ function PageBeside({
 			setShown((now) => (now !== undefined && now.version === next.version ? now : next));
 		};
 		void tick();
+		if (read !== undefined) {
+			void action
+				.run((ctx) => read.revisions({}, ctx))
+				.then((done) => {
+					if (!stopped && done.kind === "done") setVersions(done.value.map((row) => row.version));
+				});
+		}
 		const timer = setInterval(() => void tick(), POLL_MS);
 		return () => {
 			stopped = true;
@@ -179,7 +196,23 @@ function PageBeside({
 					</IconButton>
 					<span className={styles.title}>{title}</span>
 					<span className={styles.spacer} />
-					{shown === undefined ? null : <span className={styles.version}>v{shown.version}</span>}
+					{shown === undefined ? null : versions.length > 1 && write !== undefined ? (
+						<select
+							className={styles.version}
+							aria-label={t("version")}
+							data-artifacts-versions=""
+							value={shown.version}
+							onChange={(event) => void restore(Number(event.target.value))}
+						>
+							{versions.map((version) => (
+								<option key={version} value={version}>
+									v{version}
+								</option>
+							))}
+						</select>
+					) : (
+						<span className={styles.version}>v{shown.version}</span>
+					)}
 					{editing === undefined ? (
 						<>
 							<Button
