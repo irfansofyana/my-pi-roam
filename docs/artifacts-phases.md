@@ -53,7 +53,7 @@ Every requirement has exactly one delivering phase and one test that pins it. A 
 | R19 | The shared view is chrome-free and phone width | M4 | page test at 390 px |
 | R20 | Unpublish answers "not shared", the same slug returns | M4 | `shared-route.test.ts` |
 | R21 | Only Participant publishes; the link is owner-only | M4 | `shared-route.test.ts` role cases |
-| ◐ R22 | Tools: make, read, write, revisions, publish, unpublish | M2 (moved from M1: the tools are a worker facet, not a kind method) | `worker.test.ts` sees the namespace — `list` is missing, `restore` is there |
+| ✅ R22 | Tools: make, list, read, write, revisions, publish, unpublish | M2 (moved from M1: the tools are a worker facet, not a kind method) | `worker.test.ts` lists the pages a script made, and sees the namespace |
 | ✅ R23 | `write` takes `expectedVersion` | M2 (moved with R22; the kind method already takes it) | `server.test.ts` |
 | R24 | A tool call updates or opens the pane once | M2 | `pane.test.tsx` |
 | R25 | A project's pages in one list, with title search | M2 | `library.test.tsx` |
@@ -162,6 +162,8 @@ Named here so nothing is silently dropped. No requirement numbers yet; each gets
 
 - **2026-12-27 — audit against the code on main.** The three docs were behind the code: the table still read "M3 not started" while M3a and M3b had landed, and it read `R22` as done while `list` was never written. Corrected here, with `◐` on the six requirements that are half met (R2 markdown, R3 rendered cap, R9 Share and open in a tab, R13 preview, R14 autosave, R22 `list`). No code changed in this pass.
 
+- **2026-12-27 — the `list` tool landed** (this commit). `artifacts__page__list` answers `{ pages: [{ page, name }] }` for the pages the agent can read in its place and above it, from `ThingsList` with `ticks` filtered to `read`; test first in `worker.test.ts` ("lists the pages the session's agent can read"), which failed with `tools.artifacts__page__list does not exist` before the code. R22 is now met. `npm run check` clean, `npm test` 102/102.
+
 ## What is actually left
 
 Everything below was checked against `plugins/artifacts/` on main, not against the older "still open" notes.
@@ -183,8 +185,7 @@ Everything below was checked against `plugins/artifacts/` on main, not against t
 - Nothing is built: no shared view, no route, no pin resolution, no owner check. The store side (`publish`, `unpublish`, `shareState`, stable slug, tested pins) is done and green.
 
 **M5 — finish**
-- `list` tool (R22) is missing from `worker.ts`.
-- R27–R29 have no test; the guide text exists, and whether the plugin switch removes it is unverified.
+- R27–R29 have no test of their own; the guide text is pinned in `worker.test.ts`, and whether the plugin switch removes it is unverified.
 - No `docs/artifacts.md`, the plugin `README.md` still says "no source yet", and the live smoke on the Pi has not been run since the merge.
 - `main` is 16 commits ahead of `origin/main`: nothing is pushed yet.
 

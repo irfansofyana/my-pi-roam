@@ -12,7 +12,7 @@ import {
 	testHarness,
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
-import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-roam/v1/worker";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { PAGE_GUIDE } from "../worker.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -31,6 +31,13 @@ afterEach(async () => {
 	}
 });
 
+function resultsText(): string {
+	return h
+		.results()
+		.map((entry) => entry.text)
+		.join("\n");
+}
+
 it("says when a page is worth making, and how to keep it lean", () => {
 	assert.match(PAGE_GUIDE, /15 lines/);
 	assert.match(PAGE_GUIDE, /artifacts__page__make/);
@@ -43,4 +50,28 @@ it("offers the page tools to a session's agent", async () => {
 	await h.ask("What can you do?", context);
 	const all = [...h.sections().values()].join("\n");
 	assert.match(all, /artifacts__page: /);
+});
+
+it("lists the pages the session's agent can read", async () => {
+	h.respond([
+		fauxAssistantMessage(
+			[
+				fauxToolCall("codemode", {
+					code:
+						'await tools.artifacts__page__make({ name: "Weekly report" }); ' +
+						'await tools.artifacts__page__make({ name: "Sprint board" }); ' +
+						"const { pages } = await tools.artifacts__page__list({}); " +
+						"return { count: pages.length, names: pages.map((row) => row.name).sort() };",
+				}),
+			],
+			{ stopReason: "toolUse" },
+		),
+		fauxAssistantMessage([fauxText("Two pages.")]),
+	]);
+	const result = await h.ask("What pages do I have?", context);
+	assert.equal(result.status, "done");
+	const text = resultsText();
+	assert.match(text, /"count": ?2/);
+	assert.match(text, /Sprint board/);
+	assert.match(text, /Weekly report/);
 });

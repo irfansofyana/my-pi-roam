@@ -2,7 +2,7 @@
 // `revisions`, `publish`, `unpublish`, through `thingTools`) and the short prompt section that says when a page is
 // worth making. A save from a tool is the same write a person's edit makes, so a stale `expectedVersion` refuses it.
 
-import { bool, defineFacet, int, obj, opt, str, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { arr, bool, defineFacet, int, obj, opt, str, ThingsList, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
@@ -36,7 +36,7 @@ export const PAGE_GUIDE =
 export default defineFacet((_host, self) => {
 	thingTools(self, PageKind, {
 		description: "Artifact pages: HTML pages the agents and people make, edited in place and opened beside the chat.",
-		tools: ({ here }) => [make(here), read(), write(), revisions(), restore(), publish(), unpublish()],
+		tools: ({ here }) => [make(here), list(here), read(), write(), revisions(), restore(), publish(), unpublish()],
 	});
 	thingHarness(self, PageKind, () => ({
 		description: "Artifacts: pages the agents make, opened beside the chat, edited in place, shared through the Pi.",
@@ -62,6 +62,38 @@ function make(here: SessionObjects["here"]) {
 			answered({
 				page: await chord((ctx) => makeAsAgents(here, workspace, PageKind, { name, input }, ctx), context),
 			}),
+	});
+}
+
+/** `artifacts__page__list`: the pages the agent can read here and above, with their id and name. */
+function list(here: SessionObjects["here"]) {
+	return defineTool({
+		name: "list",
+		description:
+			"Lists the artifact pages you can read in your session's place and above it, with their `page` id and name. " +
+			"Answers `{ pages }`.",
+		parameters: obj({}),
+		structuredOutputSchema: obj({ pages: arr(obj({ page: PageId, name: str() })) }),
+		execute: async (_args, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const listed = await ctx.get(ThingsList, {
+						workspace: here.info.value.workspace,
+						kind: PageKind.name,
+						from: "",
+					});
+					const watched = await listed.list.watch(ctx);
+					try {
+						return {
+							pages: watched.value.rows
+								.filter((row) => row.ticks.includes("read"))
+								.map((row) => ({ page: row.thing as unknown as PageId, name: row.name })),
+						};
+					} finally {
+						await watched.stop();
+					}
+				}, context),
+			),
 	});
 }
 
