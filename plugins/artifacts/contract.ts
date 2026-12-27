@@ -1,7 +1,19 @@
 // The Artifacts page kind (`artifacts.page`): one page an agent or a person makes, kept as a thing so a project's
 // roles, sharing and listing reach it. Data only: every facet imports it.
 
-import { type IdOf, obj, opt, participant, str, viewer } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	EpochMs,
+	type IdOf,
+	int,
+	method,
+	obj,
+	opt,
+	participant,
+	str,
+	viewer,
+} from "@earendil-works/pi-roam/v1";
 import { messages } from "./messages.ts";
 import { artifactsPlugin } from "./plugin.ts";
 
@@ -14,8 +26,37 @@ export const SOURCE_BYTES_MAX = 4 * 1024 * 1024;
 /** How many revisions one page keeps; the oldest are dropped past this. */
 export const REVISIONS_MAX = 20;
 
-/** Page source: at most `SOURCE_BYTES_MAX` characters. */
-export const PageSource = str({ max: SOURCE_BYTES_MAX });
+/**
+ * Page source as it travels: at most twice the cap, so a write just over `SOURCE_BYTES_MAX` still reaches the store and
+ * is refused there with the limit named, instead of failing a schema check with no size in it.
+ */
+export const PageSource = str({ max: SOURCE_BYTES_MAX * 2 });
+
+/** One revision of a page: its number, when it was written, by whom, and the source it holds. */
+export const RevisionRow = obj({
+	version: int({ min: 1 }),
+	writtenAt: EpochMs,
+	author: str(),
+	source: str(),
+});
+
+/** A page's revisions, the newest first. */
+export const RevisionRows = arr(RevisionRow);
+
+/** What a page reads now: its newest source and that revision's number. */
+export const PageRead = obj({ source: str(), version: int({ min: 1 }) });
+
+/** What a save answers: the revision it wrote. */
+export const PageWritten = obj({ version: int({ min: 1 }) });
+
+/** How a shared page is pinned: `latest`, or one revision by its number. */
+export const SharePin = str({ max: 16 });
+
+/** A page's share state: off, or on with its slug and pin. */
+export const ShareState = obj({ on: bool(), slug: opt(str()), pin: opt(str()) });
+
+/** What publishing answers: the page's slug. */
+export const SharePublished = obj({ slug: str() });
 
 /** The page kind's one view (the page itself). */
 export const PageView = artifactsPlugin.view("page");
@@ -28,17 +69,30 @@ export const PageKind = artifactsPlugin.thing("page", {
 	version: 1,
 	make: { atLeast: participant },
 	state: {},
-	methods: {},
+	methods: {
+		/** The source now, whole, with its revision's number. */
+		readSource: method(obj({}), PageRead),
+		/** Writes a whole new source as the next revision; refused against a moved `expectedVersion`. */
+		writeSource: method(obj({ source: PageSource, expectedVersion: opt(int({ min: 1 })) }), PageWritten),
+		/** The page's revisions, the newest first. */
+		revisions: method(obj({}), RevisionRows),
+		/** Shares the page through a stable link, pinned to `latest` or one revision; answers its slug. */
+		publish: method(obj({ pin: opt(SharePin) }), SharePublished),
+		/** Stops sharing; the slug is kept for when it is published again. */
+		unpublish: method(obj({})),
+		/** The page's share state. */
+		shareState: method(obj({}), ShareState),
+	},
 	events: {},
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: [],
+			gives: ["readSource", "revisions"],
 			atLeast: viewer,
 		},
 		write: {
 			label: messages.message("tickWrite"),
-			gives: [],
+			gives: ["writeSource"],
 			atLeast: participant,
 		},
 	},
@@ -51,3 +105,5 @@ export type PageId = IdOf<typeof PageKind>;
 
 /** A page's id's schema (see `PageId`). */
 export const PageId = str<PageId>();
+/** One shared page as the store lists it: which page, its slug, and how it is pinned. */
+export const ShareRow = obj({ page: PageId, slug: str(), pin: str() });
