@@ -1,0 +1,143 @@
+// The board kind on the server: cards are numbered per board, labels are cleaned, dependencies are checked, blocked
+// cards cannot move forward until their blockers are Done, comments carry their author, and a viewer only reads.
+
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
+import { type KindServer, kindServer, refused, within } from "@earendil-works/pi-roam/v1/testing";
+import { BoardKind } from "../contract.ts";
+import { kanbanPlugin } from "../plugin.ts";
+import server from "../server.ts";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+
+let k: KindServer<typeof BoardKind>;
+beforeEach(async () => {
+	k = await kindServer({ name: kanbanPlugin.name, root: ROOT, server }, BoardKind, context);
+});
+afterEach(async () => {
+	await k.close();
+});
+
+describe("board cards", () => {
+	it("creates numbered cards, cleans labels, edits, moves and comments on them", async () => {
+		const ann = await k.person("Ann");
+		const board = await k.thingIn(k.pi, "Board", {});
+		await k.role(k.pi, board, { kind: "person", person: ann.person }, "editor");
+		await k.holding(ann, k.pi, board, async (ref, ctx) => {
+			const first = await ref.create!(
+				{ title: "  First card  ", description: "What to do.", labels: [" ui ", "ui", "bug"] },
+				ctx,
+			);
+			assert.equal(first.number, 1);
+			assert.equal(first.title, "First card");
+			assert.deepEqual(first.labels, ["ui", "bug"]);
+			assert.equal(first.status, "backlog");
+			assert.equal(first.author.kind, "person");
+			assert.equal(first.author.id, ann.person);
+
+			const second = await ref.create!({ title: "Second card", blockedBy: [first.id] }, ctx);
+			assert.equal(second.number, 2);
+			await refused(ref.move!({ card: second.id, status: "working" }, ctx), "invalid");
+
+			const moved = await ref.move!({ card: first.id, status: "done" }, ctx);
+			assert.equal(moved.status, "done");
+			const started = await ref.move!({ card: second.id, status: "working" }, ctx);
+			assert.equal(started.status, "working");
+
+			const edited = await ref.edit!({ card: second.id, title: "Second card, refined", labels: ["api"] }, ctx);
+			assert.equal(edited.title, "Second card, refined");
+			assert.deepEqual(edited.labels, ["api"]);
+			assert.equal(edited.blockedBy[0], first.id);
+
+			const commented = await ref.comment!({ card: second.id, text: "  Looks good  " }, ctx);
+			assert.equal(commented.comments.length, 1);
+			assert.equal(commented.comments[0]?.text, "Looks good");
+			assert.equal(commented.comments[0]?.author.kind, "person");
+
+			const archived = await ref.archive!({ card: first.id, archived: true }, ctx);
+			assert.equal(archived.archived, true);
+
+			await until(ref.cards!, (cards) => cards.length === 2, within("the cards", ctx));
+		});
+	});
+
+	it("refuses blank titles, unknown columns, unknown blockers, self-blocks, cycles and blank comments", async () => {
+		const ann = await k.person("Ann");
+		const board = await k.thingIn(k.pi, "Board", {});
+		await k.role(k.pi, board, { kind: "person", person: ann.person }, "editor");
+		await k.holding(ann, k.pi, board, async (ref, ctx) => {
+			await refused(ref.create!({ title: "   " }, ctx), "invalid");
+			await refused(ref.create!({ title: "Bad column", status: "nowhere" }, ctx), "invalid");
+			await refused(ref.create!({ title: "Bad blocker", blockedBy: ["missing"] }, ctx), "invalid");
+			const one = await ref.create!({ title: "One" }, ctx);
+			const two = await ref.create!({ title: "Two", blockedBy: [one.id] }, ctx);
+			await refused(ref.edit!({ card: one.id, blockedBy: [two.id] }, ctx), "invalid");
+			await refused(ref.edit!({ card: one.id, blockedBy: [one.id] }, ctx), "invalid");
+			await refused(ref.comment!({ card: one.id, text: "   " }, ctx), "invalid");
+			await refused(ref.move!({ card: one.id, status: "nowhere" }, ctx), "invalid");
+		});
+	});
+
+	it("lets a viewer read the board but not change it", async () => {
+		const ann = await k.person("Ann");
+		const bob = await k.person("Bob");
+		const board = await k.thingIn(k.pi, "Board", {});
+		await k.role(k.pi, board, { kind: "person", person: ann.person }, "editor");
+		await k.holding(ann, k.pi, board, async (ref, ctx) => {
+			await ref.create!({ title: "Visible to viewers" }, ctx);
+		});
+		await k.role(k.pi, board, { kind: "person", person: bob.person }, "viewer");
+		await k.holding(bob, k.pi, board, async (ref, ctx) => {
+			await until(ref.cards!, (cards) => cards.length === 1, within("the cards", ctx));
+			assert.equal(ref.create, undefined);
+			assert.equal(ref.edit, undefined);
+			assert.equal(ref.move, undefined);
+			assert.equal(ref.comment, undefined);
+			assert.equal(ref.archive, undefined);
+		});
+	});
+	it("allows one board per place and lets only an editor configure its settings", async () => {
+		const ann = await k.person("Ann");
+		const bob = await k.person("Bob");
+		const board = await k.thingIn(k.pi, "Board", {});
+		await refused(k.thingIn(k.pi, "Another board", {}), "invalid");
+		await k.role(k.pi, board, { kind: "person", person: ann.person }, "editor");
+		await k.role(k.pi, board, { kind: "person", person: bob.person }, "participant");
+		await k.holding(ann, k.pi, board, async (ref, ctx) => {
+			assert.equal(ref.config!.value.atOnce, 3);
+			await ref.configure!(
+				{ base: "main", worktrees: "../worktrees", setup: ["npm ci"], atOnce: 5, paused: true },
+				ctx,
+			);
+			await until(ref.config!, (config) => config.atOnce === 5 && config.paused, within("the config", ctx));
+			assert.deepEqual(ref.config!.value.setup, ["npm ci"]);
+		});
+		await k.holding(bob, k.pi, board, async (ref) => {
+			assert.equal(ref.configure, undefined);
+			assert.equal(ref.config, undefined);
+		});
+	});
+	it("starts within capacity, queues when full, and stops or pauses", async () => {
+		const ann = await k.person("Ann");
+		const board = await k.thingIn(k.pi, "Board", {});
+		await k.role(k.pi, board, { kind: "person", person: ann.person }, "editor");
+		await k.holding(ann, k.pi, board, async (ref, ctx) => {
+			await ref.configure!({ atOnce: 1 }, ctx);
+			const first = await ref.create!({ title: "First" }, ctx);
+			const second = await ref.create!({ title: "Second" }, ctx);
+			const started = await ref.start!({ card: first.id }, ctx);
+			assert.equal(started.status, "working");
+			assert.equal(started.job?.step, "queued");
+			const queued = await ref.start!({ card: second.id }, ctx);
+			assert.equal(queued.autoStart, true);
+			assert.equal(queued.status, "backlog");
+			const stopped = await ref.stop!({ card: first.id }, ctx);
+			assert.equal(stopped.job, null);
+			assert.equal(stopped.progress, "Stopped");
+			await ref.configure!({ paused: true }, ctx);
+			await refused(ref.start!({ card: first.id }, ctx), "invalid");
+		});
+	});
+});

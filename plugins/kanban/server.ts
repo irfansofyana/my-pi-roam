@@ -1,0 +1,415 @@
+// The Kanban plugin on the server: the board kind (`kanban.board`) over the Durable store. Board settings and
+// statuses live on the board row; cards are rows with a revision. The kinds' ticks decide who may call each method.
+
+import {
+	type Ctx,
+	defineFacet,
+	epochNow,
+	forbidden,
+	invalid,
+	type PiRoamPrincipal,
+	uuidv7,
+} from "@earendil-works/pi-roam/v1";
+import { serveRequestTypes, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	type Author,
+	type BoardId,
+	BoardKind,
+	CARD_COMMENT_MAX,
+	CARD_COMMENTS_MAX,
+	CARD_DESCRIPTION_MAX,
+	type Card,
+	type CardChange,
+	type ConfigChange,
+	FIRST_CONFIG,
+	type NewCard,
+	Review,
+	type Status,
+} from "./contract.ts";
+import { serveEngine } from "./engine.ts";
+import { cleanLabels, dependencyGraph, hasCycle, orderAtEnd, stageOf, unfinishedBlockers } from "./rules.ts";
+import { KanbanStore, type Store, serveStore } from "./store.ts";
+
+/** A plain snapshot of `card`, safe to keep after its write commits. */
+function copyCard(card: Card): Card {
+	return {
+		...card,
+		labels: [...card.labels],
+		blockedBy: [...card.blockedBy],
+		author: { ...card.author },
+		responsible: card.responsible === null ? null : { ...card.responsible },
+		comments: card.comments.map((comment) => ({ ...comment, author: { ...comment.author } })),
+	};
+}
+
+function titleOf(raw: string): string {
+	const title = raw.trim();
+	if (title === "") throw invalid("args", "kanban: a card needs a title");
+	return title;
+}
+
+function descriptionOf(raw: string): string {
+	if (raw.length > CARD_DESCRIPTION_MAX) {
+		throw invalid("args", `kanban: a description may have at most ${CARD_DESCRIPTION_MAX} characters`);
+	}
+	return raw;
+}
+
+function targetStatus(statuses: readonly Status[], asked: string | undefined): Status {
+	if (asked !== undefined) {
+		const found = statuses.find((status) => status.id === asked);
+		if (found === undefined) throw invalid("args", `kanban: no column ${asked}`);
+		return found;
+	}
+	const backlog = statuses.find((status) => status.stage === "backlog");
+	if (backlog === undefined) throw invalid("args", "kanban: the board has no Backlog column");
+	return backlog;
+}
+
+function cardOf(cards: readonly Card[], id: string): Card {
+	const found = cards.find((card) => card.id === id);
+	if (found === undefined) throw invalid("args", `kanban: no card ${id} on this board`);
+	return copyCard(found);
+}
+
+function checkBlockers(cards: readonly Card[], card: string | undefined, blockedBy: readonly string[]): string[] {
+	const wanted = [...new Set(blockedBy)];
+	for (const id of wanted) {
+		if (id === card) throw invalid("args", "kanban: a card cannot be blocked by itself");
+		if (!cards.some((each) => each.id === id)) {
+			throw invalid("args", "kanban: a blocker must be a card on the same board");
+		}
+	}
+	if (card !== undefined && hasCycle(dependencyGraph(cards, { card, blockedBy: wanted }))) {
+		throw invalid("args", "kanban: cards cannot wait for each other in a loop");
+	}
+	return wanted;
+}
+
+export default defineFacet((host, self) => {
+	serveStore(host);
+	serveRequestTypes(self, [Review]);
+	serveEngine(host);
+	thingServer(host, BoardKind, {
+		implement: ({ thing, caller, self }) => {
+			const board = thing as BoardId;
+			const store: Store = self.get(KanbanStore, {});
+			const boardLive = self.liveQuery(store.boards.one, { board }, { first: 1 });
+			const cardsLive = self.liveQuery(store.cards.ofBoard, { board }, { first: 100_000 });
+
+			const boardRow = async (ctx: Ctx<PiRoamPrincipal>) => {
+				const row = await store.board({ board }, ctx);
+				if (row === null) throw invalid("args", `kanban: no board ${board}`);
+				return row;
+			};
+
+			const authorOf = (ctx: Ctx<PiRoamPrincipal>): Author => {
+				const who = ctx.principal;
+				if (caller.kind === "person") {
+					return {
+						kind: "person",
+						id: caller.person,
+						name: who?.kind === "person" ? who.name : "Someone",
+					};
+				}
+				if (caller.kind === "agent") return { kind: "agent", id: caller.session, name: "Agent" };
+				return { kind: "server", id: "", name: "Server" };
+			};
+
+			const save = async (card: Card, ctx: Ctx<PiRoamPrincipal>) =>
+				copyCard((await store.putCard({ board, card: card.id, body: card }, ctx)).body);
+
+			return {
+				config: () => self.derive([boardLive], ([{ rows }]) => rows[0]?.config ?? FIRST_CONFIG),
+				statuses: () => self.derive([boardLive], ([{ rows }]) => rows[0]?.statuses ?? []),
+				cards: () => self.derive([cardsLive], ([{ rows }]) => rows.map((row) => row.body)),
+
+				create: async (input: NewCard, ctx) => {
+					const row = await boardRow(ctx);
+					const cards = await store.cardsNow({ board }, ctx);
+					const title = titleOf(input.title);
+					const description = descriptionOf(input.description ?? "");
+					const status = targetStatus(row.statuses, input.status);
+					const blockedBy = checkBlockers(cards, undefined, input.blockedBy ?? []);
+					const author = authorOf(ctx);
+					const responsible =
+						author.kind === "person" && ctx.principal?.kind === "person"
+							? { person: ctx.principal.person, name: ctx.principal.name }
+							: { person: row.owner, name: "" };
+					const now = epochNow();
+					const body: Card = {
+						id: uuidv7(),
+						number: row.numbered + 1,
+						title,
+						description,
+						status: status.id,
+						order: orderAtEnd(cards, status.id),
+						labels: cleanLabels(input.labels),
+						blockedBy,
+						archived: false,
+						author,
+						createdAt: now,
+						updatedAt: now,
+						worker: input.worker ?? "agent",
+						responsible,
+						session: null,
+						branch: "",
+						worktree: "",
+						baseCommit: "",
+						job: null,
+						problem: null,
+						progress: "",
+						autoStart: false,
+						comments: [],
+					};
+					return copyCard((await store.addCard({ board, body }, ctx)).body);
+				},
+
+				edit: async ({ card: id, ...change }: CardChange, ctx) => {
+					const cards = await store.cardsNow({ board }, ctx);
+					const before = cardOf(cards, id);
+					const title = change.title === undefined ? before.title : titleOf(change.title);
+					const description =
+						change.description === undefined ? before.description : descriptionOf(change.description);
+					const labels = change.labels === undefined ? before.labels : cleanLabels(change.labels);
+					const blockedBy =
+						change.blockedBy === undefined ? before.blockedBy : checkBlockers(cards, id, change.blockedBy);
+					return save({ ...before, title, description, labels, blockedBy, updatedAt: epochNow() }, ctx);
+				},
+
+				move: async ({ card: id, status: statusId }, ctx) => {
+					const row = await boardRow(ctx);
+					const cards = await store.cardsNow({ board }, ctx);
+					const before = cardOf(cards, id);
+					const target = row.statuses.find((status) => status.id === statusId);
+					if (target === undefined) throw invalid("args", `kanban: no column ${statusId}`);
+					if (before.status === target.id) return before;
+					if (target.stage !== "backlog") {
+						const blockers = unfinishedBlockers(before, cards, row.statuses);
+						if (blockers.length > 0) {
+							const numbers = blockers.map((blocker) => `#${blocker.number}`).join(", ");
+							throw invalid("args", `kanban: card #${before.number} is blocked by ${numbers}`);
+						}
+					}
+					return save(
+						{ ...before, status: target.id, order: orderAtEnd(cards, target.id), updatedAt: epochNow() },
+						ctx,
+					);
+				},
+
+				comment: async ({ card: id, text: raw }, ctx) => {
+					const text = raw.trim();
+					if (text === "") throw invalid("args", "kanban: a comment needs text");
+					if (text.length > CARD_COMMENT_MAX) {
+						throw invalid("args", `kanban: a comment may have at most ${CARD_COMMENT_MAX} characters`);
+					}
+					const cards = await store.cardsNow({ board }, ctx);
+					const before = cardOf(cards, id);
+					if (before.comments.length >= CARD_COMMENTS_MAX) {
+						throw invalid("args", "kanban: this card has too many comments");
+					}
+					const at = epochNow();
+					const author = authorOf(ctx);
+					return save(
+						{ ...before, updatedAt: at, comments: [...before.comments, { id: uuidv7(), author, text, at }] },
+						ctx,
+					);
+				},
+
+				archive: async ({ card: id, archived }, ctx) => {
+					const cards = await store.cardsNow({ board }, ctx);
+					const before = cardOf(cards, id);
+					return save({ ...before, archived, updatedAt: epochNow() }, ctx);
+				},
+
+				start: async ({ card: id }, ctx) => {
+					const row = await boardRow(ctx);
+					const cards = await store.cardsNow({ board }, ctx);
+					const before = cardOf(cards, id);
+					if (before.archived) throw invalid("args", "kanban: an archived card cannot start");
+					if (before.worker !== "agent") throw invalid("args", "kanban: this card is assigned to a person to do");
+					if (before.job !== null) return before;
+					const stage = stageOf(row.statuses, before.status);
+					if (stage === "review" || stage === "done")
+						throw invalid("args", "kanban: this card has already started");
+					const blockers = unfinishedBlockers(before, cards, row.statuses);
+					if (blockers.length > 0) {
+						const numbers = blockers.map((blocker) => `#${blocker.number}`).join(", ");
+						throw invalid("args", `kanban: card #${before.number} is blocked by ${numbers}`);
+					}
+					if (row.config.paused) throw invalid("args", "kanban: the board is paused");
+					const busy = cards.filter(
+						(other) =>
+							other.id !== before.id &&
+							!other.archived &&
+							other.worker === "agent" &&
+							(other.job?.kind === "start" ||
+								(other.session !== null &&
+									other.problem === null &&
+									stageOf(row.statuses, other.status) === "working")),
+					).length;
+					const now = epochNow();
+					if (busy >= row.config.atOnce) {
+						return save({ ...before, autoStart: true, updatedAt: now }, ctx);
+					}
+					const working = row.statuses.find((status) => status.stage === "working");
+					if (working === undefined) throw invalid("args", "kanban: the board has no In progress column");
+					return save(
+						{
+							...before,
+							status: working.id,
+							order: orderAtEnd(cards, working.id),
+							autoStart: false,
+							problem: null,
+							progress: "Queued",
+							job: { kind: "start", step: "queued", since: now },
+							updatedAt: now,
+						},
+						ctx,
+					);
+				},
+
+				stop: async ({ card: id }, ctx) => {
+					const cards = await store.cardsNow({ board }, ctx);
+					const before = cardOf(cards, id);
+					if (before.session !== null) {
+						try {
+							const control = await ctx.get(SessionControl, { session: before.session });
+							try {
+								await control.stop({}, ctx);
+							} finally {
+								control.release();
+							}
+						} catch {
+							// The session may already be gone; the card still records the stop.
+						}
+					}
+					return save(
+						{
+							...before,
+							job: null,
+							autoStart: false,
+							problem: null,
+							progress: "Stopped",
+							updatedAt: epochNow(),
+						},
+						ctx,
+					);
+				},
+
+				progress: async ({ card: id, text }, ctx) => {
+					const cards = await store.cardsNow({ board }, ctx);
+					const before = cardOf(cards, id);
+					if (caller.kind !== "agent" || before.session !== caller.session) {
+						throw forbidden("kanban: only the card's own agent may report progress");
+					}
+					return save({ ...before, progress: text.trim().slice(0, 200), updatedAt: epochNow() }, ctx);
+				},
+
+				block: async ({ card: id, blockedBy }, ctx) => {
+					const cards = await store.cardsNow({ board }, ctx);
+					const before = cardOf(cards, id);
+					if (caller.kind !== "agent" || before.session !== caller.session) {
+						throw forbidden("kanban: only the card's own agent may block its card");
+					}
+					const wanted = checkBlockers(cards, id, [...before.blockedBy, ...blockedBy]);
+					return save({ ...before, blockedBy: wanted, updatedAt: epochNow() }, ctx);
+				},
+
+				ready: async ({ card: id, summary, tests, request }, ctx) => {
+					const row = await boardRow(ctx);
+					const cards = await store.cardsNow({ board }, ctx);
+					const before = cardOf(cards, id);
+					if (caller.kind !== "agent" || before.session !== caller.session) {
+						throw forbidden("kanban: only the card's own agent may offer it for review");
+					}
+					const stage = stageOf(row.statuses, before.status);
+					if (stage !== "working") throw invalid("args", "kanban: only a working card can be offered for review");
+					const review = row.statuses.find((status) => status.stage === "review");
+					if (review === undefined) throw invalid("args", "kanban: the board has no Review column");
+					const at = epochNow();
+					const author = authorOf(ctx);
+					const saved = await save(
+						{
+							...before,
+							status: review.id,
+							order: orderAtEnd(cards, review.id),
+							progress: "",
+							problem: null,
+							updatedAt: at,
+							comments: [
+								...before.comments,
+								{
+									id: uuidv7(),
+									author,
+									text: `${summary}
+
+Tests: ${tests}`,
+									at,
+								},
+							],
+						},
+						ctx,
+					);
+					await store.addReview({ board, card: id, request, summary, tests }, ctx);
+					return saved;
+				},
+
+				finish: async ({ card: id, summary }, ctx) => {
+					const row = await boardRow(ctx);
+					const cards = await store.cardsNow({ board }, ctx);
+					const before = cardOf(cards, id);
+					if (caller.kind !== "agent" || before.session !== caller.session) {
+						throw forbidden("kanban: only the card's own agent may finish it");
+					}
+					const stage = stageOf(row.statuses, before.status);
+					if (stage !== "working") throw invalid("args", "kanban: only a working card can finish");
+					if (before.job !== null) throw invalid("args", "kanban: the card is busy");
+					const saved = await save(
+						{
+							...before,
+							job: { kind: "finish", step: "queued", since: epochNow() },
+							finishSummary: summary,
+							problem: null,
+							updatedAt: epochNow(),
+						},
+						ctx,
+					);
+					return saved;
+				},
+
+				configure: async (change: ConfigChange, ctx) => {
+					const row = await boardRow(ctx);
+					const worktrees = change.worktrees?.trim();
+					if (worktrees !== undefined && worktrees === "")
+						throw invalid("args", "kanban: the worktree folder cannot be empty");
+					const config = {
+						...row.config,
+						...(change.base === undefined ? {} : { base: change.base.trim() }),
+						...(worktrees === undefined ? {} : { worktrees }),
+						...(change.setup === undefined
+							? {}
+							: { setup: change.setup.map((line) => line.trim()).filter(Boolean) }),
+						...(change.atOnce === undefined ? {} : { atOnce: change.atOnce }),
+						...(change.paused === undefined ? {} : { paused: change.paused }),
+					};
+					const saved = await store.putBoard({ board, config, statuses: row.statuses }, ctx);
+					return saved.config;
+				},
+			};
+		},
+		making: async ({ thing, workspace, by }, ctx) => {
+			const things = await ctx.get(Things, {});
+			const owner = by.kind === "person" ? by.person : await things.owner({}, ctx);
+			const alone = await (await ctx.get(KanbanStore, {})).addBoard(
+				{ board: thing as BoardId, workspace, owner },
+				ctx,
+			);
+			if (!alone) throw invalid("args", "kanban: this place already has a board (one board per project for now)");
+		},
+		deleted: async (thing, ctx) => {
+			await (await ctx.get(KanbanStore, {})).removeBoard({ board: thing as BoardId }, ctx);
+		},
+	});
+});

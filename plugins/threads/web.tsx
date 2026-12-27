@@ -6,11 +6,15 @@ import { Components, componentOf } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailActions, RailView } from "@earendil-works/pi-roam/v1/web/coding";
 import { SessionMark } from "@earendil-works/pi-roam/v1/web/sessions";
 import { ACTIONS } from "./actions.ts";
+import { ThreadsSessionContext } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 import { ThreadsRail } from "./rail.tsx";
 import { ThreadsSessionMark } from "./session-mark.tsx";
 
-export default defineFacet((_host, self) => {
+export default defineFacet((host, self) => {
+	host.serve(ThreadsSessionContext, {
+		compose: (table) => table.flatMap((entry) => entry.value).sort((a, b) => a.order - b.order),
+	});
 	self.contribute(Components, [
 		componentOf(RailView, ThreadsRail, { replaces: true }),
 		componentOf(SessionMark, ThreadsSessionMark, { replaces: true }),

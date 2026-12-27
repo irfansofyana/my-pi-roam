@@ -1,0 +1,227 @@
+// The board page on page stand-ins: columns and cards render live, a blocked card says why, a card opens its panel
+// with description and comments, the new-card form calls the board's create method, and a viewer gets no controls.
+
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { BACKGROUND_CONTEXT as context, type EpochMs } from "@earendil-works/pi-roam/v1";
+import { ids } from "@earendil-works/pi-roam/v1/testing";
+import {
+	type PageStandIns,
+	pageStandIns,
+	type StandInValue,
+	standIn,
+	standInValue,
+} from "@earendil-works/pi-roam/v1/testing/page";
+import { PageView, usePageView } from "@earendil-works/pi-roam/v1/web";
+import { waitFor } from "@testing-library/dom";
+import threadsWeb from "../../threads/web.tsx";
+import {
+	BoardKind,
+	BoardView,
+	type Card,
+	type Config,
+	FIRST_CONFIG,
+	FIRST_STATUSES,
+	type Status,
+} from "../contract.ts";
+import kanbanWeb from "../web.tsx";
+
+const pi = ids.workspace("pi");
+const board = ids.thing("b1", BoardKind);
+const NOW = 1_800_000_000_000 as EpochMs;
+
+function Page() {
+	return <PageView current page={usePageView()} />;
+}
+
+function card(overrides: Partial<Card> = {}): Card {
+	return {
+		id: "c1",
+		number: 1,
+		title: "First card",
+		description: "Write the plan.",
+		status: "backlog",
+		order: 1024,
+		labels: ["planning"],
+		blockedBy: [],
+		archived: false,
+		author: { kind: "person", id: ids.person("anna"), name: "Anna" },
+		createdAt: NOW,
+		updatedAt: NOW,
+		worker: "agent",
+		responsible: null,
+		session: null,
+		branch: "",
+		worktree: "",
+		baseCommit: "",
+		job: null,
+		problem: null,
+		progress: "",
+		autoStart: false,
+		comments: [
+			{ id: "m1", author: { kind: "person", id: ids.person("anna"), name: "Anna" }, text: "Looks clear.", at: NOW },
+		],
+		...overrides,
+	};
+}
+
+let page: PageStandIns;
+let cards: StandInValue<Card[]>;
+let created: Card[];
+
+/** Replaces one card in the stand-in's list. */
+function replace(next: Card): Card {
+	cards.set(cards.value.map((each) => (each.id === next.id ? next : each)));
+	return next;
+}
+
+beforeEach(async () => {
+	created = [];
+	const statuses = standInValue<Status[]>([...FIRST_STATUSES]);
+	const config = standInValue<Config>(FIRST_CONFIG);
+	cards = standInValue<Card[]>([
+		card(),
+		card({
+			id: "c2",
+			number: 2,
+			title: "Blocked card",
+			description: "",
+			status: "backlog",
+			order: 2048,
+			blockedBy: ["c1"],
+			comments: [],
+		}),
+	]);
+	page = await pageStandIns(
+		{
+			as: { person: ids.person("anna"), name: "Anna", owner: true },
+			tree: {
+				workspace: pi,
+				kind: ids.kind("pi.things.pi"),
+				name: "Root",
+				things: [{ thing: board, kind: BoardKind.name, name: "Sprint", ticks: ["read", "write"] }],
+			},
+			serve: [
+				standIn(BoardKind, ({ self }) => ({
+					config: () => config.watch(self),
+					statuses: () => statuses.watch(self),
+					cards: () => cards.watch(self),
+					configure: async (change) => {
+						const next = { ...config.value, ...change };
+						config.set(next);
+						return next;
+					},
+					create: async (input) => {
+						const made = card({
+							id: "c3",
+							number: 3,
+							title: input.title,
+							description: input.description ?? "",
+							labels: input.labels ?? [],
+							blockedBy: input.blockedBy ?? [],
+							comments: [],
+						});
+						created.push(made);
+						cards.set([...cards.value, made]);
+						return made;
+					},
+					edit: async ({ card: id, ...change }) => {
+						const before = cards.value.find((each) => each.id === id)!;
+						return replace({
+							...before,
+							title: change.title ?? before.title,
+							description: change.description ?? before.description,
+							labels: change.labels ?? before.labels,
+							blockedBy: change.blockedBy ?? before.blockedBy,
+						});
+					},
+					move: async ({ card: id, status }) => {
+						const before = cards.value.find((each) => each.id === id)!;
+						return replace({ ...before, status });
+					},
+					comment: async ({ card: id, text }) => {
+						const before = cards.value.find((each) => each.id === id)!;
+						return replace({
+							...before,
+							comments: [
+								...before.comments,
+								{
+									id: `m-${before.comments.length + 1}`,
+									author: { kind: "person", id: ids.person("anna"), name: "Anna" },
+									text,
+									at: NOW,
+								},
+							],
+						});
+					},
+					start: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
+					finish: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
+					ready: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
+					progress: async ({ card: id, text }) =>
+						replace({ ...cards.value.find((each) => each.id === id)!, progress: text }),
+					block: async ({ card: id, blockedBy }) => {
+						const before = cards.value.find((each) => each.id === id)!;
+						return replace({ ...before, blockedBy: [...before.blockedBy, ...blockedBy] });
+					},
+					stop: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
+					archive: async ({ card: id, archived }) => {
+						const before = cards.value.find((each) => each.id === id)!;
+						return replace({ ...before, archived });
+					},
+				})),
+			],
+			builtIns: ["things", "coding"],
+			facets: [
+				{ name: "kanban", facet: kanbanWeb },
+				{ name: "threads", facet: threadsWeb },
+			],
+			address: `/w/${pi}/t/${board}?view=${BoardView}`,
+		},
+		context,
+	);
+	page.render(<Page />);
+});
+
+afterEach(() => page.close(context));
+
+describe("the board page", () => {
+	it("shows the columns and cards, opens a blocked card with its description and comments", async () => {
+		await page.screen.findByText("First card");
+		await page.screen.findByText("Blocked card");
+		assert.equal(document.querySelectorAll("[data-kanban-column]").length, 4);
+		assert.match(document.querySelector("[data-kanban-summary]")?.textContent ?? "", /2 cards in 4 columns/);
+		assert.match(document.querySelector("[data-kanban-card='c2']")?.textContent ?? "", /Blocked by #1/);
+		await page.user.click(document.querySelector("[data-kanban-card='c2']")!);
+		await page.screen.findByText("No description.");
+		assert.match(document.querySelector("[data-kanban-card-panel='c2']")?.textContent ?? "", /Blocked by #1/);
+		assert.match(document.querySelector("[data-kanban-card-panel='c2']")?.textContent ?? "", /Comments \(0\)/);
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("creates a card from the new-card form and opens it", async () => {
+		await page.screen.findByText("First card");
+		await page.user.click(page.screen.getByRole("button", { name: "New card" }));
+		await page.screen.findByText("Add card");
+		await page.user.type(document.querySelector("[data-kanban-new-title]")!, "Ship it");
+		await page.user.type(document.querySelector("[data-kanban-new-description]")!, "Check the release");
+		await page.user.click(page.screen.getByRole("button", { name: "Add card" }));
+		await waitFor(() => assert.equal(created.length, 1));
+		assert.equal(created[0]?.title, "Ship it");
+		assert.equal(created[0]?.description, "Check the release");
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-card-panel='c3']") !== null));
+		assert.match(document.querySelector("[data-kanban-card-panel='c3']")?.textContent ?? "", /Ship it/);
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("removes write controls when the board is read only", async () => {
+		await page.screen.findByText("First card");
+		page.behavior.setTicks(board, ["read"]);
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-new]") === null, "New card is gone"));
+		await page.user.click(document.querySelector("[data-kanban-card='c1']")!);
+		await page.screen.findByText("Write the plan.");
+		assert.ok(document.querySelector("[data-kanban-edit]") === null, "no Edit button");
+		assert.ok(document.querySelector("[data-kanban-archive]") === null, "no Archive button");
+		assert.ok(document.querySelector("[data-kanban-comment-input]") === null, "no comment form");
+		assert.deepEqual(page.errors, []);
+	});
+});

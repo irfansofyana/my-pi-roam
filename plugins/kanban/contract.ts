@@ -1,0 +1,371 @@
+// The Kanban plugin's board kind (`kanban.board`), its cards and everything that travels between server, worker and
+// page. Data only: every facet imports this file.
+//
+// A card's `status` is a column id; its `stage` is read from that column. Columns are ordered as the board's
+// `statuses` array is, and each has one of four stages automation can rely on. Cards live as one value of the board
+// thing for this first slice: one writer at a time updates the whole value in a transaction, and cards are small.
+
+import {
+	arr,
+	bool,
+	EpochMs,
+	editor,
+	type IdOf,
+	int,
+	lit,
+	method,
+	nullable,
+	obj,
+	oneOf,
+	opt,
+	PersonId,
+	participant,
+	SessionId,
+	type Static,
+	str,
+	union,
+	viewer,
+} from "@earendil-works/pi-roam/v1";
+import { messages } from "./messages.ts";
+import { kanbanPlugin } from "./plugin.ts";
+
+export { messages } from "./messages.ts";
+
+/** The four stages a column can belong to. Automation depends on the stage, never on a column's name. */
+export const STAGES = ["backlog", "working", "review", "done"] as const;
+
+/** A card's workflow stage (one of `STAGES`). */
+export const Stage = oneOf(...STAGES);
+
+/** A workflow stage (see `Stage`). */
+export type Stage = Static<typeof Stage>;
+
+/** A column's id: stable when its name changes. */
+export const StatusId = str({ min: 1, max: 60 });
+
+/** A column on a board. */
+export const Status = obj({
+	id: StatusId,
+	name: str({ min: 1, max: 60 }),
+	stage: Stage,
+});
+
+/** A column (see `Status`). */
+export type Status = Static<typeof Status>;
+
+/** A new board's columns: one per stage, in workflow order. */
+export const FIRST_STATUSES: readonly Status[] = [
+	{ id: "backlog", name: "Backlog", stage: "backlog" },
+	{ id: "working", name: "In progress", stage: "working" },
+	{ id: "review", name: "Review", stage: "review" },
+	{ id: "done", name: "Done", stage: "done" },
+];
+
+/** A board's settings, changed by people who may configure the board. */
+export const Config = obj({
+	/** The branch work bases on and lands in; empty: the repository's default. */
+	base: str({ max: 200 }),
+	/** Where worktrees go, relative to the repository or a full path. */
+	worktrees: str({ min: 1, max: 1_000 }),
+	/** Commands run in a new worktree before its agent starts. */
+	setup: arr(str({ min: 1, max: 2_000 }), { max: 20 }),
+	/** How many of the board's agents may hold a work slot at once. */
+	atOnce: int({ min: 1, max: 50 }),
+	/** Nothing new starts and running agents are stopped. */
+	paused: bool(),
+});
+
+/** A board's settings (see `Config`). */
+export type Config = Static<typeof Config>;
+
+/** A new board's settings. */
+export const FIRST_CONFIG: Config = {
+	base: "",
+	worktrees: ".worktrees",
+	setup: [],
+	atOnce: 3,
+	paused: false,
+};
+
+/** What `configure` changes: fields left out stay. */
+export const ConfigChange = obj({
+	base: opt(str({ max: 200 })),
+	worktrees: opt(str({ min: 1, max: 1_000 })),
+	setup: opt(arr(str({ min: 1, max: 2_000 }), { max: 20 })),
+	atOnce: opt(int({ min: 1, max: 50 })),
+	paused: opt(bool()),
+});
+
+/** What `configure` changes (see `ConfigChange`). */
+export type ConfigChange = Static<typeof ConfigChange>;
+
+/** A person named on a card: its responsible person. */
+export const Someone = obj({ person: PersonId, name: str({ max: 200 }) });
+
+/** A person on a card (see `Someone`). */
+export type Someone = Static<typeof Someone>;
+
+/** The work a card's agent goes through: starting its worktree/session, or cleaning up after it. */
+export const JOB_KINDS = ["start", "cleanup", "finish"] as const;
+
+/** A card job's kind (one of `JOB_KINDS`). */
+export const JobKind = oneOf(...JOB_KINDS);
+
+/** A card job's step (one of `JOB_STEPS`). */
+export const JOB_STEPS = ["queued", "worktree", "setup", "session", "assigning", "waiting"] as const;
+
+/** A card job's step (one of `JOB_STEPS`). */
+export const JobStep = oneOf(...JOB_STEPS);
+
+/** Work the server does for a card, one step at a time, picked up again after a restart. */
+export const Job = obj({ kind: JobKind, step: JobStep, since: EpochMs });
+
+/** Work the server does for a card (see `Job`). */
+export type Job = Static<typeof Job>;
+
+/** A card's id. */
+export const CardId = str({ min: 1, max: 64 });
+
+/** A card's id (see `CardId`). */
+export type CardId = Static<typeof CardId>;
+
+/** The longest title a card may have. */
+export const CARD_TITLE_MAX = 200;
+
+/** The longest description a card may have. */
+export const CARD_DESCRIPTION_MAX = 20_000;
+
+/** The longest comment a card may have. */
+export const CARD_COMMENT_MAX = 8_000;
+
+/** The most labels a card may carry. */
+export const CARD_LABELS_MAX = 20;
+
+/** The most comments a card may hold. */
+export const CARD_COMMENTS_MAX = 200;
+
+/** One label of a card. */
+export const Label = str({ min: 1, max: 40 });
+
+/** Who wrote a card or comment. `id`: a person's id, an agent's session id, or empty for the server. */
+export const Author = obj({
+	kind: oneOf("person", "agent", "server"),
+	id: str({ max: 100 }),
+	name: str({ max: 120 }),
+});
+
+/** An author (see `Author`). */
+export type Author = Static<typeof Author>;
+
+/** One comment on a card. */
+export const Comment = obj({
+	id: str({ min: 1, max: 64 }),
+	author: Author,
+	text: str({ min: 1, max: CARD_COMMENT_MAX }),
+	at: EpochMs,
+});
+
+/** One comment (see `Comment`). */
+export type Comment = Static<typeof Comment>;
+
+/** A card as the board and its tools read it. */
+export const Card = obj({
+	id: CardId,
+	/** Its number on the board: how people name it. */
+	number: int({ min: 1 }),
+	title: str({ min: 1, max: CARD_TITLE_MAX }),
+	description: str({ max: CARD_DESCRIPTION_MAX }),
+	/** The id of its column. */
+	status: StatusId,
+	/** Its place in the column, ascending. */
+	order: int({ min: 0 }),
+	labels: arr(Label, { max: CARD_LABELS_MAX }),
+	/** Cards on this board that must reach Done first. */
+	blockedBy: arr(CardId, { max: 50 }),
+	archived: bool(),
+	author: Author,
+	createdAt: EpochMs,
+	updatedAt: EpochMs,
+	/** Who works the card: an agent in its own session/worktree, or the responsible person. */
+	worker: oneOf("agent", "person"),
+	/** The person who answers for the card; null when none was resolved. */
+	responsible: nullable(Someone),
+	/** Its agent's session once started. */
+	session: nullable(SessionId),
+	branch: str({ max: 500 }),
+	worktree: str({ max: 2_000 }),
+	baseCommit: str({ max: 80 }),
+	/** The unfinished server job, if any. */
+	job: nullable(Job),
+	/** What failed, in words a person can act on. */
+	problem: nullable(str({ max: 4_000 })),
+	/** One short line from the working agent. */
+	progress: str({ max: 200 }),
+	/** Automatically start this card once room exists and its blockers are Done. */
+	autoStart: bool(),
+	comments: arr(Comment, { max: CARD_COMMENTS_MAX }),
+	finishSummary: opt(str({ max: 20_000 })),
+});
+
+/** A card (see `Card`). */
+export type Card = Static<typeof Card>;
+
+/** A board's state as its thing value keeps it. */
+export const BoardState = obj({
+	statuses: arr(Status, { min: 1, max: 30 }),
+	cards: arr(Card, { max: 1_000 }),
+});
+
+/** A board's state (see `BoardState`). */
+export type BoardState = Static<typeof BoardState>;
+
+/** What `create` takes for a new card. */
+export const NewCard = obj({
+	title: str({ min: 1, max: CARD_TITLE_MAX }),
+	description: opt(str({ max: CARD_DESCRIPTION_MAX })),
+	labels: opt(arr(Label, { max: CARD_LABELS_MAX })),
+	blockedBy: opt(arr(CardId, { max: 50 })),
+	/** Its column; left out, the board's Backlog. */
+	status: opt(StatusId),
+	/** Who works it; left out, an agent. */
+	worker: opt(oneOf("agent", "person")),
+});
+
+/** What `create` takes (see `NewCard`). */
+export type NewCard = Static<typeof NewCard>;
+
+/** What `edit` takes: only the fields given change. */
+export const CardChange = obj({
+	card: CardId,
+	title: opt(str({ min: 1, max: CARD_TITLE_MAX })),
+	description: opt(str({ max: CARD_DESCRIPTION_MAX })),
+	labels: opt(arr(Label, { max: CARD_LABELS_MAX })),
+	blockedBy: opt(arr(CardId, { max: 50 })),
+});
+
+/** What `edit` takes (see `CardChange`). */
+export type CardChange = Static<typeof CardChange>;
+
+/** What `move` takes. */
+export const MoveCard = obj({ card: CardId, status: StatusId });
+
+/** What `move` takes (see `MoveCard`). */
+export type MoveCard = Static<typeof MoveCard>;
+
+/** What `comment` takes. */
+export const CommentCard = obj({ card: CardId, text: str({ min: 1, max: CARD_COMMENT_MAX }) });
+
+/** What `comment` takes (see `CommentCard`). */
+export type CommentCard = Static<typeof CommentCard>;
+
+/** What `archive` takes. */
+export const ArchiveCard = obj({ card: CardId, archived: bool() });
+
+/** What `archive` takes (see `ArchiveCard`). */
+export type ArchiveCard = Static<typeof ArchiveCard>;
+
+/** A board's one view (`kanban.board`). */
+export const BoardView = kanbanPlugin.view("board");
+
+/** The ids of columns a new board starts with. */
+export const FIRST_STATUS_IDS = FIRST_STATUSES.map((status) => status.id);
+
+/** A board: columns of cards that people and agents share. */
+export const BoardKind = kanbanPlugin.thing("board", {
+	version: 1,
+	make: { atLeast: editor },
+	state: {
+		config: Config,
+		statuses: arr(Status, { min: 1, max: 30 }),
+		cards: arr(Card, { max: 1_000 }),
+	},
+	methods: {
+		/** Makes a card, numbered after every card the board has had. */
+		create: method(NewCard, Card),
+		/** Changes the fields given on a card; the others stay. */
+		edit: method(CardChange, Card),
+		/** Moves a card to another column, at the end. Refused while a blocker is unfinished. */
+		move: method(MoveCard, Card),
+		/** Adds a comment to a card. */
+		comment: method(CommentCard, Card),
+		/** Hides or restores a card without removing its history. */
+		archive: method(ArchiveCard, Card),
+		/** Starts an agent card, or queues it when the board is at capacity. */
+		start: method(obj({ card: CardId }), Card),
+		/** Stops a card's running agent without failing the card. */
+		stop: method(obj({ card: CardId }), Card),
+		/** One progress line from the card's own agent. */
+		progress: method(obj({ card: CardId, text: str({ max: 200 }) }), Card),
+		/** Adds blocking cards from the card's own agent. */
+		block: method(obj({ card: CardId, blockedBy: arr(CardId, { max: 50 }) }), Card),
+		/** Offers the card for review with a summary and tests; moves it to Review. */
+		ready: method(
+			obj({
+				card: CardId,
+				summary: str({ min: 1, max: 20_000 }),
+				tests: str({ max: 20_000 }),
+				request: str({ min: 1, max: 200 }),
+			}),
+			Card,
+		),
+		/** Finishes a card without code (research, a question answered); refused while it has unlanded commits. */
+		finish: method(obj({ card: CardId, summary: str({ min: 1, max: 20_000 }) }), Card),
+		/** Changes the board's settings; fields left out stay. */
+		configure: method(ConfigChange, Config),
+	},
+	ticks: {
+		read: { label: messages.message("tickRead"), gives: ["statuses", "cards"], atLeast: viewer },
+		write: {
+			label: messages.message("tickWrite"),
+			gives: [
+				"read",
+				"create",
+				"edit",
+				"move",
+				"comment",
+				"archive",
+				"start",
+				"stop",
+				"progress",
+				"block",
+				"ready",
+				"finish",
+			],
+			atLeast: participant,
+		},
+		settings: {
+			label: messages.message("tickSettings"),
+			for: "people",
+			gives: ["read", "config", "configure"],
+			atLeast: editor,
+		},
+	},
+	input: obj({}),
+});
+
+/** A board's id: a thing of `BoardKind`. */
+export type BoardId = IdOf<typeof BoardKind>;
+
+/** A board's id's schema (see `BoardId`). */
+export const BoardId = str<BoardId>();
+
+/** A person's answer to a card's review offer: land it, or send it back with what to change. */
+export const Review = kanbanPlugin.request("review", {
+	version: 1,
+	input: obj({
+		board: BoardId,
+		card: CardId,
+		number: int({ min: 1 }),
+		title: str({ min: 1, max: 200 }),
+		summary: str({ min: 1, max: 20_000 }),
+		tests: str({ max: 20_000 }),
+	}),
+	answer: union([obj({ land: lit(true) }), obj({ land: lit(false), text: str({ min: 1, max: 8_000 }) })]),
+	answeredBy: { atLeast: editor },
+	raisedBy: "agents",
+	workerRaise: true,
+	notice: false,
+	title: messages.message("reviewTitle"),
+	describe: ({ number, title }) => `#${number} ${title}`,
+	waiting: "Waiting for a person to land the card or ask for changes",
+});

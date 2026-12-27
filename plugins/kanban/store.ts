@@ -1,0 +1,271 @@
+// The Kanban store: boards and their cards as Durable rows. The store checks no caller; the board kind checks the
+// caller's ticks and writes through these transactions. Board settings and statuses live on the board row; each
+// card's full value lives in its row with a revision for later optimistic edits.
+
+import {
+	arr,
+	bool,
+	eq,
+	type FacetHost,
+	int,
+	json,
+	method,
+	nul,
+	obj,
+	opt,
+	PersonId,
+	type PiRoamPrincipal,
+	queries,
+	query,
+	type Static,
+	str,
+	union,
+	WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import { BoardId, Card, CardId, Config, FIRST_CONFIG, FIRST_STATUSES, Status } from "./contract.ts";
+import { kanbanPlugin } from "./plugin.ts";
+
+const BoardColumn = str<BoardId>();
+const CardColumn = str<CardId>();
+
+/** A board's row. */
+export const StoredBoard = obj({
+	board: BoardId,
+	workspace: WorkspaceId,
+	owner: PersonId,
+	config: Config,
+	statuses: arr(Status),
+	numbered: int({ min: 0 }),
+});
+export type StoredBoard = Static<typeof StoredBoard>;
+
+/** A card's row: its board/card key, revision and full body. */
+export const StoredCard = obj({
+	board: BoardId,
+	card: CardId,
+	rev: int({ min: 1 }),
+	body: Card,
+});
+export type StoredCard = Static<typeof StoredCard>;
+
+const Boards = kanbanPlugin.table("boards", {
+	version: 1,
+	columns: {
+		board: BoardColumn,
+		workspace: WorkspaceId,
+		owner: PersonId,
+		config: json(Config, { version: 1 }),
+		statuses: json(arr(Status), { version: 1 }),
+		numbered: int(),
+	},
+	key: ["board"],
+	indexes: { by_workspace: ["workspace", "board"] },
+});
+
+const Reviews = kanbanPlugin.table("reviews", {
+	version: 1,
+	columns: { board: BoardColumn, card: CardColumn, request: str(), summary: str(), tests: str() },
+	key: ["board", "card"],
+});
+
+const Cards = kanbanPlugin.table("cards", {
+	version: 1,
+	columns: {
+		board: BoardColumn,
+		card: CardColumn,
+		rev: int(),
+		session: str(),
+		status: str(),
+		body: json(Card, { version: 1 }),
+	},
+	key: ["board", "card"],
+	indexes: {
+		by_session: ["session", "board", "card"],
+		by_status: ["board", "status", "card"],
+	},
+});
+
+/** The plugin's store: live board/card queries and transactions writing rows. */
+export const KanbanStore = kanbanPlugin.local("store", {
+	version: 1,
+	params: {},
+	members: {
+		boards: queries(StoredBoard, {
+			all: obj({}),
+			one: obj({ board: BoardId }),
+		}),
+		cards: queries(StoredCard, {
+			ofBoard: obj({ board: BoardId }),
+			one: obj({ board: BoardId, card: CardId }),
+			all: obj({}),
+		}),
+		addBoard: method(
+			obj({
+				board: BoardId,
+				workspace: WorkspaceId,
+				owner: PersonId,
+				config: opt(Config),
+				statuses: opt(arr(Status)),
+			}),
+			bool(),
+		),
+		putBoard: method(obj({ board: BoardId, config: Config, statuses: arr(Status) }), StoredBoard),
+		removeBoard: method(obj({ board: BoardId }), nul()),
+		board: method(obj({ board: BoardId }), union([StoredBoard, nul()])),
+		card: method(obj({ board: BoardId, card: CardId }), union([StoredCard, nul()])),
+		cardsNow: method(obj({ board: BoardId }), arr(Card)),
+		allBoards: method(obj({}), arr(StoredBoard)),
+		allCards: method(obj({}), arr(StoredCard)),
+		addCard: method(obj({ board: BoardId, body: Card }), StoredCard),
+		putCard: method(obj({ board: BoardId, card: CardId, body: Card }), StoredCard),
+		addReview: method(obj({ board: BoardId, card: CardId, request: str(), summary: str(), tests: str() }), nul()),
+		reviews: method(
+			obj({}),
+			arr(obj({ board: BoardId, card: CardId, request: str(), summary: str(), tests: str() })),
+		),
+		removeReview: method(obj({ board: BoardId, card: CardId }), nul()),
+	},
+});
+export type Store = import("@earendil-works/pi-roam/v1").Reference<typeof KanbanStore>;
+
+/** Serves the store's queries and transactions on `host`. */
+export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(KanbanStore, (_params, self) => {
+		const boards = self.table(Boards);
+		const cards = self.table(Cards);
+		const reviews = self.table(Reviews);
+		return {
+			boards: self.queries(
+				boards,
+				{ map: (row) => ({ ...row }), reads: ["board", "workspace", "owner", "config", "statuses", "numbered"] },
+				{
+					all: (_args: Record<string, never>) => query(Boards),
+					one: ({ board }: { board: BoardId }) => query(Boards).where((row) => eq(row.board, board)),
+				},
+			),
+			cards: self.queries(
+				cards,
+				{
+					map: ({ board, card, rev, body }) => ({ board, card, rev, body }),
+					reads: ["board", "card", "rev", "body"],
+				},
+				{
+					ofBoard: ({ board }: { board: BoardId }) => query(Cards).where((row) => eq(row.board, board)),
+					one: ({ board, card }: { board: BoardId; card: CardId }) =>
+						query(Cards).where((row) => eq(row.board, board) && eq(row.card, card)),
+					all: (_args: Record<string, never>) => query(Cards),
+				},
+			),
+			addBoard: ({ board, workspace, owner, config, statuses }, ctx) =>
+				self.tx(async (tx) => {
+					if ((await tx.get(boards, { board })) !== undefined) return true;
+					for await (const row of tx.rows(boards, query(Boards))) if (row.workspace === workspace) return false;
+					tx.put(boards, {
+						board,
+						workspace,
+						owner,
+						config: config ?? FIRST_CONFIG,
+						statuses: statuses ?? [...FIRST_STATUSES],
+						numbered: 0,
+					});
+					return true;
+				}, ctx),
+			putBoard: ({ board, config, statuses }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(boards, { board });
+					if (row === undefined) throw new Error(`kanban: no board ${board}`);
+					tx.update(boards, { board }, { config, statuses });
+					return { ...row, config, statuses };
+				}, ctx),
+			removeBoard: ({ board }, ctx) =>
+				self.tx(async (tx) => {
+					tx.delete(boards, { board });
+					tx.deleteWhere(cards, (row) => eq(row.board, board));
+					return null;
+				}, ctx),
+			board: ({ board }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(boards, { board });
+					return row === undefined ? null : { ...row };
+				}, ctx),
+			card: ({ board, card }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(cards, { board, card });
+					return row === undefined ? null : { board, card, rev: row.rev, body: row.body };
+				}, ctx),
+			cardsNow: ({ board }, ctx) =>
+				self.tx(async (tx) => {
+					const all: Card[] = [];
+					for await (const row of tx.rows(
+						cards,
+						query(Cards).where((one) => eq(one.board, board)),
+					))
+						all.push(row.body);
+					return all;
+				}, ctx),
+			allBoards: (_args, ctx) =>
+				self.tx(async (tx) => {
+					const all: StoredBoard[] = [];
+					for await (const row of tx.rows(boards, query(Boards))) all.push({ ...row });
+					return all;
+				}, ctx),
+			allCards: (_args, ctx) =>
+				self.tx(async (tx) => {
+					const all: StoredCard[] = [];
+					for await (const row of tx.rows(cards, query(Cards)))
+						all.push({ board: row.board, card: row.card, rev: row.rev, body: row.body });
+					return all;
+				}, ctx),
+			addCard: ({ board, body }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(boards, { board });
+					if (row === undefined) throw new Error(`kanban: no board ${board}`);
+					const next = { ...body, number: row.numbered + 1 };
+					tx.update(boards, { board }, { numbered: next.number });
+					const stored = { board, card: next.id, rev: 1, body: next };
+					tx.put(cards, {
+						board,
+						card: next.id,
+						rev: 1,
+						session: next.session ?? "",
+						status: next.status,
+						body: next,
+					});
+					return stored;
+				}, ctx),
+			addReview: ({ board, card, request, summary, tests }, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(reviews, { board, card, request, summary, tests });
+					return null;
+				}, ctx),
+			reviews: (_args, ctx) =>
+				self.tx(async (tx) => {
+					const all: { board: BoardId; card: CardId; request: string; summary: string; tests: string }[] = [];
+					for await (const row of tx.rows(reviews, query(Reviews))) all.push({ ...row });
+					return all;
+				}, ctx),
+			removeReview: ({ board, card }, ctx) =>
+				self.tx(async (tx) => {
+					tx.delete(reviews, { board, card });
+					return null;
+				}, ctx),
+			putCard: ({ board, card, body }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(cards, { board, card });
+					if (row === undefined) throw new Error(`kanban: no card ${card} on board ${board}`);
+					const stored = { board, card, rev: row.rev + 1, body };
+					tx.update(
+						cards,
+						{ board, card },
+						{
+							rev: stored.rev,
+							body,
+							session: body.session ?? "",
+							status: body.status,
+						},
+					);
+					return stored;
+				}, ctx),
+		};
+	});
+}

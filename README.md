@@ -13,6 +13,7 @@ My [Pi Roam](https://pi.dev) plugins: one repository, each plugin in its own fol
 | [Threads](docs/threads.md) | `threads` | A sidebar that groups sessions into Open, Working, Snoozed, Settled, Pinned and Archived, with two-line rows (status, machine · project, PR links), clearer status marks, quick Snooze/Settle actions, a snooze sheet and New's last project | [`plugins/threads/`](plugins/threads/) |
 | [Automations](docs/automations.md) | `automations` | Saved prompts on a schedule or webhook that start or wake a session, with run history, destructive-action guardrails and agent tools | [`plugins/automations/`](plugins/automations/) |
 | [Todos](docs/todos.md) | `todos` | A small checklist card in the chat: the agent breaks its work into short steps, with a loading circle where it is now and a check for each step done | [`plugins/todos/`](plugins/todos/) |
+| [Kanban](docs/kanban.md) | `kanban` | Kanban boards for a project: cards in columns, labels, dependencies and comments shared by people and agents, with agent tools | [`plugins/kanban/`](plugins/kanban/) |
 
 Each plugin's `README.md` is the source of truth for its latest behaviour; the pages in `docs/` explain each one in full.
 

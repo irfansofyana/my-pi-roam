@@ -1,0 +1,325 @@
+// The Kanban plugin on a session's worker: the board kind's tools. Any session that holds a board thing (a project's
+// session, or one in a place below it) may list, read, create, edit, move and comment on cards with the ticks the
+// things layer grants it. A board id comes from the workspace things tools or from `make`.
+
+import { arr, bool, defineFacet, EpochMs, int, obj, opt, str, until, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { chord, raiseAsAgents } from "@earendil-works/pi-roam/v1/worker";
+import {
+	answered,
+	defineTool,
+	getThingWith,
+	makeAsAgents,
+	type SessionObjects,
+	thingTools,
+} from "@earendil-works/pi-roam/v1/worker/harness";
+import {
+	BoardId,
+	BoardKind,
+	Card,
+	type CardChange,
+	CardId,
+	type CommentCard,
+	Label,
+	type MoveCard,
+	type NewCard,
+	Review,
+	Stage,
+	StatusId,
+} from "./contract.ts";
+import { stageOf } from "./rules.ts";
+
+/** Where a board id comes from, as the tool descriptions say. */
+const BOARD_FROM = '`board` from `pi__things__workspace__things({ kind: "kanban__board" })` or a `make` answer';
+
+/** A compact card row in `cards`, without descriptions or comment bodies. */
+const CardRow = obj({
+	id: CardId,
+	number: int({ min: 1 }),
+	title: str(),
+	status: StatusId,
+	stage: Stage,
+	labels: arr(Label),
+	blockedBy: arr(CardId),
+	archived: bool(),
+	updatedAt: EpochMs,
+});
+
+const BOARD_ARG = { board: BoardId } as const;
+
+/** `make`: a board in the session's place or at `workspace`. */
+function make(here: SessionObjects["here"]) {
+	return defineTool({
+		name: "make",
+		description:
+			"Makes an empty Kanban board in your session's place, or in `workspace` (a workspace id from " +
+			"`pi__things__workspace__workspaces`). Answers `{ board }`.",
+		parameters: obj({ workspace: opt(WorkspaceId), name: str({ min: 1, max: 200 }) }),
+		structuredOutputSchema: obj({ board: BoardId }),
+		execute: async ({ workspace, name }, _api, context) =>
+			answered({
+				board: await chord((ctx) => makeAsAgents(here, workspace, BoardKind, { name, input: {} }, ctx), context),
+			}),
+	});
+}
+
+/** `cards`: the board's cards, compact rows. */
+function cards() {
+	return defineTool({
+		name: "cards",
+		description:
+			`Lists the cards of a board (${BOARD_FROM}), oldest first in each column's order. Archived cards are left ` +
+			"out unless `includeArchived` is true. Answers `{ cards }`.",
+		parameters: obj({ ...BOARD_ARG, includeArchived: opt(bool()) }),
+		structuredOutputSchema: obj({ cards: arr(CardRow) }),
+		replay: "safe",
+		execute: async ({ board, includeArchived }, _api, context) =>
+			answered({
+				cards: await chord(async (ctx) => {
+					const held = await getThingWith(BoardKind, board, "read", ctx);
+					const [all, statuses] = await Promise.all([
+						until(held.cards, () => true, ctx),
+						until(held.statuses, () => true, ctx),
+					]);
+					return all
+						.filter((card) => includeArchived === true || !card.archived)
+						.map((card) => ({
+							id: card.id,
+							number: card.number,
+							title: card.title,
+							status: card.status,
+							stage: stageOf(statuses, card.status) ?? ("backlog" as const),
+							labels: card.labels,
+							blockedBy: card.blockedBy,
+							archived: card.archived,
+							updatedAt: card.updatedAt,
+						}));
+				}, context),
+			}),
+	});
+}
+
+/** `card`: one card with its description and comments. */
+function card() {
+	return defineTool({
+		name: "card",
+		description: `Reads one card (${BOARD_FROM}; \`card\` from \`cards\` or \`create\`). Answers the card.`,
+		parameters: obj({ ...BOARD_ARG, card: CardId }),
+		structuredOutputSchema: Card,
+		replay: "safe",
+		execute: async ({ board, card: wanted }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const held = await getThingWith(BoardKind, board, "read", ctx);
+					const all = await until(held.cards, () => true, ctx);
+					const found = all.find((each) => each.id === wanted);
+					if (found === undefined) throw new Error(`kanban: no card ${wanted} on this board`);
+					return found;
+				}, context),
+			),
+	});
+}
+
+/** `create`: one card on the board. */
+function create() {
+	return defineTool({
+		name: "create",
+		description:
+			`Makes a card on a board (${BOARD_FROM}). \`title\` is required; \`description\`, \`labels\`, \`blockedBy\` ` +
+			"(card ids) and `status` (column id) are optional. Answers the new card.",
+		parameters: obj({
+			...BOARD_ARG,
+			title: str({ min: 1, max: 200 }),
+			description: opt(str({ max: 20_000 })),
+			labels: opt(arr(Label, { max: 20 })),
+			blockedBy: opt(arr(CardId, { max: 50 })),
+			status: opt(StatusId),
+		}),
+		structuredOutputSchema: Card,
+		execute: async ({ board, ...input }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const held = await getThingWith(BoardKind, board, "write", ctx);
+					return await held.create(input as NewCard, ctx);
+				}, context),
+			),
+	});
+}
+
+/** `edit`: change fields of a card. */
+function edit() {
+	return defineTool({
+		name: "edit",
+		description:
+			`Changes a card's title, description, labels or blockers (${BOARD_FROM}; fields left out stay). Answers ` +
+			"the updated card.",
+		parameters: obj({
+			...BOARD_ARG,
+			card: CardId,
+			title: opt(str({ min: 1, max: 200 })),
+			description: opt(str({ max: 20_000 })),
+			labels: opt(arr(Label, { max: 20 })),
+			blockedBy: opt(arr(CardId, { max: 50 })),
+		}),
+		structuredOutputSchema: Card,
+		execute: async ({ board, ...change }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const held = await getThingWith(BoardKind, board, "write", ctx);
+					return await held.edit(change as CardChange, ctx);
+				}, context),
+			),
+	});
+}
+
+/** `move`: move a card to another column. */
+function move() {
+	return defineTool({
+		name: "move",
+		description:
+			`Moves a card to another column at the end (${BOARD_FROM}; \`status\` is a column id from the board or ` +
+			"`cards`). Refused while the card waits for an unfinished blocker. Answers the updated card.",
+		parameters: obj({ ...BOARD_ARG, card: CardId, status: StatusId }),
+		structuredOutputSchema: Card,
+		execute: async ({ board, card: id, status }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const held = await getThingWith(BoardKind, board, "write", ctx);
+					return await held.move({ card: id, status } as MoveCard, ctx);
+				}, context),
+			),
+	});
+}
+
+/** `comment`: add a comment to a card. */
+function comment() {
+	return defineTool({
+		name: "comment",
+		description: `Adds a comment to a card (${BOARD_FROM}). Answers the updated card.`,
+		parameters: obj({ ...BOARD_ARG, card: CardId, text: str({ min: 1, max: 8_000 }) }),
+		structuredOutputSchema: Card,
+		execute: async ({ board, card: id, text }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const held = await getThingWith(BoardKind, board, "write", ctx);
+					return await held.comment({ card: id, text } as CommentCard, ctx);
+				}, context),
+			),
+	});
+}
+
+/** `progress`: one short line from the card's own agent. */
+function progress() {
+	return defineTool({
+		name: "progress",
+		description: `Reports one short progress line on the card your session owns (${BOARD_FROM}). Answers the updated card.`,
+		parameters: obj({ ...BOARD_ARG, card: CardId, text: str({ max: 200 }) }),
+		structuredOutputSchema: Card,
+		execute: async ({ board, card: id, text }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const held = await getThingWith(BoardKind, board, "write", ctx);
+					return await held.progress({ card: id, text }, ctx);
+				}, context),
+			),
+	});
+}
+
+/** `block`: add dependencies from the card's own agent. */
+function block() {
+	return defineTool({
+		name: "block",
+		description: `Adds cards this card waits for (${BOARD_FROM}); only this card's own agent may call it. Answers the updated card.`,
+		parameters: obj({ ...BOARD_ARG, card: CardId, blockedBy: arr(CardId, { max: 50 }) }),
+		structuredOutputSchema: Card,
+		execute: async ({ board, card: id, blockedBy }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const held = await getThingWith(BoardKind, board, "write", ctx);
+					return await held.block({ card: id, blockedBy }, ctx);
+				}, context),
+			),
+	});
+}
+
+/** `finish`: mark the card Done without code; refused while there are unlanded commits. */
+function finish() {
+	return defineTool({
+		name: "finish",
+		description: `Finishes your card without code (research, a question answered) with a summary of the result (${BOARD_FROM}). Refused while the branch has unlanded commits. Answers \`{}\`.`,
+		parameters: obj({ ...BOARD_ARG, card: CardId, summary: str({ min: 1, max: 20_000 }) }),
+		structuredOutputSchema: obj({}),
+		execute: async ({ board, card, summary }, _api, context) => {
+			await chord(
+				async (ctx) => (await getThingWith(BoardKind, board, "write", ctx)).finish({ card, summary }, ctx),
+				context,
+			);
+			return answered({});
+		},
+	});
+}
+
+/** `ready`: offer this card's committed work for review. */
+function ready() {
+	return defineTool({
+		name: "ready",
+		description: `Offers the card your session owns for review (${BOARD_FROM}) with a summary and how it was tested. Answers \`{}\`.`,
+		parameters: obj({
+			...BOARD_ARG,
+			card: CardId,
+			summary: str({ min: 1, max: 20_000 }),
+			tests: str({ max: 20_000 }),
+		}),
+		structuredOutputSchema: obj({}),
+		execute: async ({ board, card: id, summary, tests }, _api, context) => {
+			const card = await chord(async (ctx) => {
+				const held = await getThingWith(BoardKind, board, "read", ctx);
+				const all = await until(held.cards, () => true, ctx);
+				const found = all.find((each) => each.id === id);
+				if (found === undefined) throw new Error(`kanban: no card ${id}`);
+				return { number: found.number, title: found.title };
+			}, context);
+			const raised = await raiseAsAgents(
+				Review,
+				{
+					input: { board, card: id, number: card.number, title: card.title, summary, tests },
+					why: "The agent offers its work for review.",
+				},
+				context,
+			);
+			await chord(
+				async (ctx) =>
+					(await getThingWith(BoardKind, board, "write", ctx)).ready(
+						{ card: id, summary, tests, request: raised.request },
+						ctx,
+					),
+				context,
+			);
+			return answered({});
+		},
+	});
+}
+
+export default defineFacet((_host, self) => {
+	thingTools(self, BoardKind, {
+		description: "Kanban boards: cards with columns, labels, dependencies and comments that people and agents share.",
+		instructions:
+			"Boards are project planning surfaces. Use `cards` to list, `card` to read one with its description and " +
+			"comments, `create` to add cards, `edit` to refine them, `move` to change columns, and `comment` to leave " +
+			"decisions. A card session reports with progress and depends on other cards with block; a blocked card cannot " +
+			"move forward until every blocker reaches " +
+			"Done. Prefer clear descriptions and small cards.",
+		tools: ({ here }) => [
+			make(here),
+			cards(),
+			card(),
+			create(),
+			edit(),
+			move(),
+			comment(),
+			progress(),
+			block(),
+			ready(),
+			finish(),
+		],
+	});
+});

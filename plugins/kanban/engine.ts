@@ -1,0 +1,523 @@
+// The server's card lifecycle loop: advance persisted start jobs through worktree, setup, session and assignment;
+// fill free agent slots from cards waiting in Backlog. Every completed step is written before the next starts, so
+// a restart continues where the work stopped.
+
+import {
+	type Ctx,
+	contribute,
+	idOf,
+	type PiRoamPrincipal,
+	type Reference,
+	sessionOf,
+	sleep,
+	ThingsList,
+	until,
+	uuidv7,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import type { Location } from "@earendil-works/pi-roam/v1/harness";
+import { makeWorkspace, RequestOutcomeOf, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { MachineConnections, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
+import { AgentKind, SessionControl, SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import type { Card } from "./contract.ts";
+import { baseBranch, baseCommitOf, ensureWorktree, type Run, repoOf, runCommands, slug, worktreePath } from "./git.ts";
+import { kanbanPlugin } from "./plugin.ts";
+import { orderAtEnd, stageOf, unfinishedBlockers } from "./rules.ts";
+import { KanbanStore, type Store, type StoredBoard, type StoredCard } from "./store.ts";
+
+const POLL_MS = (): number => Number(process.env.KANBAN_POLL_MS || 1_500);
+
+/** Runs git/commands on the board's machine without a shell for structured git arguments. */
+async function runOn(
+	things: Reference<typeof Things>,
+	keep: MachineKeep,
+	workspace: WorkspaceId,
+	machine: MachineId,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<Run> {
+	const host = await reachMachine(things, keep, workspace, machine, ctx);
+	if (host === undefined) throw new Error("The board's machine cannot be reached.");
+	return async (command, options) => {
+		let out = "";
+		let err = "";
+		const result = await host.env.exec(
+			command,
+			{
+				cwd: options.cwd,
+				env: { GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true", GH_PROMPT_DISABLED: "1", LC_ALL: "C" },
+				...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+				onOutput: (text: string, _context: unknown, info: { stream?: string }) => {
+					if (info.stream === "stderr") err = `${err}${text}`.slice(-64_000);
+					else out = `${out}${text}`.slice(0, 64_000);
+				},
+			},
+			ctx,
+		);
+		if (result.ok) return { code: result.value.exitCode, out, err };
+		return {
+			code: 127,
+			out,
+			err: `${err}\n${result.error.code === "timeout" ? "It took too long and was stopped." : result.error.message}`,
+		};
+	};
+}
+
+/** The project's folder and machine from its Session defaults; null when it has none. */
+async function projectLocation(workspace: WorkspaceId, ctx: Ctx<PiRoamPrincipal>): Promise<Location | null> {
+	const list = await ctx.get(ThingsList, { workspace, kind: SessionDefaultsKind.name, from: "here" });
+	const [row] = (await until(list.list, () => true, ctx)).rows;
+	if (row === undefined) return null;
+	const thing = idOf(SessionDefaultsKind, row);
+	if (thing === undefined) return null;
+	const read = withTicks(await ctx.get(SessionDefaultsKind.contract, { workspace, thing }), "read");
+	if (read === undefined) return null;
+	const defaults = await until(read.defaults, () => true, ctx);
+	return defaults.location?.kind === "folder" ? defaults.location.location : null;
+}
+
+function errorWords(error: unknown): string {
+	return (error instanceof Error ? error.message : String(error)).trim().slice(0, 4_000);
+}
+
+function assignment(board: StoredBoard, card: Card): string {
+	return [
+		`You are working on Kanban card #${card.number}: ${card.title}`,
+		`Board thing id: ${board.board}`,
+		`Card id: ${card.id}`,
+		card.description.trim() === "" ? "" : `Description:\n${card.description}`,
+		card.blockedBy.length === 0 ? "" : `It was blocked by cards that are now Done.`,
+		`You work in the card's own Git worktree (${card.worktree}) on branch ${card.branch}. Keep your changes there.`,
+		"Report useful findings on the card with its board tools; use `comment` for decisions and `progress` when it exists.",
+	]
+		.filter((line) => line !== "")
+		.join("\n\n");
+}
+
+async function fail(store: Store, row: StoredCard, error: unknown, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+	const now = Date.now();
+	await store.putCard(
+		{
+			board: row.board,
+			card: row.card,
+			body: {
+				...row.body,
+				job: null,
+				progress: "",
+				problem: errorWords(error),
+				updatedAt: now as never,
+			},
+		},
+		ctx,
+	);
+}
+
+async function advanceStart(
+	store: Store,
+	things: Reference<typeof Things>,
+	keep: MachineKeep,
+	board: StoredBoard,
+	row: StoredCard,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<void> {
+	const card = row.body;
+	try {
+		const location = await projectLocation(board.workspace, ctx);
+		if (location === null) throw new Error("The project has no folder in its Session defaults.");
+		const run = await runOn(things, keep, board.workspace, location.machine, ctx);
+		const repo = await repoOf(run, location.folder);
+		if (repo === undefined) throw new Error(`The project folder ${location.folder} is not in a Git repository.`);
+		const base = await baseBranch(run, repo, board.config.base);
+		const baseCommit = await baseCommitOf(run, repo, base);
+		const branch = card.branch || `card/${card.number}-${slug(card.title)}`;
+		const path = card.worktree || worktreePath(repo, board.config.worktrees, `${card.number}-${slug(card.title)}`);
+		const next = async (patch: Partial<Card>, step: "worktree" | "setup" | "session" | "assigning" | null) => {
+			const body: Card = {
+				...card,
+				...patch,
+				job: step === null ? null : { kind: "start", step, since: Date.now() as never },
+				updatedAt: Date.now() as never,
+			};
+			const saved = await store.putCard({ board: board.board, card: row.card, body }, ctx);
+			Object.assign(row, saved);
+			Object.assign(card, saved.body);
+		};
+		if (card.job?.step === "queued") {
+			await next({ branch, worktree: path, baseCommit }, "worktree");
+		}
+		if (card.job?.step === "worktree") {
+			await ensureWorktree(run, repo, { branch: card.branch, path: card.worktree, base });
+			await next({}, "setup");
+		}
+		if (card.job?.step === "setup") {
+			await runCommands(run, card.worktree, board.config.setup);
+			await next({}, "session");
+		}
+		if (card.job?.step === "session") {
+			let session = card.session;
+			if (session === null) {
+				const made = await makeWorkspace(
+					things,
+					SessionWorkspace,
+					{
+						workspace: board.workspace,
+						name: `#${card.number} ${card.title}`,
+						input: {
+							nameFromFirstMessage: false,
+							location: {
+								kind: "folder",
+								location: { machine: location.machine, folder: card.worktree },
+							},
+						},
+						by: { kind: "person", person: board.owner },
+					},
+					ctx,
+				);
+				session = sessionOf(made.workspace);
+			}
+			await next({ session }, "assigning");
+		}
+		if (card.job?.step === "assigning" && card.session !== null) {
+			const control = await ctx.get(SessionControl, { session: card.session });
+			try {
+				await control.send(
+					{
+						text: assignment(board, card),
+						author: { kind: "plugin", plugin: kanbanPlugin.name, name: "Kanban" },
+						requestId: `kanban:assign:${card.id}`,
+						whenBusy: "followUp",
+					},
+					ctx,
+				);
+			} finally {
+				control.release();
+			}
+			await next({ progress: "Running", problem: null }, null);
+		}
+	} catch (error) {
+		await fail(store, row, error, ctx);
+	}
+}
+
+async function advanceFinish(
+	store: Store,
+	things: Reference<typeof Things>,
+	keep: MachineKeep,
+	board: StoredBoard,
+	row: StoredCard,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<void> {
+	const card = row.body;
+	try {
+		const location = await projectLocation(board.workspace, ctx);
+		if (location === null) throw new Error("The project has no folder in its Session defaults.");
+		const run = await runOn(things, keep, board.workspace, location.machine, ctx);
+		const repo = await repoOf(run, location.folder);
+		if (repo === undefined) throw new Error("The project folder is not in a Git repository.");
+		if (card.worktree !== "" && card.branch !== "") {
+			const status = await run(["git", "status", "--porcelain"], { cwd: card.worktree });
+			if (status.code !== 0) throw new Error(status.err.trim() || "Could not inspect the card worktree.");
+			if (status.out.trim() !== "")
+				throw new Error(`finish refused: the worktree has uncommitted changes:\n${status.out.trim()}`);
+			const base = await baseBranch(run, repo, board.config.base);
+			const ahead = await run(["git", "rev-list", "--count", `${base}..${card.branch}`], { cwd: repo.top });
+			if (ahead.code !== 0) throw new Error(ahead.err.trim() || "Could not inspect the card branch.");
+			if (Number(ahead.out.trim()) > 0)
+				throw new Error(
+					`finish refused: the branch has ${ahead.out.trim()} unlanded commit(s). Use ready or land instead.`,
+				);
+			if (card.session !== null) await moveSession(card.session, location, ctx).catch(() => undefined);
+			const removed = await run(["git", "worktree", "remove", card.worktree], { cwd: repo.top });
+			if (removed.code !== 0) throw new Error(removed.err.trim() || "Could not remove the worktree.");
+			await run(["git", "branch", "-D", card.branch], { cwd: repo.top });
+		}
+		const done = board.statuses.find((entry) => entry.stage === "done");
+		if (done === undefined) throw new Error("The board has no Done column.");
+		const now = Date.now();
+		await store.putCard(
+			{
+				board: board.board,
+				card: row.card,
+				body: {
+					...card,
+					status: done.id,
+					job: null,
+					problem: null,
+					worktree: "",
+					branch: "",
+					progress: "Finished",
+					finishSummary: undefined,
+					updatedAt: now as never,
+					comments: [
+						...card.comments,
+						{
+							id: uuidv7(),
+							author: { kind: "agent", id: card.session ?? "", name: "Agent" },
+							text: card.finishSummary ?? "Finished.",
+							at: now as never,
+						},
+					],
+				},
+			},
+			ctx,
+		);
+	} catch (error) {
+		await fail(store, row, error, ctx);
+	}
+}
+
+async function moveSession(
+	session: string,
+	to: { readonly machine: MachineId; readonly folder: string },
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<void> {
+	const list = await ctx.get(ThingsList, { workspace: session as never, kind: AgentKind.name, from: "" });
+	const rows = (await until(list.list, () => true, ctx)).rows;
+	const thing = idOf(AgentKind, rows[0] as never);
+	if (thing === undefined) return;
+	const agent = await ctx.get(AgentKind.contract, { workspace: session as never, thing });
+	const configure = withTicks(agent, "configure");
+	if (configure === undefined) return;
+	const main = await until(agent.main, (key) => key !== null, ctx);
+	if (main === null) return;
+	await configure.moveLocation(
+		{
+			conversation: main,
+			location: to as never,
+		},
+		ctx,
+	);
+}
+
+async function landCard(
+	things: Reference<typeof Things>,
+	keep: MachineKeep,
+	board: StoredBoard,
+	row: StoredCard,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<Card> {
+	const card = row.body;
+	if (card.worktree === "" || card.branch === "") throw new Error("The card has no worktree to land.");
+	const location = await projectLocation(board.workspace, ctx);
+	if (location === null) throw new Error("The project has no folder in its Session defaults.");
+	const run = await runOn(things, keep, board.workspace, location.machine, ctx);
+	const repo = await repoOf(run, location.folder);
+	if (repo === undefined) throw new Error("The project folder is not in a Git repository.");
+	const status = await run(["git", "status", "--porcelain"], { cwd: card.worktree });
+	if (status.code !== 0) throw new Error(status.err || "Could not inspect the card worktree.");
+	if (status.out.trim() !== "")
+		throw new Error("The card worktree still has uncommitted changes; commit them before landing.");
+	const base = await baseBranch(run, repo, board.config.base);
+	const baseCommit = await baseCommitOf(run, repo, base);
+	const tree = await run(["git", "rev-parse", `${card.branch}^{tree}`], { cwd: repo.top });
+	if (tree.code !== 0) throw new Error(tree.err.trim() || "Could not read the card branch.");
+	const commit = await run(
+		[
+			"git",
+			"-c",
+			"user.name=Kanban",
+			"-c",
+			"user.email=kanban@localhost",
+			"commit-tree",
+			tree.out.trim(),
+			"-p",
+			baseCommit,
+			"-m",
+			`Land #${card.number} ${card.title}`,
+		],
+		{ cwd: repo.top },
+	);
+	if (commit.code !== 0) throw new Error(commit.err.trim() || "Could not build the landing commit.");
+	const landed = commit.out.trim();
+	const head = await run(["git", "symbolic-ref", "--short", "-q", "HEAD"], { cwd: location.folder });
+	if (head.code === 0 && head.out.trim() === base) {
+		const merge = await run(["git", "merge", "--ff-only", "--quiet", landed], { cwd: location.folder });
+		if (merge.code !== 0) throw new Error(merge.err.trim() || "The project has edits that overlap this card.");
+	} else {
+		const update = await run(["git", "update-ref", `refs/heads/${base}`, landed, baseCommit], { cwd: repo.top });
+		if (update.code !== 0) throw new Error(update.err.trim() || "Could not move the base branch.");
+	}
+	if (card.session !== null) await moveSession(card.session, location, ctx).catch(() => undefined);
+	const removed = await run(["git", "worktree", "remove", card.worktree], { cwd: repo.top });
+	if (removed.code !== 0) throw new Error(removed.err.trim() || "Could not remove the worktree.");
+	await run(["git", "branch", "-D", card.branch], { cwd: repo.top });
+	const done = board.statuses.find((entry) => entry.stage === "done");
+	if (done === undefined) throw new Error("The board has no Done column.");
+	return {
+		...card,
+		status: done.id,
+		worktree: "",
+		branch: "",
+		baseCommit: landed,
+		progress: `Landed ${landed.slice(0, 8)}`,
+		problem: null,
+		updatedAt: Date.now() as never,
+	};
+}
+
+async function tick(
+	store: Store,
+	things: Reference<typeof Things>,
+	keep: MachineKeep,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<void> {
+	const boards = await store.allBoards({}, ctx);
+	const boardById = new Map(boards.map((board) => [board.board, board]));
+	const cards = await store.allCards({}, ctx);
+	for (const row of cards) {
+		if (row.body.job?.kind === "start") {
+			const board = boardById.get(row.board);
+			if (board !== undefined) await advanceStart(store, things, keep, board, row, ctx);
+		}
+		if (row.body.job?.kind === "finish") {
+			const board = boardById.get(row.board);
+			if (board !== undefined) await advanceFinish(store, things, keep, board, row, ctx);
+		}
+	}
+	await followReviews(store, things, keep, ctx);
+	for (const board of boards) {
+		if (board.config.paused) continue;
+		const nowCards = await store.cardsNow({ board: board.board }, ctx);
+		const busy = nowCards.filter(
+			(card) =>
+				!card.archived &&
+				card.worker === "agent" &&
+				(card.job?.kind === "start" ||
+					(card.session !== null && card.problem === null && stageOf(board.statuses, card.status) === "working")),
+		).length;
+		let room = board.config.atOnce - busy;
+		if (room <= 0) continue;
+		const queued = nowCards
+			.filter(
+				(card) =>
+					card.autoStart &&
+					!card.archived &&
+					card.worker === "agent" &&
+					card.job === null &&
+					stageOf(board.statuses, card.status) === "backlog" &&
+					unfinishedBlockers(card, nowCards, board.statuses).length === 0,
+			)
+			.sort((a, b) => a.order - b.order || a.number - b.number);
+		const working = board.statuses.find((status) => status.stage === "working");
+		if (working === undefined) continue;
+		for (const card of queued) {
+			if (room <= 0) break;
+			const now = Date.now();
+			await store.putCard(
+				{
+					board: board.board,
+					card: card.id,
+					body: {
+						...card,
+						status: working.id,
+						order: orderAtEnd(nowCards, working.id),
+						autoStart: false,
+						job: { kind: "start", step: "queued", since: now as never },
+						progress: "Queued",
+						problem: null,
+						updatedAt: now as never,
+					},
+				},
+				ctx,
+			);
+			room -= 1;
+		}
+	}
+}
+
+async function followReviews(
+	store: Store,
+	things: Reference<typeof Things>,
+	keep: MachineKeep,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<void> {
+	const reviews = await store.reviews({}, ctx);
+	for (const review of reviews) {
+		const ref = await ctx.get(RequestOutcomeOf, { request: review.request as never });
+		const outcome = await until(ref.outcome, () => true, ctx);
+		if (outcome.kind === "open" || outcome.kind === "gone") continue;
+		await store.removeReview({ board: review.board, card: review.card }, ctx);
+		const board = await store.board({ board: review.board }, ctx);
+		const row = await store.card({ board: review.board, card: review.card }, ctx);
+		if (board === null || row === null) continue;
+		if (outcome.kind === "resolved") {
+			const answer = outcome.result as { land: true } | { land: false; text: string };
+			if (answer.land) {
+				try {
+					const landed = await landCard(things, keep, board, row, ctx);
+					await store.putCard({ board: review.board, card: review.card, body: landed }, ctx);
+				} catch (error) {
+					await store.putCard(
+						{
+							board: review.board,
+							card: review.card,
+							body: { ...row.body, problem: errorWords(error), updatedAt: Date.now() as never },
+						},
+						ctx,
+					);
+				}
+				continue;
+			}
+			const working = board.statuses.find((status) => status.stage === "working");
+			if (working === undefined) continue;
+			const who = outcome.answers[0];
+			const at = Date.now();
+			const body = {
+				...row.body,
+				status: working.id,
+				problem: null,
+				progress: "",
+				updatedAt: at as never,
+				comments: [
+					...row.body.comments,
+					{
+						id: uuidv7(),
+						author: { kind: "person" as const, id: who?.person ?? "", name: who?.name ?? "Someone" },
+						text: answer.text,
+						at: at as never,
+					},
+				],
+			};
+			await store.putCard({ board: review.board, card: review.card, body }, ctx);
+			if (row.body.session !== null) {
+				const control = await ctx.get(SessionControl, { session: row.body.session });
+				try {
+					await control.send(
+						{
+							text: answer.text,
+							author: { kind: "plugin", plugin: "kanban" as never, name: "Kanban review" },
+							requestId: `kanban:changes:${row.card}:${at}`,
+							whenBusy: "followUp",
+						},
+						ctx,
+					);
+				} finally {
+					control.release();
+				}
+			}
+		}
+	}
+}
+
+/** Serves the lifecycle polling loop. */
+export function serveEngine(host: Parameters<typeof contribute>[0]): void {
+	contribute(host, kanbanPlugin.id("engine"), (self) => {
+		const store = self.get(KanbanStore, {});
+		const runtime = self.registry(ServerRuntime);
+		const keep = self.registry(MachineConnections);
+		self.onLive(async (ctx) => {
+			while (!ctx.abortSignal?.aborted) {
+				try {
+					await runtime.value.host.root(async (root) => {
+						const things = await root.get(Things, {});
+						await tick(store, things, keep.value, root);
+					}, ctx);
+				} catch {
+					if (ctx.abortSignal?.aborted) return;
+				}
+				await sleep(POLL_MS(), ctx);
+			}
+		});
+	});
+}

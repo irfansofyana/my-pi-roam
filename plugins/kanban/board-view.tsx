@@ -1,0 +1,693 @@
+// The Kanban plugin's page: a board's columns of cards, a new-card form, and the open card beside them. The page
+// writes through the board's `write` tick only; a viewer gets the columns and cards with no controls that change
+// them.
+
+import { Button, Heading, Stack, Text } from "@earendil-works/elanor-react";
+import {
+	ErrorLine,
+	type RouteShape,
+	type ThingViewProps,
+	useAction,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
+import { useState } from "react";
+import styles from "./board.module.css";
+import type { Author, BoardKind, Card, CardChange, NewCard, Status } from "./contract.ts";
+import { messages } from "./messages.ts";
+import { cardNumbers, stageOf, unfinishedBlockers } from "./rules.ts";
+
+/** What the board view reads: its columns and cards, in the hold's first answer. */
+export const BOARD_READ = ["statuses", "cards"] as const;
+
+/** The board view's piece of the address: no card, or one card panel open. */
+export type BoardMode = { readonly card: string | null };
+
+/** Parses `card/<id>` in the board's address; no segments means no card open. */
+export const BoardRoute: RouteShape<BoardMode> = {
+	parse: (segments) => {
+		if (segments.length === 0) return { value: { card: null }, inner: [] };
+		if (segments.length === 2 && segments[0] === "card" && segments[1] !== "") {
+			return { value: { card: segments[1]! }, inner: [] };
+		}
+		return undefined;
+	},
+	format: (mode) => (mode.card === null ? [] : ["card", mode.card]),
+};
+
+type BoardScreenProps = ThingViewProps<typeof BoardKind, typeof BOARD_READ, BoardMode>;
+type BoardHeld = BoardScreenProps["held"];
+type WriteAccess = NonNullable<BoardHeld["can"]["write"]>;
+type CardDraft = {
+	readonly title: string;
+	readonly description: string;
+	readonly labels: string;
+	readonly blockedBy: string;
+};
+type NewDraft = CardDraft & { readonly status: string };
+
+/** The board's columns, cards and open-card panel. */
+export function BoardScreen({ held, route }: BoardScreenProps) {
+	const { t } = useMessages(messages);
+	const { statuses, cards } = held.data;
+	const write = held.can.write;
+	const [creating, setCreating] = useState(false);
+	const selected = route.value.card ?? undefined;
+	const [showArchived, setShowArchived] = useState(false);
+	const visible = showArchived ? cards : cards.filter((card) => !card.archived);
+	const selectedCard = selected === undefined ? undefined : cards.find((card) => card.id === selected);
+	const active = cards.filter((card) => !card.archived);
+	return (
+		<div className={styles.board} data-kanban-board="">
+			<header className={styles.head}>
+				<Stack gap="xxSmall">
+					<Heading data-kanban-title="" level={2} size={3}>
+						{t("kindTitle")}
+					</Heading>
+					<Text className={styles.meta} data-kanban-summary="">
+						{t("boardSummary", active.length, statuses.length)}
+					</Text>
+				</Stack>
+				<Stack align="center" direction="row" gap="small" wrap="wrap">
+					<label className={styles.toggle}>
+						<input
+							checked={showArchived}
+							data-kanban-show-archived=""
+							onChange={(event) => setShowArchived(event.target.checked)}
+							type="checkbox"
+						/>
+						<span>{t("showArchived")}</span>
+					</label>
+					{write === undefined ? null : (
+						<Button data-kanban-new="" hierarchy="primary" onClick={() => setCreating(true)}>
+							{t("newCard")}
+						</Button>
+					)}
+				</Stack>
+			</header>
+			{creating && write !== undefined ? (
+				<NewCardForm
+					cards={cards}
+					onCancel={() => setCreating(false)}
+					onCreated={(id) => {
+						setCreating(false);
+						route.go({ card: id });
+					}}
+					statuses={statuses}
+					write={write}
+				/>
+			) : null}
+			{cards.length === 0 ? (
+				<Text className={styles.empty} data-kanban-empty="">
+					{t("empty")}
+				</Text>
+			) : null}
+			<div className={styles.layout}>
+				<div className={styles.columns} data-kanban-columns="">
+					{statuses.map((status) => {
+						const column = visible
+							.filter((card) => card.status === status.id)
+							.sort((a, b) => a.order - b.order || a.number - b.number);
+						return (
+							<section className={styles.column} data-kanban-column={status.id} key={status.id}>
+								<header className={styles.columnHead}>
+									<Heading level={3} size={5}>
+										{status.name}
+									</Heading>
+									<span className={styles.count} data-kanban-column-count={status.id}>
+										{column.length}
+									</span>
+								</header>
+								<div className={styles.cards}>
+									{column.length === 0 ? (
+										<Text className={styles.emptyColumn}>{t("emptyColumn")}</Text>
+									) : (
+										column.map((card) => {
+											const blockers = unfinishedBlockers(card, cards, statuses);
+											return (
+												<CardTile
+													blocked={blockers.length > 0 ? t("blocked", cardNumbers(blockers)) : undefined}
+													card={card}
+													key={card.id}
+													onOpen={() => route.go({ card: card.id })}
+												/>
+											);
+										})
+									)}
+								</div>
+							</section>
+						);
+					})}
+				</div>
+				{selectedCard === undefined ? null : (
+					<CardDetail
+						card={selectedCard}
+						cards={cards}
+						key={selectedCard.id}
+						onClose={() => route.go({ card: null })}
+						statuses={statuses}
+						write={write}
+					/>
+				)}
+			</div>
+		</div>
+	);
+}
+
+/** One card in its column: a button that opens the card's panel. */
+function CardTile({
+	card,
+	blocked,
+	onOpen,
+}: {
+	readonly card: Card;
+	readonly blocked: string | undefined;
+	readonly onOpen: () => void;
+}) {
+	const { t } = useMessages(messages);
+	return (
+		<button
+			aria-label={t("openCard", card.number, card.title)}
+			className={`${styles.card} ${card.archived ? styles.cardArchived : ""}`}
+			data-kanban-card={card.id}
+			onClick={onOpen}
+			type="button"
+		>
+			<span className={styles.cardTop}>
+				<span className={styles.cardNumber}>#{card.number}</span>
+				<span className={styles.cardTitle}>{card.title}</span>
+			</span>
+			{card.labels.length > 0 ? (
+				<span className={styles.tags}>
+					{card.labels.map((label) => (
+						<span className={styles.tag} key={label}>
+							{label}
+						</span>
+					))}
+				</span>
+			) : null}
+			{blocked === undefined &&
+			!card.archived &&
+			card.problem === null &&
+			card.job === null &&
+			!card.autoStart ? null : (
+				<span className={styles.cardState}>
+					{blocked === undefined ? null : <span className={styles.blocked}>{blocked}</span>}
+					{card.problem === null ? null : <span className={styles.blocked}>{t("problem", "")}</span>}
+					{card.job === null ? null : <span className={styles.archived}>{t("starting", card.job.step)}</span>}
+					{card.autoStart ? <span className={styles.archived}>{t("queued")}</span> : null}
+					{card.archived ? <span className={styles.archived}>{t("archived")}</span> : null}
+				</span>
+			)}
+			{card.comments.length > 0 ? (
+				<span className={styles.cardMeta}>{t("commentCount", card.comments.length)}</span>
+			) : null}
+		</button>
+	);
+}
+
+/** The form for a new card: a title is required; the other fields have sensible defaults. */
+function NewCardForm({
+	statuses,
+	cards,
+	write,
+	onCancel,
+	onCreated,
+}: {
+	readonly statuses: readonly Status[];
+	readonly cards: readonly Card[];
+	readonly write: WriteAccess;
+	readonly onCancel: () => void;
+	readonly onCreated: (id: string) => void;
+}) {
+	const { t } = useMessages(messages);
+	const action = useAction(write);
+	const [draft, setDraft] = useState<NewDraft>(() => ({
+		title: "",
+		description: "",
+		labels: "",
+		blockedBy: "",
+		status: statuses.find((status) => status.stage === "backlog")?.id ?? statuses[0]?.id ?? "",
+	}));
+	const [localError, setLocalError] = useState<string | undefined>(undefined);
+	const set = (patch: Partial<NewDraft>) => setDraft((now) => ({ ...now, ...patch }));
+	const submit = async () => {
+		const title = draft.title.trim();
+		if (title === "") {
+			setLocalError(t("errorCard"));
+			return;
+		}
+		const blocked = parseBlockedBy(draft.blockedBy, cards);
+		if (blocked.bad !== undefined) {
+			setLocalError(t("errorBlockedNumber", blocked.bad));
+			return;
+		}
+		setLocalError(undefined);
+		const input: NewCard = {
+			title,
+			description: draft.description,
+			labels: parseLabels(draft.labels),
+			blockedBy: blocked.ids,
+			status: draft.status,
+		};
+		const result = await action.run((ctx) => write.create(input, ctx));
+		if (result.kind === "done") onCreated(result.value.id);
+	};
+	return (
+		<form
+			className={styles.newForm}
+			data-kanban-new-form=""
+			onSubmit={(event) => {
+				event.preventDefault();
+				void submit();
+			}}
+		>
+			<Heading level={3} size={5}>
+				{t("newCard")}
+			</Heading>
+			<div className={styles.formGrid}>
+				<label className={styles.field}>
+					<span>{t("title")}</span>
+					<input
+						data-kanban-new-title=""
+						disabled={action.pending}
+						maxLength={200}
+						onChange={(event) => set({ title: event.target.value })}
+						required
+						type="text"
+						value={draft.title}
+					/>
+				</label>
+				<label className={styles.field}>
+					<span>{t("status")}</span>
+					<select
+						data-kanban-new-status=""
+						disabled={action.pending}
+						onChange={(event) => set({ status: event.target.value })}
+						value={draft.status}
+					>
+						{statuses.map((status) => (
+							<option key={status.id} value={status.id}>
+								{status.name}
+							</option>
+						))}
+					</select>
+				</label>
+			</div>
+			<label className={styles.field}>
+				<span>{t("description")}</span>
+				<textarea
+					data-kanban-new-description=""
+					disabled={action.pending}
+					rows={4}
+					onChange={(event) => set({ description: event.target.value })}
+					value={draft.description}
+				/>
+			</label>
+			<div className={styles.formGrid}>
+				<label className={styles.field}>
+					<span>{t("labels")}</span>
+					<input
+						data-kanban-new-labels=""
+						disabled={action.pending}
+						onChange={(event) => set({ labels: event.target.value })}
+						type="text"
+						value={draft.labels}
+					/>
+				</label>
+				<label className={styles.field}>
+					<span>{t("blockedBy")}</span>
+					<input
+						data-kanban-new-blocked=""
+						disabled={action.pending}
+						onChange={(event) => set({ blockedBy: event.target.value })}
+						placeholder="#1, #2"
+						type="text"
+						value={draft.blockedBy}
+					/>
+				</label>
+			</div>
+			<ErrorLine text={localError ?? action.error} />
+			<div className={styles.actions}>
+				<Button data-kanban-new-submit="" disabled={action.pending} hierarchy="primary" type="submit">
+					{t("create")}
+				</Button>
+				<Button
+					data-kanban-new-cancel=""
+					disabled={action.pending}
+					hierarchy="tertiary"
+					onClick={onCancel}
+					type="button"
+				>
+					{t("cancel")}
+				</Button>
+			</div>
+		</form>
+	);
+}
+
+/** One card's description, comments and actions, drawn beside the columns. */
+function CardDetail({
+	card,
+	cards,
+	statuses,
+	write,
+	onClose,
+}: {
+	readonly card: Card;
+	readonly cards: readonly Card[];
+	readonly statuses: readonly Status[];
+	readonly write: WriteAccess | undefined;
+	readonly onClose: () => void;
+}) {
+	const { t } = useMessages(messages);
+	const action = useAction(write);
+	const [draft, setDraft] = useState<CardDraft | undefined>(undefined);
+	const [comment, setComment] = useState("");
+	const [localError, setLocalError] = useState<string | undefined>(undefined);
+	const blockers = unfinishedBlockers(card, cards, statuses);
+	const dependencyNumbers = card.blockedBy
+		.map((id) => cards.find((each) => each.id === id)?.number)
+		.filter((number): number is number => number !== undefined)
+		.map((number) => `#${number}`);
+	const who = (author: Author): string =>
+		author.kind === "person"
+			? author.name || t("byPerson", "Someone")
+			: author.kind === "agent"
+				? t("byAgent")
+				: t("byServer");
+	const startEdit = () => {
+		setLocalError(undefined);
+		setDraft({
+			title: card.title,
+			description: card.description,
+			labels: card.labels.join(", "),
+			blockedBy: dependencyNumbers.join(", "),
+		});
+	};
+	const submitEdit = async () => {
+		if (write === undefined || draft === undefined) return;
+		const title = draft.title.trim();
+		if (title === "") {
+			setLocalError(t("errorCard"));
+			return;
+		}
+		const blocked = parseBlockedBy(draft.blockedBy, cards);
+		if (blocked.bad !== undefined) {
+			setLocalError(t("errorBlockedNumber", blocked.bad));
+			return;
+		}
+		setLocalError(undefined);
+		const change: CardChange = {
+			card: card.id,
+			title,
+			description: draft.description,
+			labels: parseLabels(draft.labels),
+			blockedBy: blocked.ids,
+		};
+		const result = await action.run((ctx) => write.edit(change, ctx));
+		if (result.kind === "done") setDraft(undefined);
+	};
+	const move = async (status: string) => {
+		if (write === undefined || status === card.status) return;
+		setLocalError(undefined);
+		await action.run((ctx) => write.move({ card: card.id, status }, ctx));
+	};
+	const addComment = async () => {
+		if (write === undefined) return;
+		if (comment.trim() === "") {
+			setLocalError(t("errorComment"));
+			return;
+		}
+		setLocalError(undefined);
+		const result = await action.run((ctx) => write.comment({ card: card.id, text: comment }, ctx));
+		if (result.kind === "done") setComment("");
+	};
+	const archive = async () => {
+		if (write === undefined) return;
+		setLocalError(undefined);
+		await action.run((ctx) => write.archive({ card: card.id, archived: !card.archived }, ctx));
+	};
+	const start = async () => {
+		if (write === undefined) return;
+		setLocalError(undefined);
+		await action.run((ctx) => write.start({ card: card.id }, ctx));
+	};
+	const stop = async () => {
+		if (write === undefined) return;
+		setLocalError(undefined);
+		await action.run((ctx) => write.stop({ card: card.id }, ctx));
+	};
+	const column = statuses.find((status) => status.id === card.status);
+	const stage = stageOf(statuses, card.status);
+	return (
+		<aside className={styles.detail} data-kanban-card-panel={card.id}>
+			<header className={styles.detailHead}>
+				<Stack gap="xxSmall">
+					<span className={styles.cardNumber}>#{card.number}</span>
+					<Heading data-kanban-card-title="" level={3} size={4}>
+						{card.title}
+					</Heading>
+					{card.archived ? <span className={styles.archived}>{t("archived")}</span> : null}
+				</Stack>
+				<Button data-kanban-card-close="" hierarchy="tertiary" onClick={onClose} type="button">
+					{t("close")}
+				</Button>
+			</header>
+			<div className={styles.cardBody}>
+				{draft === undefined ? (
+					<Text className={styles.description} data-kanban-card-description="">
+						{card.description.trim() === "" ? t("noDescription") : card.description}
+					</Text>
+				) : (
+					<div className={styles.editForm}>
+						<label className={styles.field}>
+							<span>{t("title")}</span>
+							<input
+								data-kanban-edit-title=""
+								disabled={action.pending}
+								onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+								type="text"
+								value={draft.title}
+							/>
+						</label>
+						<label className={styles.field}>
+							<span>{t("description")}</span>
+							<textarea
+								data-kanban-edit-description=""
+								disabled={action.pending}
+								rows={5}
+								onChange={(event) => setDraft({ ...draft, description: event.target.value })}
+								value={draft.description}
+							/>
+						</label>
+						<label className={styles.field}>
+							<span>{t("labels")}</span>
+							<input
+								data-kanban-edit-labels=""
+								disabled={action.pending}
+								onChange={(event) => setDraft({ ...draft, labels: event.target.value })}
+								type="text"
+								value={draft.labels}
+							/>
+						</label>
+						<label className={styles.field}>
+							<span>{t("blockedBy")}</span>
+							<input
+								data-kanban-edit-blocked=""
+								disabled={action.pending}
+								onChange={(event) => setDraft({ ...draft, blockedBy: event.target.value })}
+								placeholder="#1, #2"
+								type="text"
+								value={draft.blockedBy}
+							/>
+						</label>
+						<div className={styles.actions}>
+							<Button
+								data-kanban-edit-save=""
+								disabled={action.pending}
+								hierarchy="primary"
+								onClick={() => void submitEdit()}
+								type="button"
+							>
+								{t("save")}
+							</Button>
+							<Button
+								data-kanban-edit-cancel=""
+								disabled={action.pending}
+								hierarchy="tertiary"
+								onClick={() => setDraft(undefined)}
+								type="button"
+							>
+								{t("cancel")}
+							</Button>
+						</div>
+					</div>
+				)}
+				{card.labels.length > 0 ? (
+					<span className={styles.tags}>
+						{card.labels.map((label) => (
+							<span className={styles.tag} key={label}>
+								{label}
+							</span>
+						))}
+					</span>
+				) : null}
+				{dependencyNumbers.length > 0 ? (
+					<Text className={styles.depends} data-kanban-card-dependencies="">
+						{blockers.length > 0
+							? t("blocked", cardNumbers(blockers))
+							: t("dependsOn", dependencyNumbers.join(", "))}
+					</Text>
+				) : null}
+				<div className={styles.controls}>
+					{write === undefined ? (
+						<Text className={styles.meta} data-kanban-card-status="">
+							{column?.name ?? card.status}
+						</Text>
+					) : (
+						<label className={styles.field}>
+							<span>{t("status")}</span>
+							<select
+								data-kanban-card-status=""
+								disabled={action.pending}
+								onChange={(event) => void move(event.target.value)}
+								value={card.status}
+							>
+								{statuses.map((status) => (
+									<option key={status.id} value={status.id}>
+										{status.name}
+									</option>
+								))}
+							</select>
+						</label>
+					)}
+					{write === undefined ? null : (
+						<div className={styles.actions}>
+							{card.worker === "agent" &&
+							(card.problem !== null || stage === "backlog") &&
+							card.job === null &&
+							!card.archived ? (
+								<Button
+									data-kanban-start=""
+									disabled={action.pending}
+									hierarchy="primary"
+									onClick={() => void start()}
+									type="button"
+								>
+									{card.problem === null ? t("start") : t("retry")}
+								</Button>
+							) : null}
+							{card.session !== null || card.job !== null ? (
+								<Button
+									data-kanban-stop=""
+									disabled={action.pending}
+									hierarchy="tertiary"
+									onClick={() => void stop()}
+									type="button"
+								>
+									{t("stop")}
+								</Button>
+							) : null}
+							{draft === undefined ? (
+								<Button data-kanban-edit="" hierarchy="secondary" onClick={startEdit} type="button">
+									{t("edit")}
+								</Button>
+							) : null}
+							<Button
+								data-kanban-archive=""
+								hierarchy="tertiary"
+								onClick={() => void archive()}
+								pending={action.pending}
+								type="button"
+							>
+								{card.archived ? t("unarchive") : t("archive")}
+							</Button>
+						</div>
+					)}
+				</div>
+				{card.job === null && card.problem === null && card.progress === "" ? null : (
+					<Text className={styles.meta} data-kanban-card-job="">
+						{card.problem !== null
+							? t("problem", card.problem)
+							: card.job !== null
+								? t("starting", card.job.step)
+								: card.progress === "Stopped"
+									? t("stopped")
+									: card.progress === "Queued" && card.autoStart
+										? t("queued")
+										: t("progress", card.progress)}
+					</Text>
+				)}
+				<ErrorLine text={localError ?? action.error} />
+				<section className={styles.comments} data-kanban-comments="">
+					<Heading level={4} size={6}>
+						{t("commentsHeading", card.comments.length)}
+					</Heading>
+					{card.comments.length === 0 ? (
+						<Text className={styles.meta}>{t("noComments")}</Text>
+					) : (
+						<ul className={styles.commentList}>
+							{card.comments.map((entry) => (
+								<li className={styles.comment} data-kanban-comment={entry.id} key={entry.id}>
+									<span className={styles.commentAuthor}>{who(entry.author)}</span>
+									<Text className={styles.commentText}>{entry.text}</Text>
+								</li>
+							))}
+						</ul>
+					)}
+					{write === undefined ? null : (
+						<div className={styles.commentForm}>
+							<label className={styles.field}>
+								<span>{t("comment")}</span>
+								<textarea
+									data-kanban-comment-input=""
+									disabled={action.pending}
+									onChange={(event) => setComment(event.target.value)}
+									placeholder={t("commentPlaceholder")}
+									rows={3}
+									value={comment}
+								/>
+							</label>
+							<div className={styles.actions}>
+								<Button
+									data-kanban-comment-submit=""
+									disabled={action.pending}
+									hierarchy="secondary"
+									onClick={() => void addComment()}
+									type="button"
+								>
+									{t("sendComment")}
+								</Button>
+							</div>
+						</div>
+					)}
+				</section>
+			</div>
+		</aside>
+	);
+}
+
+/** Labels from a comma-separated field. */
+function parseLabels(text: string): string[] {
+	return text
+		.split(",")
+		.map((label) => label.trim())
+		.filter((label) => label !== "");
+}
+
+/** Card numbers as card ids on this board; an unknown token is reported back for the form to explain. */
+function parseBlockedBy(text: string, cards: readonly Card[]): { readonly ids: string[]; readonly bad?: string } {
+	if (text.trim() === "") return { ids: [] };
+	const ids: string[] = [];
+	for (const raw of text.split(",")) {
+		const token = raw.trim();
+		if (token === "") continue;
+		const match = /^#?(\d+)$/.exec(token);
+		if (match === null) return { ids: [], bad: token };
+		const number = Number(match[1]);
+		const found = cards.find((card) => card.number === number);
+		if (found === undefined) return { ids: [], bad: token };
+		if (!ids.includes(found.id)) ids.push(found.id);
+	}
+	return { ids };
+}

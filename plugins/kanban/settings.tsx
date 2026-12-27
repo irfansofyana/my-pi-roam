@@ -1,0 +1,149 @@
+// The board kind's Settings part: repository base branch, worktree folder, setup commands, agents at once and the
+// board pause switch. Only people with the board's settings tick can change them; anyone who may read sees them.
+
+import { Button, Stack, Text } from "@earendil-works/elanor-react";
+import { ErrorLine, type ThingSettingsProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { useEffect, useState } from "react";
+import styles from "./board.module.css";
+import type { BoardKind, Config, ConfigChange } from "./contract.ts";
+import { messages } from "./messages.ts";
+import { kanbanPlugin } from "./plugin.ts";
+
+/** What the Settings part reads. */
+export const SETTINGS_READ = ["config"] as const;
+
+/** The board's Settings part. */
+export function BoardSettings({ held, readOnly }: ThingSettingsProps<typeof BoardKind, typeof SETTINGS_READ>) {
+	const { t } = useMessages(messages);
+	const config = held.data.config;
+	const settings = readOnly ? undefined : held.can.settings;
+	const action = useAction(held);
+	const [draft, setDraft] = useState<Config>(config);
+	const [setupText, setSetupText] = useState(config.setup.join("\n"));
+	const [localError, setLocalError] = useState<string | undefined>();
+	useEffect(() => {
+		setDraft(config);
+		setSetupText(config.setup.join("\n"));
+	}, [config]);
+	const set = (patch: Partial<Config>) => setDraft((now) => ({ ...now, ...patch }));
+	const save = async () => {
+		if (settings === undefined) return;
+		const setup = setupText
+			.split("\n")
+			.map((line) => line.trim())
+			.filter((line) => line !== "");
+		const worktrees = draft.worktrees.trim();
+		if (worktrees === "") {
+			setLocalError(t("errorWorktrees"));
+			return;
+		}
+		setLocalError(undefined);
+		const change: ConfigChange = {
+			base: draft.base.trim(),
+			worktrees,
+			setup,
+			atOnce: draft.atOnce,
+			paused: draft.paused,
+		};
+		await action.run((ctx) => settings.configure(change, ctx));
+	};
+	if (settings === undefined) {
+		return (
+			<Stack gap="small" data-kanban-settings>
+				<Text>{t("settingsReadOnly")}</Text>
+				<SettingsSummary config={config} />
+			</Stack>
+		);
+	}
+	return (
+		<Stack gap="small" data-kanban-settings>
+			<Text className={styles.meta}>{t("settingsNote")}</Text>
+			<div className={styles.formGrid}>
+				<label className={styles.field}>
+					<span>{t("baseBranch")}</span>
+					<input
+						data-kanban-setting="base"
+						disabled={action.pending}
+						onChange={(event) => set({ base: event.target.value })}
+						placeholder="main"
+						type="text"
+						value={draft.base}
+					/>
+				</label>
+				<label className={styles.field}>
+					<span>{t("worktrees")}</span>
+					<input
+						data-kanban-setting="worktrees"
+						disabled={action.pending}
+						onChange={(event) => set({ worktrees: event.target.value })}
+						type="text"
+						value={draft.worktrees}
+					/>
+				</label>
+			</div>
+			<label className={styles.field}>
+				<span>{t("setupCommands")}</span>
+				<textarea
+					data-kanban-setting="setup"
+					disabled={action.pending}
+					onChange={(event) => setSetupText(event.target.value)}
+					placeholder="npm ci --ignore-scripts"
+					rows={4}
+					value={setupText}
+				/>
+			</label>
+			<div className={styles.formGrid}>
+				<label className={styles.field}>
+					<span>{t("atOnce")}</span>
+					<input
+						data-kanban-setting="at-once"
+						disabled={action.pending}
+						max={50}
+						min={1}
+						onChange={(event) => set({ atOnce: Math.max(1, Math.min(50, Number(event.target.value) || 1)) })}
+						type="number"
+						value={draft.atOnce}
+					/>
+				</label>
+				<label className={styles.toggle}>
+					<input
+						checked={draft.paused}
+						data-kanban-setting="paused"
+						disabled={action.pending}
+						onChange={(event) => set({ paused: event.target.checked })}
+						type="checkbox"
+					/>
+					<span>{t("paused")}</span>
+				</label>
+			</div>
+			<ErrorLine text={localError ?? action.error} />
+			<div className={styles.actions}>
+				<Button
+					data-kanban-settings-save=""
+					disabled={action.pending}
+					hierarchy="primary"
+					onClick={() => void save()}
+					type="button"
+				>
+					{t("save")}
+				</Button>
+			</div>
+		</Stack>
+	);
+}
+
+/** What people who may not change the board still see. */
+function SettingsSummary({ config }: { readonly config: Config }) {
+	const { t } = useMessages(messages);
+	return (
+		<div className={styles.settingsSummary} data-kanban-settings-summary="">
+			<Text>{`${t("baseBranch")}: ${config.base || t("defaultBranch")}`}</Text>
+			<Text>{`${t("worktrees")}: ${config.worktrees}`}</Text>
+			<Text>{`${t("atOnce")}: ${config.atOnce}`}</Text>
+			<Text>{config.paused ? t("pausedOn") : t("pausedOff")}</Text>
+		</div>
+	);
+}
+
+// Re-export the plugin id's namespace so a page test can import one stable symbol from this file.
+export const settingsOwner = kanbanPlugin.id("settings");

@@ -1,0 +1,80 @@
+# Kanban
+
+Build plan, completed work and pending todos: [kanban-plan.md](kanban-plan.md). Current release: **v0.8.0**.
+
+A Kanban board for a project, shared by people and agents. The plugin adds one thing kind, `kanban.board`: add a
+board to a project from **+ New** (it is recommended first in a project). Its Settings face configures base branch,
+worktree folder, setup commands, agents at once and pause (Editor only).
+
+## Completed
+
+### Board basics
+
+- **Columns:** Backlog, In progress, Review and Done, each with a fixed stage (`backlog`, `working`, `review`,
+  `done`) automation can depend on. Column names are only what people see.
+- **Cards:** numbered (`#1`, `#2`, …), with title, description, labels, `blockedBy` dependencies, author/times,
+  comments and an archive flag. Numbers are never reused.
+- **Moving:** a card moves to the end of another column; it is refused past Backlog while any blocker is not Done.
+- **Comments:** every card keeps who wrote each comment and when.
+- **Archive:** hides a card; **Show archived** reveals it and restores it.
+- **Access:** Read lets a Viewer see the board; Write creates, edits, moves, comments, archives and runs card
+  lifecycle actions. Editors configure and make boards. One board per project place.
+- **Page:** columns scroll horizontally; clicking a card opens its panel at the `card/<id>` route, including
+  description, labels, dependencies, column picker, edit form, comments, and Start/Retry/Stop controls.
+
+### Agent lifecycle (Phase 1, partial)
+
+- A started agent card creates a `card/<number>-<slug>` branch and a worktree under the configured worktree folder,
+  runs setup commands, creates an ordinary card session in a `SessionWorkspace`, and sends the assignment to it.
+- Start jobs are persisted step by step (`queued → worktree → setup → session → assigning`) so the engine can resume
+  after restart. Capacity is bounded by `atOnce`; Backlog cards with `autoStart` queue in column/card order.
+- Worker tools for the card's own session: `progress`, `block`, `ready`, `finish`.
+- `ready` checks ownership and Working stage, records summary/tests, raises `kanban.review`, and moves the card to
+  Review. `finish` refuses uncommitted/unlanded work, then cleans the worktree/branch, records the summary and moves
+  the card to Done.
+- The board `card/<id>` route and Threads card session context link (`#N Title · Board`) are wired.
+
+### Review, Inbox and landing (Phase 2A, partial)
+
+- Pi Inbox shows `kanban.review` requests with a review form: **Land it** or **Request changes**.
+- Request changes returns the card to Working, adds a person comment, and sends the text once to the same card
+  session.
+- **Land it** performs local squash landing: clean-worktree check, builds a squash commit using the card branch tree,
+  fast-forwards the project's checked-out base branch (or updates the base ref), moves the session to the project
+  folder, removes the worktree and branch, records the landed commit and moves the card to Done.
+- Landing errors keep the card in Review with the Git error stored as its problem.
+
+## Pending todos
+
+### Phase 1 hardening
+
+- Detect stalled/failed/stopped cards from session state, show the state and release working slots for queued cards.
+- Handle Stop racing an in-flight start job.
+- Archive cleanup: stop the session, ask keep/discard when unlanded work exists, remove worktree/branch safely.
+- Recover worktrees/branches with missing sessions and orphan worktrees; add engine tests for start/stop/queue edges.
+- Personal-card/responsible UI polish, Threads **Open card** menu action and card-state words.
+
+### Phase 2 remaining
+
+- Cross-board **To do** view, standalone Kanban app and Home tile; list requests waiting for me, failed/stalled cards,
+  failed landings and cards assigned to me.
+- Landing settings and behavior: `checks`, landing shape (`squash`/`merge`/`rebase`), publish mode (`local`/push/PR),
+  `agentsLand`, `archiveSessions`; run checks, retry base movement, refuse overlapping project-folder edits, `land` tool.
+- Review polish: withdraw/settle on move/archive/decline/closed; consistent answer across Board/Inbox/To do; tests for
+  `ready`, review answers, request-changes delivery, landing success/failure/conflict, and `finish` rules.
+- **Phase 2B (not started):** changes diff page (uncommitted + branch, file tree, unified/side-by-side, large/binary
+  handling), line/range comments and agent `note` tool, changed file/line counts, push and GitHub PR modes with PR
+  polling.
+- **Later phases:** Phase 3 persistent board orchestrator and runs; Phase 4 attachments/screenshots, configurable
+  columns, keyboard/mobile polish, terminals before cleanup, export, backup notes.
+
+## How it is built
+
+The server facet serves `kanban.board` with `thingServer` over Durable tables (`boards`, `cards`, `reviews`).
+Board settings/statuses live on the board row; cards are rows with a revision; one board per place. Writes run in
+store transactions and return plain card snapshots. A server engine polls persisted jobs (start/finish), follows
+review request outcomes, and fills free slots from queued Backlog cards. Git runs on the project machine on the
+project folder/worktree; worktrees are not a sandbox.
+
+The reference `mitsuhiko/pi-kanban-orchestrator` was studied for product shape and constraints; its code is not
+copied.

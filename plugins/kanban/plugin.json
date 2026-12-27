@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "kanban",
+	"version": "0.8.0",
+	"title": "Kanban",
+	"description": "Kanban boards in a project: cards with columns, labels, dependencies and comments that people and agents share.",
+	"icon": "view_column_2",
+	"requires": ["pi.coding", "pi.harness"]
+}

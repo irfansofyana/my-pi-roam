@@ -5,12 +5,21 @@
 import { Button } from "@earendil-works/elanor-react";
 import { type Context, type SelectionRow, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { CloudIcon, ComputerIcon, ErrorLine, useAction, useMessages, useThings } from "@earendil-works/pi-roam/v1/web";
+import {
+	CloudIcon,
+	ComputerIcon,
+	ErrorLine,
+	useAction,
+	useMessages,
+	useRegistry,
+	useThings,
+} from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
 import { markOf, TimeAgo, useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { memo, useMemo } from "react";
 import { ask } from "./asking.ts";
+import { ThreadsSessionContext } from "./contract.web.ts";
 import { giveBack, settle } from "./filing.ts";
 import { filingOf, type Group } from "./grouping.ts";
 import { heldMarks } from "./marks-held.ts";
@@ -85,6 +94,7 @@ export const SessionRow = memo(function SessionRow({
 	readonly now: number;
 }) {
 	const railRow = useMemo(() => railRowOf(row), [row]);
+	const contexts = useRegistry(ThreadsSessionContext);
 	const action = useAction();
 	const run: Run = (work) => {
 		void action.run(work);
@@ -97,6 +107,10 @@ export const SessionRow = memo(function SessionRow({
 			<SessionStatus asks={asks} group={group} now={now} row={row} />
 			<QuickActions group={group} row={row} run={run} />
 			<div className={styles.about}>
+				{(contexts ?? []).map((entry) => {
+					const Context = entry.component;
+					return <Context key={entry.id} name={row.name} session={sessionOf(row.row)} workspace={row.parent} />;
+				})}
 				<Place machines={machines} model={model} row={row} />
 				<PullLinks session={sessionOf(row.row)} />
 			</div>
