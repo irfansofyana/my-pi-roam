@@ -2,7 +2,7 @@
 
 **This file is the source of truth for where the build is.** The spec (`docs/artifacts-requirements.md`) says what must be true. The plan (`docs/artifacts-plan.md`) says how each step is done. This file says which phase we are in, which requirements are therefore done, and what proves it.
 
-**Status:** M0 not started · **Updated:** 2026-12-27 · **Builds on:** Pi Roam 1.10, `my-pi-roam` 0.2.0
+**Status:** M0 done, M1 next · **Updated:** 2026-12-27 · **Builds on:** Pi Roam 1.10, `my-pi-roam` 0.2.0
 
 ## How an agent updates this file
 
@@ -17,7 +17,7 @@
 
 | Phase | Plan tasks | Requirements | What lands | Gate | Status | Commit |
 | --- | --- | --- | --- | --- | --- | --- |
-| **M0 — Groundwork** (half day) | 1 | R1, R2 | Plugin folder, `plugin.json`, kind declared, exports and README row | `npm run check && npm test` green; Plugins page lists Artifacts | not started | |
+| **M0 — Groundwork** (half day) | 1 | R1, R2 | Plugin folder, `plugin.json`, kind declared, exports and README row | `npm run check && npm test` green; Plugins page lists Artifacts | done | 4699c0f |
 | **M1 — Store** (half day) | 2, 3 | R3, R4, R5, R6, R22, R23 | Source, 20 revisions, stale-save refusal, size cap, share state with a stable slug, read/write/list/publish tools | `npm test` green with the server suites | not started | |
 | **M2 — Surfaces** (one day) | 4, 4b | R7, R8, R9, R10, R11, R24, R25, R26, R30, R33, R34, R35, R36, R37, R38 | Pane beside the chat, project page, rail section, library route | Apply, then open a page from a card, from the rail, and from `/library` at phone width | not started | |
 | **M3 — Editing** (half day) | 5, 6 | R12, R13, R14, R15, R16 | Inline text editing with the path map, source editor, debounced drafts | Edit inline, edit source, reload, both survive; stale save refused | not started | |
@@ -32,8 +32,8 @@ Every requirement has exactly one delivering phase and one test that pins it. A 
 
 | Req | What it says, short | Phase | Pinned by |
 | --- | --- | --- | --- |
-| R1 | A page is an `artifacts__page` thing in a project or Global | M0 | `smoke.test.ts` names the kind |
-| R2 | Source is html or markdown, html by default | M0 | `smoke.test.ts`, `server.test.ts` |
+| ✅ R1 | A page is an `artifacts__page` thing in a project or Global | M0 | `smoke.test.ts` names the kind |
+| ✅ R2 | Source is html or markdown, html by default | M0 | `smoke.test.ts`, `server.test.ts` |
 | R3 | Source 4 MiB, rendered 23 MiB, refused not truncated | M1 | `server.test.ts` "refuses a source over the cap" |
 | R4 | A revision per save, 20 kept | M1 | `server.test.ts` "writes a revision per save", cap test |
 | R5 | A stale `expectedVersion` is refused, current version named | M1 | `server.test.ts` "refuses a write against a moved version" |
@@ -131,3 +131,7 @@ Named here so nothing is silently dropped. No requirement numbers yet; each gets
 - Comments on a page, routed to the owner session.
 - Search inside page source, not only titles.
 - A page backed by a repository file, the design-sync split.
+
+## Progress log
+
+- **2026-12-27 — M0 done** (commit `4699c0f`). Plugin skeleton, `artifacts.page` kind, exports and README row; `npm run check` clean, `npm test` 80/80. Rulings: a minimal `server.ts` was needed in Task 1 because `pi-roam plugin check` refuses a plugin with no facet; icon `web_asset` is not in `PLUGIN_ICONS`, `description` is; README stub written early for the same check. Worktree at `~/repos/my-pi-roam-artifacts` on branch `artifacts`.
