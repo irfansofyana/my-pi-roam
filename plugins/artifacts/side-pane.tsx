@@ -26,6 +26,9 @@ import { PageFrame } from "./page-frame.tsx";
 /** What a page's hold reads: nothing; the pane asks for the source itself. */
 const NOTHING = [] as const;
 
+/** How often the pane asks for the page's newest source while it shows it. */
+const POLL_MS = 3000;
+
 /** The pane: one page's frame, else the pages to pick from. */
 export function SidePaneView({ session, route }: SidePartProps<PageId | undefined>) {
 	const page = route.value;
@@ -121,20 +124,28 @@ function PageBeside({
 	const [shown, setShown] = useState<{ source: string; version: number } | undefined>(undefined);
 	const read = hold.kind === "ready" ? hold.held.can.read : undefined;
 
-	// The source is asked for when the pane opens on a page and on Refresh. A save elsewhere does not reach this pane
-	// by itself yet: the revisions live in a table, not in the thing's live state.
-	const load = (): void => {
-		if (read === undefined) return;
-		void action
-			.run((ctx) => read.readSource({}, ctx))
-			.then((done) => {
-				if (done.kind === "done") setShown(done.value);
-			});
+	// The newest source is asked for while the pane shows the page: a save by an agent reaches it within a poll,
+	// without a reload. The revisions live in a table, not in the thing's live state, so there is nothing to follow.
+	const load = async (): Promise<{ source: string; version: number } | undefined> => {
+		if (read === undefined) return undefined;
+		const done = await action.run((ctx) => read.readSource({}, ctx));
+		return done.kind === "done" ? done.value : undefined;
 	};
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the fetch follows the page, not the reference's identity.
 	useEffect(() => {
 		setShown(undefined);
-		load();
+		let stopped = false;
+		const tick = async () => {
+			const next = await load();
+			if (stopped || next === undefined) return;
+			setShown((now) => (now !== undefined && now.version === next.version ? now : next));
+		};
+		void tick();
+		const timer = setInterval(() => void tick(), POLL_MS);
+		return () => {
+			stopped = true;
+			clearInterval(timer);
+		};
 	}, [page, session]);
 
 	return (
@@ -158,7 +169,11 @@ function PageBeside({
 						hierarchy="tertiary"
 						pending={action.pending}
 						data-artifacts-refresh=""
-						onClick={load}
+						onClick={() => {
+							void load().then((next) => {
+								if (next !== undefined) setShown(next);
+							});
+						}}
 					>
 						{t("refresh")}
 					</Button>
