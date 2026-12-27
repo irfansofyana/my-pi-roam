@@ -2,7 +2,7 @@
 
 **This file is the source of truth for where the build is.** The spec (`docs/artifacts-requirements.md`) says what must be true. The plan (`docs/artifacts-plan.md`) says how each step is done. This file says which phase we are in, which requirements are therefore done, and what proves it.
 
-**Status:** M2 in progress (tools landed, surfaces next) · **Updated:** 2026-12-27 · **Builds on:** Pi Roam 1.10, `my-pi-roam` 0.2.0
+**Status:** M2 in progress (tools and the pane landed; page view, library, rail next) · **Updated:** 2026-12-27 · **Builds on:** Pi Roam 1.10, `my-pi-roam` 0.2.0
 
 ## How an agent updates this file
 
@@ -143,3 +143,5 @@ Named here so nothing is silently dropped. No requirement numbers yet; each gets
 - **2026-12-27 — M1 done** (commit `dc499cb`). Store with one row per revision, 20 kept, stale-save refusal naming the current version, 4 MiB cap refused with the size named, share state with a stable 12-character slug and a version pin; `npm run check` clean, `npm test` 87/87. Rulings: a Chord transaction holds one table, so `publish` checks its pin in a read-only transaction and writes the share row in another, and `clear` deletes in two; the slug is generated without a uniqueness lookup (60 random bits, collision needs about 3e9 pages); `PageSource` carries twice the cap so a write just over 4 MiB reaches the store and is refused with its size named instead of failing a schema check silently. R22 and R23 moved to M2 because the tools are a worker facet.
 
 - **2026-12-27 — M2a done** (commit `e0419cb`). Worker facet with `thingTools` offering `make`, `read`, `write`, `revisions`, `publish`, `unpublish`, and `PAGE_GUIDE` with the 15-line bar and the lean rule; `npm run check` clean, `npm test` 89/89. Ruling: the kind's `instructions` reach a session that holds a page of that kind, so the worker test pins the guide's text and the tool namespace rather than the assembled prompt; the assembled prompt is checked at the M2 gate on the live Pi.
+
+- **2026-12-27 — M2b done** (commit `8aa7e13`). Web facet: `contract.web.ts` with the pane token and route, `web.tsx` contributing the side pane, `side-pane.tsx` listing pages and opening one in a sandboxed frame, `page-frame.tsx` with a `default-src 'none'` CSP and no `allow-same-origin`; `npm run check` clean, `npm test` 89/89. Rulings: the pane asks for the source when it opens and on Refresh, because revisions live in a table rather than the thing's live state, so R11 (follow an agent's save without a reload) is not met yet; the page test for the pane was written and removed, because `npm run test:page` fails for every page test in this worktree (15/15 pass in the main checkout), which is the symlinked `@earendil-works` packages breaking module identity under `--preserve-symlinks`. It should be written again after the branch lands on main.
