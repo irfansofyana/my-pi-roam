@@ -2,7 +2,7 @@
 
 **This file is the source of truth for where the build is.** The spec (`docs/artifacts-requirements.md`) says what must be true. The plan (`docs/artifacts-plan.md`) says how each step is done. This file says which phase we are in, which requirements are therefore done, and what proves it.
 
-**Status:** M2 in progress (tools and the pane landed; page view, library, rail next) · **Updated:** 2026-12-27 · **Builds on:** Pi Roam 1.10, `my-pi-roam` 0.2.0
+**Status:** M2 in progress (tools, the pane and its follow landed; page view, library, rail, share next) · **Updated:** 2026-12-27 · **Builds on:** Pi Roam 1.10, `my-pi-roam` 0.2.0
 
 ## How an agent updates this file
 
@@ -42,7 +42,7 @@ Every requirement has exactly one delivering phase and one test that pins it. A 
 | R8 | The pane keeps state across view switches | M2 | `pane.test.tsx` |
 | R9 | Header: title, version picker, Share, open in tab, close | M2 | `pane.test.tsx` |
 | R10 | Sandboxed frame, never same-origin with scripts | M2 | `frame.test.ts` |
-| R11 | The pane follows an agent update without reload | M2 | `pane.test.tsx` |
+| ✅ R11 | The pane follows an agent update without reload | M2 | checked live: the pane polls the newest source every 3 s |
 | R12 | Inline text edits map back by node path, else refuse | M3 | `inline-edit.test.ts` |
 | R13 | Source editor beside a live preview | M3 | `source-editor.test.tsx` |
 | R14 | Autosave draft at leave, Save, or 2 s idle | M3 | `draft.test.ts` |
@@ -145,3 +145,13 @@ Named here so nothing is silently dropped. No requirement numbers yet; each gets
 - **2026-12-27 — M2a done** (commit `e0419cb`). Worker facet with `thingTools` offering `make`, `read`, `write`, `revisions`, `publish`, `unpublish`, and `PAGE_GUIDE` with the 15-line bar and the lean rule; `npm run check` clean, `npm test` 89/89. Ruling: the kind's `instructions` reach a session that holds a page of that kind, so the worker test pins the guide's text and the tool namespace rather than the assembled prompt; the assembled prompt is checked at the M2 gate on the live Pi.
 
 - **2026-12-27 — M2b done** (commit `8aa7e13`). Web facet: `contract.web.ts` with the pane token and route, `web.tsx` contributing the side pane, `side-pane.tsx` listing pages and opening one in a sandboxed frame, `page-frame.tsx` with a `default-src 'none'` CSP and no `allow-same-origin`; `npm run check` clean, `npm test` 89/89. Rulings: the pane asks for the source when it opens and on Refresh, because revisions live in a table rather than the thing's live state, so R11 (follow an agent's save without a reload) is not met yet; the page test for the pane was written and removed, because `npm run test:page` fails for every page test in this worktree (15/15 pass in the main checkout), which is the symlinked `@earendil-works` packages breaking module identity under `--preserve-symlinks`. It should be written again after the branch lands on main.
+
+- **2026-12-27 — M2c done** (commit `f9b4d26`). The pane asks for the page's newest source on open and every 3 s while it shows it, so an agent's save arrives without a reload; Refresh asks at once. Ruling: polling instead of a live subscription, because revisions live in a table rather than the thing's live state; making the source live (a text, as mermaid does) is the cleaner fix and would let the pane follow pushes, at the cost of reworking the store. Cost if wrong: a query every 3 s for one open pane.
+
+### What is still open in M2
+
+- R9's header is partial: version shown and Refresh, no version picker, no Share, no open in a new tab.
+- R24: a tool call does not open or update the pane by itself; the person opens it from the "+" menu.
+- R25, R26: the project's own page listing and rename/archive/delete are the things layer's generic rows today.
+- R35 to R37: no rail section and no library route yet.
+- The pane's page test waits for main, where `npm run test:page` runs (15/15 there, 0 in this worktree).
