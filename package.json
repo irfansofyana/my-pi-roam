@@ -37,6 +37,8 @@
 		"./threads/contract": "./plugins/threads/contract.ts",
 		"./threads/contract.web": "./plugins/threads/contract.web.ts",
 		"./automations/contract": "./plugins/automations/contract.ts",
-		"./kanban/contract": "./plugins/kanban/contract.ts"
+		"./kanban/contract": "./plugins/kanban/contract.ts",
+		"./artifacts/contract": "./plugins/artifacts/contract.ts",
+		"./artifacts/contract.web": "./plugins/artifacts/contract.web.ts"
 	}
 }

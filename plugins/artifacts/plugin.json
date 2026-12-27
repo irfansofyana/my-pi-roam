@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "artifacts",
+	"version": "0.1.0",
+	"title": "Artifacts",
+	"description": "Pages the agents make: opened beside the chat, edited in place, kept in the project, shared through the Pi's own sign-in.",
+	"icon": "description",
+	"requires": ["pi.harness"]
+}

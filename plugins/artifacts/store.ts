@@ -1,0 +1,231 @@
+// The Artifacts store on the server (`ArtifactsStore`): each page's revisions, keyed by its thing id, the newest kept
+// last. A revision is written once and never changed; the oldest is dropped past `REVISIONS_MAX`. All of it lives as
+// long as the thing (the kind's `deleted` clears it). It checks no caller: the things layer admits them.
+
+import { randomBytes } from "node:crypto";
+import {
+	bool,
+	EpochMs,
+	epochNow,
+	eq,
+	type FacetHost,
+	int,
+	invalid,
+	method,
+	obj,
+	opt,
+	type PiRoamPrincipal,
+	queries,
+	query,
+	str,
+	type Tx,
+} from "@earendil-works/pi-roam/v1";
+import {
+	PageId,
+	PageRead,
+	PageSource,
+	REVISIONS_MAX,
+	RevisionRow,
+	SharePin,
+	SharePublished,
+	ShareRow,
+	ShareState,
+	SOURCE_BYTES_MAX,
+} from "./contract.ts";
+import { artifactsPlugin } from "./plugin.ts";
+
+/** Every page's revisions, keyed by the page's thing id; its named queries and every write. */
+export const ArtifactsStore = artifactsPlugin.local("store", {
+	version: 1,
+	params: {},
+	members: {
+		/** Page `page`'s newest source. Refused while it has none. */
+		read: method(obj({ page: PageId }), PageRead),
+		/** Writes page `page`'s next revision; refused when `expectedVersion` is not the newest. */
+		write: method(
+			obj({
+				page: PageId,
+				source: PageSource,
+				author: str(),
+				expectedVersion: opt(int({ min: 1 })),
+			}),
+			obj({ version: int({ min: 1 }) }),
+		),
+		/** Page `page`'s revisions, the newest first. */
+		revisions: queries(RevisionRow, { ofPage: obj({ page: PageId }) }),
+		/** Makes revision `version` of page `page` current, written as a new revision. */
+		restore: method(obj({ page: PageId, version: int({ min: 1 }) }), obj({ version: int({ min: 1 }) })),
+		/** Removes a page's revisions. Safe to repeat. */
+		clear: method(obj({ page: PageId })),
+		/** Shares page `page`, pinned to `latest` or one revision; answers its slug, the same one it had. */
+		publish: method(obj({ page: PageId, pin: opt(SharePin) }), SharePublished),
+		/** Stops sharing page `page`, keeping its slug. */
+		unpublish: method(obj({ page: PageId })),
+		/** Page `page`'s share state. */
+		shareState: method(obj({ page: PageId }), ShareState),
+		/** The page a slug names, if any: what the shared route resolves. */
+		bySlug: queries(ShareRow, { one: obj({ slug: str() }) }),
+	},
+});
+
+/** One row per shared page: whether it is shared, its slug and how it is pinned. */
+const Share = artifactsPlugin.table("share", {
+	version: 1,
+	columns: { page: PageId, on: bool(), slug: str(), pin: str() },
+	key: ["page"],
+});
+
+/** One row per revision, never changed once written. The key orders a page's revisions. */
+const Revisions = artifactsPlugin.table("revisions", {
+	version: 1,
+	columns: { page: PageId, version: int(), source: str(), writtenAt: EpochMs, author: str() },
+	key: ["page", "version"],
+});
+
+/** Serves `ArtifactsStore` on `host`. */
+export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve<typeof ArtifactsStore>(ArtifactsStore, (_params, self) => {
+		const revisions = self.table(Revisions);
+		const share = self.table(Share);
+		/** Page `page`'s newest revision as stored, read in `tx` (the key's last row). */
+		const newestIn = async (tx: Tx, page: PageId) => (await tx.page(revisions, newestFirst(page), 1)).items[0];
+		return {
+			read: ({ page }, ctx) =>
+				self.tx(async (tx) => {
+					const newest = await newestIn(tx, page);
+					if (newest === undefined) throw noVersion(page);
+					return { source: newest.source, version: newest.version };
+				}, ctx),
+			write: ({ page, source, author, expectedVersion }, ctx) =>
+				self.tx(async (tx) => {
+					const newest = await newestIn(tx, page);
+					const current = newest?.version ?? 0;
+					if (expectedVersion !== undefined && expectedVersion !== current)
+						throw stale(page, expectedVersion, current);
+					checkSize(source);
+					const version = current + 1;
+					tx.put(revisions, { page, version, source, writtenAt: epochNow(), author });
+					// One row at a time: each write adds one, so at most one falls past the bound.
+					const drop = version - REVISIONS_MAX;
+					if (drop >= 1) tx.delete(revisions, { page, version: drop });
+					return { version };
+				}, ctx),
+			revisions: self.queries(
+				revisions,
+				{
+					map: ({ version, writtenAt, author, source }) => ({ version, writtenAt, author, source }),
+					reads: ["version", "writtenAt", "author", "source"],
+				},
+				{ ofPage: ({ page }: { page: PageId }) => newestFirst(page) },
+			),
+			publish: async ({ page, pin }, ctx) => {
+				const pinned = pin ?? "latest";
+				if (pinned !== "latest") {
+					const wanted = Number(pinned);
+					if (!Number.isInteger(wanted) || wanted < 1) throw pinRefused(page, pinned);
+					// A transaction holds one table: the pin is checked in a read-only one over the revisions, then the
+					// share write opens its own.
+					const exists = await self.tx(
+						async (tx) => (await tx.get(revisions, { page, version: wanted })) !== undefined,
+						ctx,
+					);
+					if (!exists) throw pinRefused(page, pinned);
+				}
+				return self.tx(async (tx) => {
+					const kept = await tx.get(share, { page });
+					const slug = kept?.slug ?? freshSlug();
+					tx.put(share, { page, on: true, slug, pin: pinned });
+					return { slug };
+				}, ctx);
+			},
+			unpublish: ({ page }, ctx) =>
+				self.tx(async (tx) => {
+					const kept = await tx.get(share, { page });
+					if (kept !== undefined) tx.put(share, { ...kept, on: false });
+					return null;
+				}, ctx),
+			shareState: ({ page }, ctx) =>
+				self.tx(async (tx) => {
+					const kept = await tx.get(share, { page });
+					return kept === undefined || !kept.on
+						? { on: false, slug: kept?.slug, pin: undefined }
+						: { on: true, slug: kept.slug, pin: kept.pin };
+				}, ctx),
+			bySlug: self.queries(
+				share,
+				{ map: ({ page, slug, pin }) => ({ page, slug, pin }), reads: ["page", "slug", "pin"] },
+				{ one: ({ slug }: { slug: string }) => query(Share).where((row) => eq(row.slug, slug)) },
+			),
+			// A transaction holds one table: the two deletes are two of them.
+			restore: ({ page, version }, ctx) =>
+				self.tx(async (tx) => {
+					const old = await tx.get(revisions, { page, version });
+					if (old === undefined) throw pinRefused(page, String(version));
+					const newest = await newestIn(tx, page);
+					const next = (newest?.version ?? 0) + 1;
+					tx.put(revisions, {
+						page,
+						version: next,
+						source: old.source,
+						writtenAt: epochNow(),
+						author: old.author,
+					});
+					const drop = next - REVISIONS_MAX;
+					if (drop >= 1) tx.delete(revisions, { page, version: drop });
+					return { version: next };
+				}, ctx),
+			clear: async ({ page }, ctx) => {
+				await self.tx(async (tx) => {
+					tx.deleteWhere(revisions, (row) => eq(row.page, page));
+					return null;
+				}, ctx);
+				await self.tx(async (tx) => {
+					tx.delete(share, { page });
+					return null;
+				}, ctx);
+				return null;
+			},
+		};
+	});
+}
+
+/** Page `page`'s revisions, the newest first: the key, the page fixed. */
+function newestFirst(page: PageId) {
+	return query(Revisions)
+		.where((row) => eq(row.page, page))
+		.orderBy((row) => row.version, "desc");
+}
+
+/** Refuses `source` past `SOURCE_BYTES_MAX` of UTF-8, saying its size. */
+function checkSize(source: string): void {
+	const bytes = Buffer.byteLength(source, "utf8");
+	if (bytes <= SOURCE_BYTES_MAX) return;
+	const mib = (bytes / (1024 * 1024)).toFixed(1);
+	throw invalid("args", `artifacts: the page is ${mib} MiB (${bytes} bytes of UTF-8); at most 4 MiB`, {});
+}
+
+/** The refusal of a save against a version the page has moved past: it names the current one. */
+function stale(page: string, wanted: number, current: number) {
+	return invalid("args", `artifacts: ${page} is at version ${current}, not ${wanted}; read it again`, {});
+}
+
+/** The refusal of a page that has no revision yet. */
+function noVersion(page: string) {
+	return invalid("args", `artifacts: ${page} has no version`, {});
+}
+
+/**
+ * A slug: twelve characters of lowercase base32 from 60 random bits. Chosen without a lookup because a transaction
+ * holds one table and a collision needs about 3e9 shared pages before it is likely.
+ */
+function freshSlug(): string {
+	const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
+	let slug = "";
+	for (const byte of randomBytes(12)) slug += alphabet[byte % 32];
+	return slug;
+}
+
+/** The refusal of a pin naming a revision the page does not have. */
+function pinRefused(page: string, pin: string) {
+	return invalid("args", `artifacts: ${page} has no revision ${pin}`, {});
+}
