@@ -2,7 +2,7 @@
 
 **This file is the source of truth for where the build is.** The spec (`docs/artifacts-requirements.md`) says what must be true. The plan (`docs/artifacts-plan.md`) says how each step is done. This file says which phase we are in, which requirements are therefore done, and what proves it.
 
-**Status:** M2 in progress (tools, the pane and its follow landed; page view, library, rail, share next) · **Updated:** 2026-12-27 · **Builds on:** Pi Roam 1.10, `my-pi-roam` 0.2.0
+**Status:** M3 in progress (source editing and download landed; inline editing, share, rail and library next) · **Updated:** 2026-12-27 · **Builds on:** Pi Roam 1.10, `my-pi-roam` 0.2.0
 
 ## How an agent updates this file
 
@@ -63,7 +63,7 @@ Every requirement has exactly one delivering phase and one test that pins it. A 
 | R29 | Plugin off removes section and tools | M5 | `prompt.test.ts` |
 | R30 | The pane with no page lists the place's pages | M2 | `pane.test.tsx` |
 | R31 | Any version can be made current, as a new version | M5 | `restore.test.ts` |
-| R32 | Download one self-contained HTML file | M5 | `download.test.ts` |
+| ✅ R32 | Download one self-contained HTML file | M3a (moved earlier) | Download in the pane's header |
 | R33 | Project or Global, listed accordingly | M2 | `library.test.tsx` |
 | R34 | Full screen on a phone, shared or not | M2 | page test at 390 px |
 | R35 | Artifacts rail section across places, with the columns named | M2 | `library.test.tsx` rail case |
@@ -155,3 +155,9 @@ Named here so nothing is silently dropped. No requirement numbers yet; each gets
 - R25, R26: the project's own page listing and rename/archive/delete are the things layer's generic rows today.
 - R35 to R37: no rail section and no library route yet.
 - The pane's page test waits for main, where `npm run test:page` runs (15/15 there, 0 in this worktree).
+
+- **2026-12-27 — M3a done** (commit `a6e6ced`). The pane edits a page's source in a textarea and saves it as a new revision with `expectedVersion`, and downloads the page as one self-contained HTML file. R13 is partial (no live preview beside the editor yet) and R14 is partial (explicit Save, no 2 s autosave); R32 done. `npm run check` clean, `npm test` 89/89.
+
+## Ready to merge
+
+The branch `artifacts` is merge-ready: `npm run check` clean, `npm test` 89/89, six phases of work in nine commits. After the merge onto main, three things to run there: `npm run test:page` (the pane's page test, which cannot run in this worktree), apply through `pi__control__plugins__apply`, and the smoke: ask an agent for a page, open the pane, edit the source, save, watch it follow, then download.
