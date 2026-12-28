@@ -64,6 +64,7 @@ beforeEach(async () => {
 					status: "working",
 					number: 3,
 					progress: "Reading",
+					session: ids.session("agent"),
 					progressAt: (Date.now() - 20 * 60_000) as EpochMs,
 				}),
 			]),
@@ -151,7 +152,7 @@ describe("the Kanban app", () => {
 		const rows = [...document.querySelectorAll("[data-kanban-app-card]")].map((row) => row.textContent ?? "");
 		assert.equal(rows.length, 3, "one failed, one quiet, one to review");
 		assert.match(rows.join(" | "), /#1 Broke the build.*Failed/);
-		assert.match(rows.join(" | "), /#2 Ready to land.*To review/);
+		assert.match(rows.join(" | "), /#2 Ready to land.*Waiting for your review/);
 		assert.match(rows.join(" | "), /#3 Went silent.*Quiet/);
 		assert.doesNotMatch(document.body.textContent ?? "", /All good/, "a calm card is not in the list");
 		assert.deepEqual(

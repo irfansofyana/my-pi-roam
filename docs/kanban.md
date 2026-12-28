@@ -23,8 +23,26 @@ reads it at its next step.
 - **Archive:** hides a card; **Show archived** reveals it and restores it.
 - **Access:** Read lets a Viewer see the board; Write creates, edits, moves, comments, archives and runs card
   lifecycle actions. Editors configure and make boards. One board per project place.
-- **Capture:** an empty board explains itself with one field, "What should be done?"; the first line becomes the title and the rest the description, and Enter adds the card. **Page:** columns scroll horizontally; clicking a card opens its panel at the `card/<id>` route, including
-  description, labels, dependencies, column picker, edit form, comments, and Start/Retry/Stop controls.
+- **Capture:** one field, on an empty board and under Backlog's **Add a card**: the first line becomes the title and the
+  rest the description, and Enter adds the card. **New card** opens the whole form.
+- **Tiles:** each card says one thing about itself, the loudest first (`lineOf` in `card-state.tsx`): failed, blocked,
+  quiet, starting, queued, waiting for review, no agent, or its agent's last progress line. The panel and the app's lists
+  use the same line. **Start** and **Retry** are on the tile.
+- **Moving by hand:** drag a card to a column, or pick one in its panel's Column field. A card with unlanded work can't be
+  dropped on Done; the Column field closes it without landing.
+- **The panel:** a card opens at the `card/<id>` route, over the columns' end; beside them in a wide pane, and instead of
+  them in a narrow one. Escape closes it. It holds the card's state, its review (answered there), its session's link,
+  description, changes, files and comments.
+
+## Day to day
+
+1. In a project, **+ New → Kanban board** (one per project). In its settings, set the base branch, setup commands,
+   checks, how many agents run at once, and whether landing stays local, is pushed or opens a pull request.
+2. Write cards into Backlog. Use **Blocked by** where order matters.
+3. **Start** a card. Its agent gets a branch, a worktree and a session; past the limit the card queues.
+4. Watch the "needs you" line on the board, or **Kanban → To do** across boards. A comment on a started card reaches its
+   agent.
+5. When a card reaches Review, open it, **Show changes**, then **Land it** or **Request changes**.
 
 ### Agent lifecycle (Phase 1, partial)
 
@@ -91,6 +109,8 @@ reads it at its next step.
   that fails stops it with its output), and whether the base is left local or pushed. A push that fails leaves the card
   landed with the failure in its progress line rather than pretending the landing failed. Merge and rebase need the
   base checked out in the project folder; they refuse with that reason instead of half-landing. Store `boards` v2.
+- **Agents may land work** (`agentsLand`, off by default): off, only a person lands and the server refuses `land` from
+  anyone else; on, an agent may land a card that is in Review. Only a person may turn it on.
 - Landing runs one card at a time per tick and per repository, so two boards sharing a repository never land at once.
 
 ### Changes (partial)
@@ -121,12 +141,18 @@ travels cut at 200 KB; the file list stays whole. Line notes and the agent's `no
   folder, removes the worktree and branch, records the landed commit and moves the card to Done.
 - Landing errors keep the card in Review with the Git error stored as its problem.
 
+## Known gaps
+
+- A session whose run fails (no model chosen, a provider error) leaves its card looking busy until it goes quiet after
+  15 minutes: a plugin can't read a session's run state yet.
+- **Agents may land work** guards the board's own `land`. An agent with a shell on the machine can still run Git there.
+- Moving a card from Review to Done with the Column field, or archiving it, leaves its worktree and branch behind.
+
 ## Pending todos
 
 ### Phase 1 hardening
 
 - Detect stalled/failed/stopped cards from session state, show the state and release working slots for queued cards.
-- Handle Stop racing an in-flight start job.
 - Archive cleanup: stop the session, ask keep/discard when unlanded work exists, remove worktree/branch safely.
 - Recover worktrees/branches with missing sessions and orphan worktrees; add engine tests for start/stop/queue edges.
 - Personal-card/responsible UI polish, Threads **Open card** menu action and card-state words.
@@ -136,7 +162,7 @@ travels cut at 200 KB; the file list stays whole. Line notes and the agent's `no
 - Cross-board **To do** view, standalone Kanban app and Home tile; list requests waiting for me, failed/stalled cards,
   failed landings and cards assigned to me.
 - Landing settings and behavior: `checks`, landing shape (`squash`/`merge`/`rebase`), publish mode (`local`/push/PR),
-  `agentsLand`, `archiveSessions`; run checks, retry base movement, refuse overlapping project-folder edits, `land` tool.
+  `archiveSessions`; run checks, retry base movement, refuse overlapping project-folder edits, `land` tool.
 - Review polish: withdraw/settle on move/archive/decline/closed; consistent answer across Board/Inbox/To do; tests for
   `ready`, review answers, request-changes delivery, landing success/failure/conflict, and `finish` rules.
 - **Phase 2B (not started):** changes diff page (uncommitted + branch, file tree, unified/side-by-side, large/binary

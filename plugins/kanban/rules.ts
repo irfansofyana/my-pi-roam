@@ -20,6 +20,33 @@ export function stageOf(statuses: readonly Status[], id: string): Stage | undefi
 	return statuses.find((status) => status.id === id)?.stage;
 }
 
+/**
+ * Whether a working card's agent has gone quiet: it has one (a session, or a start under way) and its progress line has
+ * not moved for `QUIET_MS`. A card nobody works on — stopped, or moved there by hand — is idle, never quiet.
+ */
+export function isQuiet(card: Card, statuses: readonly Status[], at: number): boolean {
+	return (
+		!card.archived &&
+		card.problem === null &&
+		(card.session !== null || card.job !== null) &&
+		stageOf(statuses, card.status) === "working" &&
+		card.progressAt !== null &&
+		at - card.progressAt > QUIET_MS
+	);
+}
+
+/** Whether a working card has no agent on it: stopped, or moved there by hand. */
+export function isIdle(card: Card, statuses: readonly Status[]): boolean {
+	return (
+		!card.archived &&
+		card.worker === "agent" &&
+		card.problem === null &&
+		card.session === null &&
+		card.job === null &&
+		stageOf(statuses, card.status) === "working"
+	);
+}
+
 /** Whether a card's column is in the Done stage. */
 export function isDone(card: Card, statuses: readonly Status[]): boolean {
 	return stageOf(statuses, card.status) === "done";
@@ -95,13 +122,7 @@ export function stewardNeeds(cards: readonly Card[], statuses: readonly Status[]
 	const active = cards.filter((card) => !card.archived);
 	return {
 		failed: active.filter((card) => card.problem !== null),
-		quiet: active.filter(
-			(card) =>
-				card.problem === null &&
-				stageOf(statuses, card.status) === "working" &&
-				card.progressAt !== null &&
-				at - card.progressAt > QUIET_MS,
-		),
+		quiet: active.filter((card) => isQuiet(card, statuses, at)),
 		review: active.filter((card) => card.problem === null && stageOf(statuses, card.status) === "review"),
 	};
 }
@@ -115,6 +136,7 @@ export function stewardBrief(
 	statuses: readonly Status[],
 	cards: readonly Card[],
 	at: number,
+	agentsLand: boolean,
 ): string {
 	const needs = stewardNeeds(cards, statuses, at);
 	const lines: string[] = [`Board ${board} needs you.`];
@@ -127,10 +149,16 @@ export function stewardBrief(
 	};
 	say("Failed", needs.failed, "read each with `card`, comment what you find, `start` it again or ask the person");
 	say("Quiet", needs.quiet, "a working card has not moved; `card` to read it, comment, then `block` or `finish` it");
-	say("To review", needs.review, "read `card` and the review request; `land` it or comment what to change");
+	say(
+		"To review",
+		needs.review,
+		agentsLand
+			? "read `card` and the review request; `land` it or comment what to change"
+			: "a person lands these; leave them where they are, and comment only what would help the person decide",
+	);
 	lines.push(
 		"",
-		"Use the board's tools: `cards`, `card`, `start`, `land`, `comment`, `move`, `ready`, `finish`. Say what you did in one short message to the person; do nothing a person should decide.",
+		`Use the board's tools: \`cards\`, \`card\`, \`start\`, ${agentsLand ? "`land`, " : ""}\`comment\`, \`move\`, \`ready\`, \`finish\`. Say what you did in one short message to the person; do nothing a person should decide.`,
 	);
 	return lines.join("\n");
 }

@@ -1,10 +1,10 @@
 // Live-ish lifecycle smoke: a real local Git repository and project, a started card, and the server engine creates
 // the card's worktree and session. This runs on the test server (no real model turn), so it verifies the durable
-// start path without waiting for an agent answer.
+// start path without waiting for an agent answer, then the card's changes and its landing.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -26,7 +26,7 @@ before(async () => {
 	execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
 	execFileSync("git", ["config", "user.email", "smoke@example.com"], { cwd: repo });
 	execFileSync("git", ["config", "user.name", "Smoke"], { cwd: repo });
-	await import("node:fs/promises").then(({ writeFile }) => writeFile(join(repo, "README.md"), "smoke\n", "utf8"));
+	await writeFile(join(repo, "README.md"), "smoke\n", "utf8");
 	execFileSync("git", ["add", "README.md"], { cwd: repo });
 	execFileSync("git", ["commit", "-q", "-m", "first"], { cwd: repo });
 	t = await testServer({ plugins: [ROOT] }, context);
@@ -40,7 +40,7 @@ after(async () => {
 	}
 });
 
-it("starts a card: creates the worktree and the card session", async () => {
+it("starts a card in a worktree and session of its own, shows its changes and lands them", async () => {
 	const store = await thingsStore(t.host, context);
 	const ann = await person(t, { name: "Ann", in: [store.pi], role: "editor" }, context);
 	const client = await t.client(ann, context);
@@ -72,4 +72,29 @@ it("starts a card: creates the worktree and the card session", async () => {
 	const info = await stat(current.worktree);
 	assert.equal(info.isDirectory(), true);
 	assert.match(current.branch, /^card\//);
+
+	// What the page's Show changes and Land ask of the server, on the machine: neither ran while each looked its
+	// registries up inside the method.
+	const worktree = current.worktree;
+	await writeFile(join(worktree, "limiter.txt"), "sixty a minute\n", "utf8");
+	await assert.rejects(ref.land!({ card: card.id }, context), /uncommitted/);
+	execFileSync("git", ["add", "limiter.txt"], { cwd: worktree });
+	execFileSync("git", ["commit", "-q", "-m", "limit"], { cwd: worktree });
+	const changes = await ref.changes!({ card: card.id }, context);
+	assert.deepEqual(
+		changes.files.map((file) => file.path),
+		["limiter.txt"],
+	);
+	assert.match(changes.patch, /\+sixty a minute/);
+	// The card's own agent: refused until a person lets agents land, then it lands what was offered for review.
+	const agent = await t.client({ kind: "worker", session: current.session }, context);
+	const asAgent = await agent.get(BoardKind.contract, { workspace: current.session as never, thing: board }, context);
+	await assert.rejects(asAgent.land!({ card: card.id }, context), /agents may not land work/);
+	await ref.configure!({ agentsLand: true }, context);
+	await assert.rejects(asAgent.land!({ card: card.id }, context), /only a card in Review/);
+	await ref.move!({ card: card.id, status: "review" }, context);
+	const landed = await asAgent.land!({ card: card.id }, context);
+	assert.equal(landed.status, "done");
+	assert.equal(landed.worktree, "");
+	assert.equal(await readFile(join(repo, "limiter.txt"), "utf8"), "sixty a minute\n");
 });

@@ -61,9 +61,8 @@ export const FIRST_STATUSES: readonly Status[] = [
 	{ id: "done", name: "Done", stage: "done" },
 ];
 
-/** A board's settings, changed by people who may configure the board. */
+/** @deprecated The settings as version 2 wrote them; frozen for the boards table's history. */
 export const ConfigV2 = obj({
-	/** @deprecated The settings as version 2 wrote them; frozen for the boards table's history. */
 	/** How a card joins the base: one squashed commit, a merge commit, or its own commits replayed on it. */
 	shape: oneOf("squash", "merge", "rebase"),
 	/** Commands run in the card's worktree before it lands; the first that fails stops the landing. */
@@ -82,7 +81,32 @@ export const ConfigV2 = obj({
 	paused: bool(),
 });
 
+/** @deprecated The settings as version 4 wrote them; frozen for the boards table's history. */
+export const ConfigV4 = obj({
+	/** Whether a board session of its own watches the board and works what needs attention. */
+	steward: bool(),
+	/** How a card joins the base: one squashed commit, a merge commit, or its own commits replayed on it. */
+	shape: oneOf("squash", "merge", "rebase"),
+	/** Commands run in the card's worktree before it lands; the first that fails stops the landing. */
+	checks: arr(str({ min: 1, max: 2_000 }), { max: 20 }),
+	/** Land in the local base only, or push the base to its remote after landing. */
+	publish: oneOf("local", "push", "pr"),
+	/** The branch work bases on and lands in; empty: the repository's default. */
+	base: str({ max: 200 }),
+	/** Where worktrees go, relative to the repository or a full path. */
+	worktrees: str({ min: 1, max: 1_000 }),
+	/** Commands run in a new worktree before its agent starts. */
+	setup: arr(str({ min: 1, max: 2_000 }), { max: 20 }),
+	/** How many of the board's agents may hold a work slot at once. */
+	atOnce: int({ min: 1, max: 50 }),
+	/** Nothing new starts and running agents are stopped. */
+	paused: bool(),
+});
+
+/** A board's settings, changed by people who may configure the board. */
 export const Config = obj({
+	/** Whether an agent may land a card waiting in Review by itself; otherwise only a person's answer lands work. */
+	agentsLand: bool(),
 	/** Whether a board session of its own watches the board and works what needs attention. */
 	steward: bool(),
 	/** How a card joins the base: one squashed commit, a merge commit, or its own commits replayed on it. */
@@ -130,6 +154,7 @@ export type Config = Static<typeof Config>;
 
 /** A new board's settings. */
 export const FIRST_CONFIG: Config = {
+	agentsLand: false,
 	steward: false,
 	shape: "squash",
 	checks: [],
@@ -155,6 +180,7 @@ export const ConfigV1 = obj({
 
 /** What `configure` changes: fields left out stay. */
 export const ConfigChange = obj({
+	agentsLand: opt(bool()),
 	shape: opt(oneOf("squash", "merge", "rebase")),
 	checks: opt(arr(str({ min: 1, max: 2_000 }), { max: 20 })),
 	publish: opt(oneOf("local", "push", "pr")),

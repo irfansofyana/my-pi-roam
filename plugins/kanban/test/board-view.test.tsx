@@ -13,7 +13,7 @@ import {
 	standInValue,
 } from "@earendil-works/pi-roam/v1/testing/page";
 import { PageView, usePageView } from "@earendil-works/pi-roam/v1/web";
-import { waitFor } from "@testing-library/dom";
+import { fireEvent, waitFor } from "@testing-library/dom";
 import threadsWeb from "../../threads/web.tsx";
 import {
 	BoardKind,
@@ -70,6 +70,8 @@ let page: PageStandIns;
 let dropped: string[] = [];
 let cards: StandInValue<Card[]>;
 let created: Card[];
+/** Every start, stop and land the page asked for, as `method card`. */
+let asked: string[] = [];
 
 /** Replaces one card in the stand-in's list. */
 function replace(next: Card): Card {
@@ -80,6 +82,7 @@ function replace(next: Card): Card {
 beforeEach(async () => {
 	dropped = [];
 	created = [];
+	asked = [];
 	const statuses = standInValue<Status[]>([...FIRST_STATUSES]);
 	const config = standInValue<Config>(FIRST_CONFIG);
 	cards = standInValue<Card[]>([
@@ -157,7 +160,10 @@ beforeEach(async () => {
 							],
 						});
 					},
-					start: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
+					start: async ({ card: id }) => {
+						asked.push(`start ${id}`);
+						return cards.value.find((each) => each.id === id)!;
+					},
 					changes: async () => ({
 						branch: "card/7-with-changes",
 						base: "main",
@@ -205,7 +211,10 @@ beforeEach(async () => {
 					],
 					attachmentPart: async () => "",
 					reviews: async () => [],
-					land: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
+					land: async ({ card: id }) => {
+						asked.push(`land ${id}`);
+						return cards.value.find((each) => each.id === id)!;
+					},
 					finish: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
 					ready: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
 					progress: async ({ card: id, text }) =>
@@ -348,6 +357,7 @@ describe("the board page", () => {
 				title: "Went silent",
 				status: "working",
 				progress: "Reading files",
+				session: ids.session("agent"),
 				progressAt: (Date.now() - 20 * 60_000) as EpochMs,
 			}),
 			card({ id: "c3", number: 3, title: "Ready to land", status: "review" }),
@@ -377,6 +387,7 @@ describe("the board page", () => {
 				title: "Slow one",
 				status: "working",
 				progress: "Reading files",
+				session: ids.session("agent"),
 				progressAt: (Date.now() - 20 * 60_000) as EpochMs,
 			}),
 		]);
@@ -399,5 +410,69 @@ describe("the board page", () => {
 		assert.ok(document.querySelector("[data-kanban-archive]") === null, "no Archive button");
 		assert.ok(document.querySelector("[data-kanban-comment-input]") === null, "no comment form");
 		assert.deepEqual(page.errors, []);
+	});
+
+	it("starts a card from its tile, and offers Start again on a stopped one", async () => {
+		cards.set([card(), card({ id: "c2", number: 2, title: "Stopped", status: "working", progress: "Stopped" })]);
+		await page.screen.findByText("Stopped");
+		await page.user.click(document.querySelector("[data-kanban-tile-start='c1']")!);
+		await waitFor(() => assert.deepEqual(asked, ["start c1"]));
+		assert.match(document.querySelector("[data-kanban-card='c2']")?.textContent ?? "", /No agent working/);
+		await page.user.click(document.querySelector("[data-kanban-card='c2']")!);
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-start]") !== null, "Start is back"));
+		assert.equal(document.querySelector("[data-kanban-stop]"), null, "nothing to stop");
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("takes a queued card out of the queue, and does not offer to start it twice", async () => {
+		cards.set([card({ autoStart: true, progress: "Queued" })]);
+		await waitFor(() => assert.match(document.body.textContent ?? "", /Queued: starts when an agent is free/));
+		assert.equal(document.querySelector("[data-kanban-tile-start]"), null);
+		await page.user.click(document.querySelector("[data-kanban-card='c1']")!);
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-unqueue]") !== null));
+		assert.equal(document.querySelector("[data-kanban-start]"), null);
+	});
+
+	it("lands a card again after a failed landing, never restarts it", async () => {
+		cards.set([
+			card({ status: "review", worktree: "/tmp/w", branch: "card/1", problem: "The checks failed\nline two" }),
+		]);
+		await waitFor(() => assert.match(document.body.textContent ?? "", /The checks failed/));
+		await page.user.click(document.querySelector("[data-kanban-card='c1']")!);
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-land]") !== null, "landing is offered"));
+		assert.equal(document.querySelector("[data-kanban-start]"), null, "starting is not");
+		await page.user.click(document.querySelector("[data-kanban-land]")!);
+		await waitFor(() => assert.deepEqual(asked, ["land c1"]));
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("moves a dragged card, and refuses dropping unlanded work on Done", async () => {
+		cards.set([card(), card({ id: "c2", number: 2, title: "Unlanded", status: "review", worktree: "/tmp/w" })]);
+		await page.screen.findByText("Unlanded");
+		const drag = async (id: string, column: string) => {
+			const tile = document.querySelector(`[data-kanban-card='${id}']`)!.parentElement!;
+			const dataTransfer = { effectAllowed: "", setData: () => undefined };
+			fireEvent.dragStart(tile, { dataTransfer });
+			await waitFor(() => assert.ok(tile.hasAttribute("data-dragging")));
+			const target = document.querySelector(`[data-kanban-column='${column}']`)!;
+			fireEvent.dragOver(target, { dataTransfer });
+			fireEvent.drop(target, { dataTransfer });
+		};
+		await drag("c1", "working");
+		await waitFor(() => assert.equal(cards.value[0]?.status, "working"));
+		await drag("c2", "done");
+		await waitFor(() => assert.match(document.body.textContent ?? "", /#2 has work that is not landed yet/));
+		assert.equal(cards.value[1]?.status, "review");
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("filters the columns, and closes the open card with Escape", async () => {
+		await page.screen.findByText("First card");
+		await page.user.type(document.querySelector("[data-kanban-filter]")!, "blocked");
+		await waitFor(() => assert.equal(document.querySelector("[data-kanban-card='c1']"), null));
+		await page.user.click(document.querySelector("[data-kanban-card='c2']")!);
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-card-panel='c2']") !== null));
+		await page.user.keyboard("{Escape}");
+		await waitFor(() => assert.equal(document.querySelector("[data-kanban-card-panel]"), null));
 	});
 });

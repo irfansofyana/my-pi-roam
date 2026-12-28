@@ -10,14 +10,7 @@ import {
 	type PiRoamPrincipal,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
-import {
-	ServerRuntime,
-	serveRequestTypes,
-	Things,
-	Things as ThingsContract,
-	thingServer,
-} from "@earendil-works/pi-roam/v1/server";
-import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
+import { ServerRuntime, serveRequestTypes, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	ATTACHMENT_BYTES_MAX,
@@ -38,8 +31,7 @@ import {
 	Review,
 	type Status,
 } from "./contract.ts";
-import { landCard, projectLocation, runOn, serveEngine } from "./engine.ts";
-import { baseBranch, changesOf, repoOf } from "./git.ts";
+import { serveEngine } from "./engine.ts";
 import {
 	cleanLabels,
 	dependencyGraph,
@@ -50,6 +42,7 @@ import {
 	unfinishedBlockers,
 } from "./rules.ts";
 import { KanbanStore, type Store, serveStore } from "./store.ts";
+import { KanbanWork, serveWork } from "./work.ts";
 
 /** A plain snapshot of `card`, safe to keep after its write commits. */
 function copyCard(card: Card): Card {
@@ -110,11 +103,14 @@ function checkBlockers(cards: readonly Card[], card: string | undefined, blocked
 export default defineFacet((host, self) => {
 	serveStore(host);
 	serveRequestTypes(self, [Review]);
+	serveWork(host);
 	serveEngine(host);
 	thingServer(host, BoardKind, {
 		implement: ({ thing, workspace, caller, self }) => {
 			const board = thing as BoardId;
 			const store: Store = self.get(KanbanStore, {});
+			// Taken here, never in a method: a registry is given only while the board is made.
+			const runtime = self.registry(ServerRuntime);
 			const boardLive = self.liveQuery(store.boards.one, { board }, { first: 1 });
 			const cardsLive = self.liveQuery(store.cards.ofBoard, { board }, { first: 100_000 });
 
@@ -222,7 +218,14 @@ export default defineFacet((host, self) => {
 						}
 					}
 					return save(
-						{ ...before, status: target.id, order: orderAtEnd(cards, target.id), updatedAt: epochNow() },
+						{
+							...before,
+							status: target.id,
+							order: orderAtEnd(cards, target.id),
+							// Only Backlog holds a queue: a card moved out of it is no longer waiting for room.
+							autoStart: target.stage === "backlog" && before.autoStart,
+							updatedAt: epochNow(),
+						},
 						ctx,
 					);
 				},
@@ -304,7 +307,22 @@ export default defineFacet((host, self) => {
 					).length;
 					const now = epochNow();
 					if (busy >= row.config.atOnce) {
-						return save({ ...before, autoStart: true, updatedAt: now }, ctx);
+						// The queue is filled from Backlog alone, so a stopped or failed card waits there: left in its
+						// working column it would say Queued and never start.
+						const backlog = targetStatus(row.statuses, undefined);
+						return save(
+							{
+								...before,
+								status: backlog.id,
+								order: stage === "backlog" ? before.order : orderAtEnd(cards, backlog.id),
+								autoStart: true,
+								problem: null,
+								progress: "Queued",
+								progressAt: null,
+								updatedAt: now,
+							},
+							ctx,
+						);
 					}
 					const working = row.statuses.find((status) => status.stage === "working");
 					if (working === undefined) throw invalid("args", "kanban: the board has no In progress column");
@@ -443,40 +461,28 @@ export default defineFacet((host, self) => {
 					return rows.filter((row) => row.board === board).reverse();
 				},
 				land: async ({ card: id }, ctx) => {
-					const runtime = self.registry(ServerRuntime);
-					const keep = self.registry(MachineConnections);
 					const row = await boardRow(ctx);
-					const stored = await store.card({ board, card: id }, ctx);
-					if (stored === null) throw invalid("args", "kanban: no such card");
-					const things = await runtime.value.host.root(async (root) => root.get(ThingsContract, {}), ctx);
-					const landed = await landCard(things, keep.value, row, stored, ctx);
-					// The landing read the card before the merge; its own fields go over the card as it stands now, so a
-					// comment or edit made while the merge ran survives.
-					const fresh = await store.card({ board, card: id }, ctx);
-					if (fresh !== null) {
-						await store.putCard(
-							{
-								board,
-								card: id,
-								body: {
-									...fresh.body,
-									status: landed.status,
-									progress: landed.progress,
-									progressAt: landed.progressAt,
-									problem: landed.problem,
-									job: landed.job,
-									session: landed.session,
-									branch: landed.branch,
-									worktree: landed.worktree,
-									baseCommit: landed.baseCommit,
-									updatedAt: landed.updatedAt,
-								},
-								expectedRev: fresh.rev,
-							},
-							ctx,
-						);
+					// Checked here and not in the tool: whoever is no person lands only where the board says agents may, and
+					// only work that was offered for review.
+					if (caller.kind !== "person") {
+						if (!row.config.agentsLand) {
+							throw invalid(
+								"args",
+								"kanban: agents may not land work on this board; offer it with `ready`, and a person lands it",
+							);
+						}
+						const stored = await store.card({ board, card: id }, ctx);
+						if (stored === null) throw invalid("args", "kanban: no such card");
+						if (stageOf(row.statuses, stored.body.status) !== "review") {
+							throw invalid("args", "kanban: an agent lands only a card in Review; offer it with `ready` first");
+						}
 					}
-					return landed;
+					return copyCard(
+						await runtime.value.host.root(
+							async (root) => (await root.get(KanbanWork, {})).land({ board, card: id }, root),
+							ctx,
+						),
+					);
 				},
 				beginAttachment: async ({ card: id, name, type, size, checksum }, ctx) => {
 					await boardRow(ctx);
@@ -530,24 +536,11 @@ export default defineFacet((host, self) => {
 					return store.attachmentPart({ board, attachment, part }, ctx);
 				},
 				changes: async ({ card: id }, ctx) => {
-					const runtime = self.registry(ServerRuntime);
-					const keep = self.registry(MachineConnections);
-					const row = await boardRow(ctx);
-					const card = cardOf(await store.cardsNow({ board }, ctx), id);
-					if (card.worktree === "") throw invalid("args", "kanban: this card has no worktree yet");
-					return runtime.value.host.root(async (root) => {
-						const location = await projectLocation(row.workspace, root);
-						if (location === null) {
-							throw invalid("args", "kanban: the project has no folder in its Session defaults");
-						}
-						const things = await root.get(ThingsContract, {});
-						const run = await runOn(things, keep.value, row.workspace, location.machine, root);
-						const repo = await repoOf(run, location.folder);
-						if (repo === undefined) throw invalid("args", "kanban: the project folder is not a Git repository");
-						const base = await baseBranch(run, repo, row.config.base);
-						const changes = await changesOf(run, card.worktree, base);
-						return { ...changes, files: [...changes.files] };
-					}, ctx);
+					await boardRow(ctx);
+					return runtime.value.host.root(
+						async (root) => (await root.get(KanbanWork, {})).changes({ board, card: id }, root),
+						ctx,
+					);
 				},
 
 				configure: async (change: ConfigChange, ctx) => {
@@ -555,6 +548,9 @@ export default defineFacet((host, self) => {
 					const worktrees = change.worktrees?.trim();
 					if (worktrees !== undefined && worktrees === "")
 						throw invalid("args", "kanban: the worktree folder cannot be empty");
+					if (change.agentsLand === true && caller.kind !== "person") {
+						throw invalid("args", "kanban: only a person may let agents land work");
+					}
 					// Every field the change names is merged; a field left out stays as it was.
 					const config = {
 						...row.config,
@@ -571,6 +567,7 @@ export default defineFacet((host, self) => {
 							: { checks: change.checks.map((line) => line.trim()).filter(Boolean) }),
 						...(change.publish === undefined ? {} : { publish: change.publish }),
 						...(change.steward === undefined ? {} : { steward: change.steward }),
+						...(change.agentsLand === undefined ? {} : { agentsLand: change.agentsLand }),
 					};
 					const saved = await store.putBoard({ board, config, statuses: row.statuses }, ctx);
 					return saved.config;

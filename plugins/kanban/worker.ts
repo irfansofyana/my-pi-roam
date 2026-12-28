@@ -303,7 +303,7 @@ function start() {
 function land() {
 	return defineTool({
 		name: "land",
-		description: `Lands a card's committed work on the base, through the board's checks and landing shape (${BOARD_FROM}). Answers the card, landed or with the reason it could not be.`,
+		description: `Lands a card in Review on the base, where the board's settings let agents land work, through the board's checks and landing shape (${BOARD_FROM}). Answers the card, landed or with the reason it could not be.`,
 		parameters: obj({ ...BOARD_ARG, card: CardId }),
 		structuredOutputSchema: obj({ landed: str() }),
 		execute: async ({ board, card }, _api, context) => {

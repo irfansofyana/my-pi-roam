@@ -1,25 +1,23 @@
 // The Kanban app: every board the person can reach, each with what needs them, so a person picks the board that is
 // asking rather than opening chats. Computed from the boards themselves, never stored.
 
-import { Heading } from "@earendil-works/elanor-react";
+import { Heading, Text } from "@earendil-works/elanor-react";
 import { PI_WORKSPACE, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	type AppProps,
 	type RouteShape,
-	useAction,
 	useLinks,
 	useMessages,
-	useRequest,
 	useRolePlaces,
 	useThing,
 	useThings,
-	ViewColumn2Icon,
 } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useState } from "react";
 import styles from "./board.module.css";
+import { lineOf, StateLine } from "./card-state.tsx";
 import { type BoardId, BoardKind, BoardView, type Card, KanbanApp, type Status } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { QUIET_MS, stageOf } from "./rules.ts";
+import { ReviewAnswer, useReviews } from "./review.tsx";
+import { stageOf, stewardNeeds } from "./rules.ts";
 import { useNow } from "./use-now.ts";
 
 /** Which section of the app shows: what needs a person, every board, or what runs now. */
@@ -104,17 +102,19 @@ export function KanbanAppPage({ root, route }: AppProps<AppSection>) {
 			</nav>
 			<div className={styles.appBody}>
 				<header className={styles.appHead}>
-					<ViewColumn2Icon />
-					<Heading level={2} size={3}>
+					<Heading level={2} size={4}>
 						{t(SECTION_TITLE[section.kind])}
 					</Heading>
+					<Text className={styles.meta}>{t(SECTION_ABOUT[section.kind])}</Text>
 				</header>
 				<ul className={styles.appList}>
 					{listed.map((place) => (
 						<PlaceBoards key={place.workspace} mode={section.kind} place={place} />
 					))}
-					{section.kind === "todo" ? <li className={styles.appHint}>{t("todoEmpty")}</li> : null}
-					{section.kind === "running" ? <li className={styles.appHint}>{t("runningEmpty")}</li> : null}
+					<li className={styles.appHint}>
+						<strong>{t(SECTION_EMPTY[section.kind])}</strong>
+						{section.kind === "todo" || section.kind === "boards" ? <span>{t("appEmpty")}</span> : null}
+					</li>
 				</ul>
 			</div>
 		</div>
@@ -177,6 +177,7 @@ function BoardCards({
 	const at = useNow();
 	const statuses = hold.kind === "ready" ? hold.held.data.statuses : [];
 	const cards = hold.kind === "ready" ? hold.held.data.cards : [];
+	const lines = new Map(cards.map((card) => [card.id, lineOf(card, cards, statuses, at, t)]));
 	const shown =
 		mode === "running"
 			? cards.filter(
@@ -190,7 +191,7 @@ function BoardCards({
 				{t("boardIn", name)}
 			</li>
 			{shown.map((card) => (
-				<li className={styles.appRow} data-kanban-app-card={card.id} key={card.id}>
+				<li className={styles.appRow} data-kanban-app-card={card.id} data-kanban-app-row="" key={card.id}>
 					<a
 						className={styles.appRowLink}
 						href={links.href(
@@ -198,16 +199,39 @@ function BoardCards({
 							{ kind: "view", view: BoardView, piece: ["card", card.id] },
 						)}
 					>
-						#{card.number} {card.title}
+						<span className={styles.cardNumber}>#{card.number}</span> {card.title}
 					</a>
-					<span className={styles.appCounts}>
-						{mode === "running" ? card.progress : whyOf(card, statuses, at, t)}
-					</span>
+					<RowLine line={lines.get(card.id)} />
 				</li>
 			))}
 		</>
 	);
 }
+
+/** A card's own line at the end of its row. */
+function RowLine({ line }: { readonly line: ReturnType<typeof lineOf> }) {
+	return <span className={styles.appCounts}>{line === undefined ? null : <StateLine line={line} />}</span>;
+}
+
+/** What each section is for, under its heading. */
+const SECTION_ABOUT = {
+	todo: "aboutTodo",
+	boards: "aboutBoards",
+	running: "aboutRunning",
+	inbox: "aboutInbox",
+	sessions: "aboutSessions",
+	orchestrator: "aboutOrchestrator",
+} as const;
+
+/** What each section says when it lists nothing. */
+const SECTION_EMPTY = {
+	todo: "todoEmpty",
+	boards: "boardsEmpty",
+	running: "runningEmpty",
+	inbox: "inboxEmpty",
+	sessions: "sessionsEmpty",
+	orchestrator: "orchestratorEmpty",
+} as const;
 
 /** Each section's heading in the reader's language. */
 const SECTION_TITLE = {
@@ -230,63 +254,40 @@ function BoardInbox({
 	readonly name: string;
 }) {
 	const { t } = useMessages(messages);
-	const hold = useThing(BoardKind, workspace, board, ["cards"]);
-	const read = hold.kind === "ready" ? hold.held.can.read : undefined;
-	const action = useAction(read);
-	const [rows, setRows] = useState<readonly ReviewRow[]>([]);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: the reviews follow the board.
-	useEffect(() => {
-		if (read === undefined) return;
-		void (async () => {
-			const done = await action.overlap((ctx) => read.reviews({}, ctx));
-			if (done.kind === "done") setRows(done.value);
-		})();
-	}, [board, read]);
-	if (rows.length === 0) return null;
+	const hold = useThing(BoardKind, workspace, board, ["statuses", "cards"]);
 	const cards = hold.kind === "ready" ? hold.held.data.cards : [];
+	const statuses = hold.kind === "ready" ? hold.held.data.statuses : [];
+	const rows = useReviews(
+		hold.kind === "ready" ? hold.held.can.read : undefined,
+		cards.filter((card) => stageOf(statuses, card.status) === "review"),
+	);
+	if (rows === undefined || rows.length === 0) return null;
 	return (
 		<>
 			<li className={styles.appGroup} data-kanban-app-group={board as string}>
 				{t("boardIn", name)}
 			</li>
-			{rows.map((row) => (
-				<ReviewRequest
-					card={cards.find((each) => each.id === row.card)}
-					key={row.request}
-					request={row.request}
-					summary={row.summary}
-				/>
-			))}
+			{rows.map((row) => {
+				const card = cards.find((each) => each.id === row.card);
+				return (
+					<li
+						className={styles.reviewBox}
+						data-kanban-app-review={row.request}
+						data-kanban-app-row=""
+						key={row.request}
+					>
+						<ReviewAnswer
+							otherwise={
+								<span className={styles.appRowName}>
+									{card === undefined ? row.summary : `#${card.number} ${card.title}`}
+								</span>
+							}
+							request={row.request}
+						/>
+					</li>
+				);
+			})}
 		</>
-	);
-}
-
-/** A review row as the board answers it. */
-type ReviewRow = { readonly card: string; readonly request: string; readonly summary: string; readonly tests: string };
-
-/** One review request, drawn by whatever form the plugin registered for it. */
-function ReviewRequest({
-	request,
-	summary,
-	card,
-}: {
-	readonly request: string;
-	readonly summary: string;
-	readonly card: Card | undefined;
-}) {
-	const one = useRequest(request as never);
-	const title = card === undefined ? summary : `#${card.number} ${card.title}`;
-	if (!one.supported || one.failed || one.shown === undefined || one.shown.outcome !== null) {
-		return (
-			<li className={styles.appRow} data-kanban-app-review={request}>
-				<span className={styles.appRowName}>{title}</span>
-			</li>
-		);
-	}
-	return (
-		<li className={styles.appReview} data-kanban-app-review={request}>
-			{one.renderForm()}
-		</li>
 	);
 }
 
@@ -302,6 +303,7 @@ function BoardSessions({
 }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
+	const now = useNow();
 	const read = useThing(BoardKind, workspace, board, ["statuses", "cards"]);
 	const cards = read.kind === "ready" ? read.held.data.cards : [];
 	const statuses = read.kind === "ready" ? read.held.data.statuses : [];
@@ -315,14 +317,14 @@ function BoardSessions({
 				{t("boardIn", name)}
 			</li>
 			{shown.map((card) => (
-				<li className={styles.appRow} data-kanban-app-session={card.id} key={card.id}>
+				<li className={styles.appRow} data-kanban-app-row="" data-kanban-app-session={card.id} key={card.id}>
 					<a
 						className={styles.appRowLink}
 						href={links.href({ kind: "workspace", workspace: card.session as never })}
 					>
-						#{card.number} {card.title}
+						<span className={styles.cardNumber}>#{card.number}</span> {card.title}
 					</a>
-					<span className={styles.appCounts}>{card.progress}</span>
+					<RowLine line={lineOf(card, cards, statuses, now, t)} />
 				</li>
 			))}
 		</>
@@ -350,7 +352,7 @@ function BoardSteward({
 			<li className={styles.appGroup} data-kanban-app-group={board as string}>
 				{t("boardIn", name)}
 			</li>
-			<li className={styles.appRow} data-kanban-app-steward={board as string}>
+			<li className={styles.appRow} data-kanban-app-row="" data-kanban-app-steward={board as string}>
 				<span className={styles.appRowName}>
 					{read.held.data.config.steward ? t("stewardWatches") : t("stewardNone")}
 				</span>
@@ -365,30 +367,10 @@ function BoardSteward({
 	);
 }
 
-/** One short reason a card is in the To do list. */
-function whyOf(
-	card: Card,
-	statuses: readonly Status[],
-	at: number,
-	t: (key: "whyFailed" | "whyReview" | "whyQuiet") => string,
-): string {
-	if (card.problem !== null) return t("whyFailed");
-	if (stageOf(statuses, card.status) === "review") return t("whyReview");
-	if (card.progressAt !== null && at - card.progressAt > QUIET_MS) return t("whyQuiet");
-	return "";
-}
-
-/** The cards a person has to act on: failures, silenced agents and work to land. */
+/** The cards a person has to act on: failures first, then silenced agents, then work to land. */
 export function needsCards(cards: readonly Card[], statuses: readonly Status[], at: number): readonly Card[] {
-	return cards.filter(
-		(card) =>
-			!card.archived &&
-			(card.problem !== null ||
-				stageOf(statuses, card.status) === "review" ||
-				(stageOf(statuses, card.status) === "working" &&
-					card.progressAt !== null &&
-					at - card.progressAt > QUIET_MS)),
-	);
+	const needs = stewardNeeds(cards, statuses, at);
+	return [...needs.failed, ...needs.quiet, ...needs.review];
 }
 
 /** One board's row: its name, its place, and what it needs. */
@@ -410,7 +392,7 @@ function BoardRow({
 	const needs = hold.kind === "ready" ? needsOf(hold.held.data.cards, hold.held.data.statuses, now) : undefined;
 	const total = needs === undefined ? 0 : needs.failed + needs.quiet + needs.review;
 	return (
-		<li className={styles.appRow} data-kanban-app-board={board as string}>
+		<li className={styles.appRow} data-kanban-app-board={board as string} data-kanban-app-row="">
 			<a
 				className={styles.appRowLink}
 				href={links.href({ kind: "thing", workspace, thing: board }, { kind: "default" })}
@@ -439,18 +421,8 @@ function BoardRow({
 
 /** A board's live cards by what needs a person: a failure, a silenced agent, a card to land. */
 export function needsOf(cards: readonly Card[], statuses: readonly Status[], at: number): Needs {
-	const active = cards.filter((card) => !card.archived);
-	return {
-		failed: active.filter((card) => card.problem !== null).length,
-		quiet: active.filter(
-			(card) =>
-				card.problem === null &&
-				stageOf(statuses, card.status) === "working" &&
-				card.progressAt !== null &&
-				at - card.progressAt > QUIET_MS,
-		).length,
-		review: active.filter((card) => card.problem === null && stageOf(statuses, card.status) === "review").length,
-	};
+	const needs = stewardNeeds(cards, statuses, at);
+	return { failed: needs.failed.length, quiet: needs.quiet.length, review: needs.review.length };
 }
 
 /** The coding rail's To do section: the same board rows as the app, drawn compactly from the rail's place. */

@@ -111,7 +111,8 @@ function assignment(board: StoredBoard, card: Card): string {
 		card.description.trim() === "" ? "" : `Description:\n${card.description}`,
 		card.blockedBy.length === 0 ? "" : `It was blocked by cards that are now Done.`,
 		`You work in the card's own Git worktree (${card.worktree}) on branch ${card.branch}. Keep your changes there.`,
-		"Report useful findings on the card with its board tools; use `comment` for decisions and `progress` when it exists.",
+		"Keep the card current with its board tools: `progress` for one short line at each step (a card without one looks stuck), `comment` for decisions and findings, `block` when it must wait for another card.",
+		"When the work is done, commit it on this branch and call `ready` with a summary and how you tested it: a person reviews it from there. If the card needed no code, call `finish` with the answer instead. Do not merge or push yourself.",
 	]
 		.filter((line) => line !== "")
 		.join("\n\n");
@@ -119,21 +120,29 @@ function assignment(board: StoredBoard, card: Card): string {
 
 async function fail(store: Store, row: StoredCard, error: unknown, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
 	const now = Date.now();
+	// The card as it stands now: the step that failed may have run for minutes, and a comment made meanwhile stays.
+	const fresh = await store.card({ board: row.board, card: row.card }, ctx);
+	// A person who stopped the card ended its job: what the job then ran into is no longer the card's problem.
+	if (fresh === null || fresh.body.job === null) return;
 	await store.putCard(
 		{
 			board: row.board,
 			card: row.card,
 			body: {
-				...row.body,
+				...fresh.body,
 				job: null,
 				progress: "",
 				problem: errorWords(error),
 				updatedAt: now as never,
 			},
+			expectedRev: fresh.rev,
 		},
 		ctx,
 	);
 }
+
+/** The card's job was ended (a Stop) or replaced while a step ran: the loop leaves the card alone. */
+class JobEnded extends Error {}
 
 async function advanceStart(
 	store: Store,
@@ -161,7 +170,10 @@ async function advanceStart(
 			// have commented, moved or archived the card meanwhile. Only the fields this step owns are written, on the
 			// body as it stands now, so nothing a person did is undone.
 			const fresh = await store.card({ board: board.board, card: row.card }, ctx);
-			if (fresh === null) return;
+			const job = fresh?.body.job ?? null;
+			if (fresh === null || job === null || job.step !== card.job?.step || job.since !== card.job.since) {
+				throw new JobEnded();
+			}
 			const body: Card = {
 				...fresh.body,
 				...patch,
@@ -232,6 +244,7 @@ async function advanceStart(
 			await next({ progress: "Running", progressAt: Date.now() as never, problem: null }, null);
 		}
 	} catch (error) {
+		if (error instanceof JobEnded) return;
 		await fail(store, row, error, ctx);
 	}
 }
@@ -271,12 +284,16 @@ async function advanceFinish(
 		const done = board.statuses.find((entry) => entry.stage === "done");
 		if (done === undefined) throw new Error("The board has no Done column.");
 		const now = Date.now();
+		// What a person wrote on the card while the worktree went stays on it.
+		const fresh = await store.card({ board: board.board, card: row.card }, ctx);
+		if (fresh === null) return;
 		await store.putCard(
 			{
 				board: board.board,
 				card: row.card,
+				expectedRev: fresh.rev,
 				body: {
-					...card,
+					...fresh.body,
 					status: done.id,
 					job: null,
 					problem: null,
@@ -286,15 +303,12 @@ async function advanceFinish(
 					progressAt: Date.now() as never,
 					finishSummary: undefined,
 					updatedAt: now as never,
-					comments: [
-						...card.comments,
-						{
-							id: uuidv7(),
-							author: { kind: "agent", id: card.session ?? "", name: "Agent" },
-							text: card.finishSummary ?? "Finished.",
-							at: now as never,
-						},
-					],
+					comments: roomForComments(fresh.body.comments, {
+						id: uuidv7(),
+						author: { kind: "agent", id: card.session ?? "", name: "Agent" },
+						text: card.finishSummary ?? "Finished.",
+						at: now as never,
+					}),
 				},
 			},
 			ctx,
@@ -331,6 +345,11 @@ async function moveSession(
 	);
 }
 
+/**
+ * Lands a card as its board says: the base moved locally (and pushed), or a pull request opened. Every way a card lands
+ * — a review's answer, the board's Land, the agent's `land` tool — comes through here, so none skips the checks or the
+ * board's choice of publishing.
+ */
 export async function landCard(
 	things: Reference<typeof Things>,
 	keep: MachineKeep,
@@ -352,6 +371,25 @@ export async function landCard(
 	const base = await baseBranch(run, repo, board.config.base);
 	// The board's checks judge the work before anything moves; the first that fails stops the landing with its output.
 	await runChecks(run, card.worktree, board.config.checks);
+	const done = board.statuses.find((entry) => entry.stage === "done");
+	if (done === undefined) throw new Error("The board has no Done column.");
+	if (board.config.publish === "pr") {
+		// The base is left to the pull request, and the branch and worktree stay for what its reviewers ask.
+		const url = await openPullRequest(run, repo, {
+			branch: card.branch,
+			base,
+			title: `Land #${card.number} ${card.title}`,
+			body: `Landed from the board's Review: card #${card.number}.`,
+		});
+		return {
+			...card,
+			status: done.id,
+			progress: `PR ${url}`,
+			progressAt: Date.now() as never,
+			problem: null,
+			updatedAt: Date.now() as never,
+		};
+	}
 	const { landed } = await landCardWork(run, repo, {
 		worktree: card.worktree,
 		branch: card.branch,
@@ -376,8 +414,6 @@ export async function landCard(
 	const removed = await run(["git", "worktree", "remove", card.worktree], { cwd: repo.top });
 	if (removed.code !== 0) throw new Error(removed.err.trim() || "Could not remove the worktree.");
 	await run(["git", "branch", "-D", card.branch], { cwd: repo.top });
-	const done = board.statuses.find((entry) => entry.stage === "done");
-	if (done === undefined) throw new Error("The board has no Done column.");
 	return {
 		...card,
 		status: done.id,
@@ -486,7 +522,9 @@ async function advanceSteward(
 	if (wokeAt !== 0 && at - wokeAt < 5 * 60_000) return;
 	const cards = await store.cardsNow({ board: board.board }, ctx);
 	const needs = stewardNeeds(cards, board.statuses, at);
-	if (needs.failed.length + needs.quiet.length + needs.review.length === 0) return;
+	// Work only a person may land is no reason to wake it: there would be nothing it could do.
+	const toLand = board.config.agentsLand ? needs.review.length : 0;
+	if (needs.failed.length + needs.quiet.length + toLand === 0) return;
 	let session: ReturnType<typeof sessionOf> | null =
 		board.steward === undefined || board.steward === "" ? null : sessionOf(board.steward as never);
 	if (session === null) {
@@ -519,7 +557,7 @@ async function advanceSteward(
 	try {
 		await control.send(
 			{
-				text: stewardBrief(board.board, board.statuses, cards, at),
+				text: stewardBrief(board.board, board.statuses, cards, at, board.config.agentsLand),
 				author: { kind: "plugin", plugin: kanbanPlugin.name, name: "Kanban steward" },
 				requestId: `kanban:steward:${board.board}:${at}`,
 				whenBusy: "followUp",
@@ -615,38 +653,6 @@ async function followReviews(
 			const answer = outcome.result as { land: true } | { land: false; text: string };
 			if (answer.land) {
 				try {
-					// A board that publishes pull requests pushes the branch and opens one instead of moving the base; the
-					// card goes to Done with the address, because the card's work has left its hands.
-					if (board.config.publish === "pr") {
-						const location = await projectLocation(board.workspace, ctx);
-						if (location === null) throw new Error("The project has no folder in its Session defaults.");
-						const run = await runOn(things, keep, board.workspace, location.machine, ctx);
-						const repo = await repoOf(run, location.folder);
-						if (repo === undefined) throw new Error("The project folder is not in a Git repository.");
-						const base = await baseBranch(run, repo, board.config.base);
-						const url = await openPullRequest(run, repo, {
-							branch: row.body.branch,
-							base,
-							title: `Land #${row.body.number} ${row.body.title}`,
-							body: `Landed from the board's Review: card #${row.body.number}.`,
-						});
-						const done = board.statuses.find((status) => status.stage === "done");
-						await store.putCard(
-							{
-								board: review.board,
-								card: review.card,
-								body: {
-									...row.body,
-									status: done?.id ?? row.body.status,
-									progress: `PR ${url}`,
-									problem: null,
-									updatedAt: Date.now() as never,
-								},
-							},
-							ctx,
-						);
-						continue;
-					}
 					const landed = await landCard(things, keep, board, row, ctx);
 					const fresh = await store.card({ board: review.board, card: review.card }, ctx);
 					if (fresh !== null) {
@@ -673,14 +679,18 @@ async function followReviews(
 						);
 					}
 				} catch (error) {
-					await store.putCard(
-						{
-							board: review.board,
-							card: review.card,
-							body: { ...row.body, problem: errorWords(error), updatedAt: Date.now() as never },
-						},
-						ctx,
-					);
+					const fresh = await store.card({ board: review.board, card: review.card }, ctx);
+					if (fresh !== null) {
+						await store.putCard(
+							{
+								board: review.board,
+								card: review.card,
+								body: { ...fresh.body, problem: errorWords(error), updatedAt: Date.now() as never },
+								expectedRev: fresh.rev,
+							},
+							ctx,
+						);
+					}
 				}
 				continue;
 			}

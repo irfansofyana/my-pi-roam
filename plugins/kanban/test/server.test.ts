@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
-import { type KindServer, kindServer, refused, within } from "@earendil-works/pi-roam/v1/testing";
+import { ids, type KindServer, kindServer, refused, within } from "@earendil-works/pi-roam/v1/testing";
 import { BoardKind } from "../contract.ts";
 import { kanbanPlugin } from "../plugin.ts";
 import server from "../server.ts";
@@ -139,6 +139,52 @@ describe("board cards", () => {
 			assert.equal(ref.config, undefined);
 		});
 	});
+	it("lets an agent land only where a person allowed it, and only a card in Review", async () => {
+		const ann = await k.person("Ann");
+		const session = ids.session("agent");
+		const place = await k.workspace(session);
+		const board = await k.thingIn(place, "Board", {});
+		await k.role(place, board, { kind: "person", person: ann.person }, "editor");
+		const agent = { kind: "worker", session } as const;
+		const card = await k.holding(ann, place, board, async (ref, ctx) => {
+			assert.equal(ref.config!.value.agentsLand, false, "a new board leaves landing to people");
+			return ref.create!({ title: "Work" }, ctx);
+		});
+		await k.holding(agent, place, board, async (ref, ctx) => {
+			await assert.rejects(ref.land!({ card: card.id }, ctx), /agents may not land work/);
+			if (ref.configure !== undefined) {
+				await assert.rejects(ref.configure({ agentsLand: true }, ctx), /only a person/);
+			}
+		});
+		await k.holding(ann, place, board, async (ref, ctx) => {
+			await ref.configure!({ agentsLand: true }, ctx);
+			await until(ref.config!, (config) => config.agentsLand, within("the config", ctx));
+		});
+		await k.holding(agent, place, board, async (ref, ctx) => {
+			await assert.rejects(ref.land!({ card: card.id }, ctx), /only a card in Review/);
+		});
+	});
+
+	it("queues a stopped card in Backlog when the board is full, and moving it by hand unqueues it", async () => {
+		const ann = await k.person("Ann");
+		const board = await k.thingIn(k.pi, "Board", {});
+		await k.role(k.pi, board, { kind: "person", person: ann.person }, "editor");
+		await k.holding(ann, k.pi, board, async (ref, ctx) => {
+			await ref.configure!({ atOnce: 1 }, ctx);
+			const first = await ref.create!({ title: "First" }, ctx);
+			const second = await ref.create!({ title: "Second" }, ctx);
+			await ref.start!({ card: first.id }, ctx);
+			await ref.stop!({ card: first.id }, ctx);
+			await ref.start!({ card: second.id }, ctx);
+			// The queue is read from Backlog: a card left in In progress would wait forever.
+			const queued = await ref.start!({ card: first.id }, ctx);
+			assert.equal(queued.status, "backlog");
+			assert.equal(queued.autoStart, true);
+			const moved = await ref.move!({ card: first.id, status: "working" }, ctx);
+			assert.equal(moved.autoStart, false);
+		});
+	});
+
 	it("starts within capacity, queues when full, and stops or pauses", async () => {
 		const ann = await k.person("Ann");
 		const board = await k.thingIn(k.pi, "Board", {});

@@ -1,7 +1,7 @@
 // The board kind's Settings part: repository base branch, worktree folder, setup commands, agents at once and the
 // board pause switch. Only people with the board's settings tick can change them; anyone who may read sees them.
 
-import { Button, Stack, Text } from "@earendil-works/elanor-react";
+import { Button, Heading, Text } from "@earendil-works/elanor-react";
 import { ErrorLine, type ThingSettingsProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useState } from "react";
 import styles from "./board.module.css";
@@ -57,91 +57,24 @@ export function BoardSettings({ held, readOnly }: ThingSettingsProps<typeof Boar
 			atOnce: clampAtOnce(atOnceText),
 			paused: draft.paused,
 			steward: draft.steward,
+			agentsLand: draft.agentsLand,
 		};
 		await action.run((ctx) => settings.configure(change, ctx));
 	};
 	if (settings === undefined) {
 		return (
-			<Stack gap="small" data-kanban-settings>
+			<div className={styles.settings} data-kanban-settings="">
 				<Text>{t("settingsReadOnly")}</Text>
 				<SettingsSummary config={config} />
-			</Stack>
+			</div>
 		);
 	}
 	return (
-		<Stack gap="small" data-kanban-settings>
+		<div className={styles.settings} data-kanban-settings="">
 			<Text className={styles.meta}>{t("settingsNote")}</Text>
-			<div className={styles.formGrid}>
-				<label className={styles.field}>
-					<span>{t("baseBranch")}</span>
-					<input
-						data-kanban-setting="base"
-						disabled={action.pending}
-						onChange={(event) => set({ base: event.target.value })}
-						placeholder="main"
-						type="text"
-						value={draft.base}
-					/>
-				</label>
-				<label className={styles.field}>
-					<span>{t("worktrees")}</span>
-					<input
-						data-kanban-setting="worktrees"
-						disabled={action.pending}
-						onChange={(event) => set({ worktrees: event.target.value })}
-						type="text"
-						value={draft.worktrees}
-					/>
-				</label>
-			</div>
-			<label className={styles.field}>
-				<span>{t("landingShape")}</span>
-				<select
-					data-kanban-setting="shape"
-					disabled={action.pending}
-					onChange={(event) => set({ shape: event.target.value as Config["shape"] })}
-					value={draft.shape}
-				>
-					<option value="squash">{t("shapeSquash")}</option>
-					<option value="merge">{t("shapeMerge")}</option>
-					<option value="rebase">{t("shapeRebase")}</option>
-				</select>
-			</label>
-			<label className={styles.field}>
-				<span>{t("publish")}</span>
-				<select
-					data-kanban-setting="publish"
-					disabled={action.pending}
-					onChange={(event) => set({ publish: event.target.value as Config["publish"] })}
-					value={draft.publish}
-				>
-					<option value="local">{t("publishLocal")}</option>
-					<option value="push">{t("publishPush")}</option>
-					<option value="pr">{t("publishPr")}</option>
-				</select>
-			</label>
-			<label className={styles.field}>
-				<span>{t("checks")}</span>
-				<textarea
-					data-kanban-setting="checks"
-					disabled={action.pending}
-					onChange={(event) => setChecksText(event.target.value)}
-					placeholder={t("checksHint")}
-					rows={2}
-					value={checksText}
-				/>
-			</label>
-			<label className={styles.field}>
-				<span>{t("setupCommands")}</span>
-				<textarea
-					data-kanban-setting="setup"
-					disabled={action.pending}
-					onChange={(event) => setSetupText(event.target.value)}
-					placeholder="npm ci --ignore-scripts"
-					rows={4}
-					value={setupText}
-				/>
-			</label>
+			<Heading level={3} size={6}>
+				{t("settingsAgents")}
+			</Heading>
 			<div className={styles.formGrid}>
 				<label className={styles.field}>
 					<span>{t("atOnce")}</span>
@@ -177,6 +110,92 @@ export function BoardSettings({ held, readOnly }: ThingSettingsProps<typeof Boar
 					<span>{t("paused")}</span>
 				</label>
 			</div>
+			<div className={styles.formGrid}>
+				<label className={styles.field}>
+					<span>{t("baseBranch")}</span>
+					<input
+						data-kanban-setting="base"
+						disabled={action.pending}
+						onChange={(event) => set({ base: event.target.value })}
+						placeholder="main"
+						type="text"
+						value={draft.base}
+					/>
+				</label>
+				<label className={styles.field}>
+					<span>{t("worktrees")}</span>
+					<input
+						data-kanban-setting="worktrees"
+						disabled={action.pending}
+						onChange={(event) => set({ worktrees: event.target.value })}
+						type="text"
+						value={draft.worktrees}
+					/>
+				</label>
+			</div>
+			<label className={styles.field}>
+				<span>{t("setupCommands")}</span>
+				<textarea
+					data-kanban-setting="setup"
+					disabled={action.pending}
+					onChange={(event) => setSetupText(event.target.value)}
+					placeholder="npm ci --ignore-scripts"
+					rows={4}
+					value={setupText}
+				/>
+			</label>
+			<Heading level={3} size={6}>
+				{t("settingsLanding")}
+			</Heading>
+			<div className={styles.formGrid}>
+				<label className={styles.field}>
+					<span>{t("landingShape")}</span>
+					<select
+						data-kanban-setting="shape"
+						disabled={action.pending}
+						onChange={(event) => set({ shape: event.target.value as Config["shape"] })}
+						value={draft.shape}
+					>
+						<option value="squash">{t("shapeSquash")}</option>
+						<option value="merge">{t("shapeMerge")}</option>
+						<option value="rebase">{t("shapeRebase")}</option>
+					</select>
+				</label>
+				<label className={styles.field}>
+					<span>{t("publish")}</span>
+					<select
+						data-kanban-setting="publish"
+						disabled={action.pending}
+						onChange={(event) => set({ publish: event.target.value as Config["publish"] })}
+						value={draft.publish}
+					>
+						<option value="local">{t("publishLocal")}</option>
+						<option value="push">{t("publishPush")}</option>
+						<option value="pr">{t("publishPr")}</option>
+					</select>
+				</label>
+			</div>
+			<label className={styles.toggle}>
+				<input
+					checked={draft.agentsLand}
+					data-kanban-setting="agents-land"
+					disabled={action.pending}
+					onChange={(event) => set({ agentsLand: event.target.checked })}
+					type="checkbox"
+				/>
+				<span>{t("agentsLand")}</span>
+			</label>
+			<label className={styles.field}>
+				<span>{t("checks")}</span>
+				<textarea
+					data-kanban-setting="checks"
+					disabled={action.pending}
+					onChange={(event) => setChecksText(event.target.value)}
+					placeholder={t("checksHint")}
+					rows={2}
+					value={checksText}
+				/>
+			</label>
 			<ErrorLine text={localError ?? action.error} />
 			<div className={styles.actions}>
 				<Button
@@ -189,7 +208,7 @@ export function BoardSettings({ held, readOnly }: ThingSettingsProps<typeof Boar
 					{t("save")}
 				</Button>
 			</div>
-		</Stack>
+		</div>
 	);
 }
 
@@ -202,6 +221,7 @@ function SettingsSummary({ config }: { readonly config: Config }) {
 			<Text>{`${t("worktrees")}: ${config.worktrees}`}</Text>
 			<Text>{`${t("atOnce")}: ${config.atOnce}`}</Text>
 			<Text>{config.paused ? t("pausedOn") : t("pausedOff")}</Text>
+			<Text>{config.agentsLand ? t("agentsLandOn") : t("agentsLandOff")}</Text>
 		</div>
 	);
 }

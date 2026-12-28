@@ -75,14 +75,16 @@ function ReviewForm({ input, canAnswer, pending, answer, workspace }: ReviewProp
 	const [text, setText] = useState<string | undefined>(undefined);
 	const off = !canAnswer || pending;
 	return (
-		<div data-kanban-review-form="">
+		<div className={styles.reviewForm} data-kanban-review-form="">
 			<strong>{`#${input.number} ${input.title}`}</strong>
-			<p>{input.summary}</p>
-			{input.tests.trim() === "" ? null : <p>{`${t("reviewTests")}: ${input.tests}`}</p>}
+			<p className={styles.description}>{input.summary}</p>
+			{input.tests.trim() === "" ? null : <p className={styles.meta}>{`${t("reviewTests")}: ${input.tests}`}</p>}
 			{text === undefined ? null : (
 				<textarea
 					aria-label={t("writeChanges")}
+					className={styles.captureField}
 					onChange={(event) => setText(event.target.value)}
+					placeholder={t("writeChanges")}
 					rows={3}
 					value={text}
 				/>
@@ -97,7 +99,7 @@ function ReviewForm({ input, canAnswer, pending, answer, workspace }: ReviewProp
 				{t("openCardLink")}
 			</a>
 			{text === undefined ? (
-				<div>
+				<div className={styles.actions}>
 					<Button disabled={off} hierarchy="primary" onClick={() => void answer({ land: true })}>
 						{t("landIt")}
 					</Button>
@@ -106,7 +108,7 @@ function ReviewForm({ input, canAnswer, pending, answer, workspace }: ReviewProp
 					</Button>
 				</div>
 			) : (
-				<div>
+				<div className={styles.actions}>
 					<Button
 						disabled={off || text.trim() === ""}
 						hierarchy="primary"
