@@ -514,6 +514,7 @@ Tests: ${tests}`,
 					const worktrees = change.worktrees?.trim();
 					if (worktrees !== undefined && worktrees === "")
 						throw invalid("args", "kanban: the worktree folder cannot be empty");
+					// Every field the change names is merged; a field left out stays as it was.
 					const config = {
 						...row.config,
 						...(change.base === undefined ? {} : { base: change.base.trim() }),
@@ -523,6 +524,12 @@ Tests: ${tests}`,
 							: { setup: change.setup.map((line) => line.trim()).filter(Boolean) }),
 						...(change.atOnce === undefined ? {} : { atOnce: change.atOnce }),
 						...(change.paused === undefined ? {} : { paused: change.paused }),
+						...(change.shape === undefined ? {} : { shape: change.shape }),
+						...(change.checks === undefined
+							? {}
+							: { checks: change.checks.map((line) => line.trim()).filter(Boolean) }),
+						...(change.publish === undefined ? {} : { publish: change.publish }),
+						...(change.steward === undefined ? {} : { steward: change.steward }),
 					};
 					const saved = await store.putBoard({ board, config, statuses: row.statuses }, ctx);
 					return saved.config;

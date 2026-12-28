@@ -108,11 +108,31 @@ describe("board cards", () => {
 		await k.holding(ann, k.pi, board, async (ref, ctx) => {
 			assert.equal(ref.config!.value.atOnce, 3);
 			await ref.configure!(
-				{ base: "main", worktrees: "../worktrees", setup: ["npm ci"], atOnce: 5, paused: true },
+				{
+					base: "main",
+					worktrees: "../worktrees",
+					setup: ["npm ci"],
+					atOnce: 5,
+					paused: true,
+					shape: "rebase",
+					checks: ["npm test"],
+					publish: "pr",
+					steward: true,
+				},
 				ctx,
 			);
 			await until(ref.config!, (config) => config.atOnce === 5 && config.paused, within("the config", ctx));
 			assert.deepEqual(ref.config!.value.setup, ["npm ci"]);
+			// Every field a change names is kept: landing shape, checks, publish and the steward too.
+			assert.equal(ref.config!.value.shape, "rebase");
+			assert.deepEqual(ref.config!.value.checks, ["npm test"]);
+			assert.equal(ref.config!.value.publish, "pr");
+			assert.equal(ref.config!.value.steward, true);
+			// A change that names none of them leaves them as they were.
+			await ref.configure!({ atOnce: 4 }, ctx);
+			await until(ref.config!, (config) => config.atOnce === 4, within("the config", ctx));
+			assert.equal(ref.config!.value.shape, "rebase");
+			assert.equal(ref.config!.value.steward, true);
 		});
 		await k.holding(bob, k.pi, board, async (ref) => {
 			assert.equal(ref.configure, undefined);
