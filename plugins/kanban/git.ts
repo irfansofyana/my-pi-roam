@@ -154,3 +154,75 @@ export async function runCommands(run: Run, cwd: string, commands: readonly stri
 		}
 	}
 }
+
+/** One changed file, as `git diff --numstat` counts it: `-` counts mean binary. */
+export type ChangeFile = {
+	readonly path: string;
+	readonly additions: number | null;
+	readonly deletions: number | null;
+	/** Its `git status --porcelain` code, e.g. ` M`, `??`, `A `. */
+	readonly status: string;
+};
+
+/** A card's work against its base: the files it touched and the patch, bounded. */
+export type Changes = {
+	readonly branch: string;
+	readonly base: string;
+	readonly files: readonly ChangeFile[];
+	readonly patch: string;
+	/** Whether the patch was cut at `PATCH_MAX`; the files still list whole. */
+	readonly truncated: boolean;
+};
+
+/** How much of a patch travels to the page: enough for a real review, small enough not to stall it. */
+export const PATCH_MAX = 200_000;
+
+/**
+ * What the worktree changed against `base`: committed work and uncommitted edits, plus the untracked files git's diff
+ * would leave out. Read only; nothing here writes to the repository.
+ */
+export async function changesOf(run: Run, worktree: string, base: string): Promise<Changes> {
+	const branch = (await run(["git", "rev-parse", "--abbrev-ref", "HEAD"], { cwd: worktree })).out.trim();
+	const numstat = await run(["git", "diff", "--numstat", base], { cwd: worktree });
+	const status = await run(["git", "status", "--porcelain"], { cwd: worktree });
+	const untracked = await run(["git", "ls-files", "--others", "--exclude-standard"], { cwd: worktree });
+	const patch = await run(["git", "diff", base], { cwd: worktree });
+	const counts = new Map<string, { additions: number | null; deletions: number | null }>();
+	for (const line of numstat.out.split("\n")) {
+		const [adds, dels, ...rest] = line.split("\t");
+		const path = rest.join("\t").trim();
+		if (path === "") continue;
+		counts.set(path, {
+			additions: adds === "-" ? null : Number(adds),
+			deletions: dels === "-" ? null : Number(dels),
+		});
+	}
+	const codes = new Map<string, string>();
+	for (const line of status.out.split("\n")) {
+		if (line.trim() === "") continue;
+		codes.set(line.slice(3).trim(), line.slice(0, 2));
+	}
+	const paths = new Set<string>([...counts.keys(), ...codes.keys()]);
+	for (const line of untracked.out.split("\n")) {
+		const path = line.trim();
+		if (path !== "") paths.add(path);
+	}
+	const files = [...paths]
+		.sort((left, right) => left.localeCompare(right))
+		.map((path) => {
+			const counted = counts.get(path);
+			return {
+				path,
+				additions: counted?.additions ?? (codes.get(path) === "??" ? null : 0),
+				deletions: counted?.deletions ?? (codes.get(path) === "??" ? null : 0),
+				status: codes.get(path) ?? "  ",
+			};
+		});
+	return {
+		branch,
+		base,
+		files,
+		patch: patch.out.length > PATCH_MAX ? patch.out.slice(0, PATCH_MAX) : patch.out,
+		truncated: patch.out.length > PATCH_MAX,
+	};
+}

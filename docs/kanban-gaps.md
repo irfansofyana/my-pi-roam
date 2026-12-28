@@ -29,7 +29,7 @@ What `mitsuhiko/pi-kanban-orchestrator` (Kanbanestrator, 0.5.0) designs, what `p
 3. **Comments reach the agent + answer across surfaces** (their §7) — **sending shipped**: a person's comment on a started card goes to its session as one input (`kanban:comment:<id>`, `whenBusy: followUp`), stored first so a refused send loses nothing; it mirrors the review-changes path. Still open: settling the review request when the card moves or is answered elsewhere, and a "note for people only" toggle.
 4. **Capture** (their §8.1) — **empty board done**: one field, first line the title, Enter adds it and opens the card. Still open: the same field from anywhere in the app on a key, with a pasted screenshot.
 5. **Landing settings and modes** (their §10): shape, checks, publish local/push/PR, queue per repository, `land` tool.
-6. **Changes** (their §5 of the review flow): diff, line comments, `note` tool. The largest piece; it depends on nothing above but on the session's frame parts.
+6. **Changes** (their §5 of the review flow). **Started:** `changesOf` in `git.ts` reads a card's worktree against its base — committed work, uncommitted edits and untracked files, per-file counts and a patch bounded at 200 KB — pinned by a real temporary repository in `test/git.test.ts`. Next: the board's `changes` method over the project's machine, then the diff panel with line notes and the `note` tool.
 7. **Attachments** (their §7): board-owned files, pasted and dropped, images inline, 100 MB. Needs an HTTP route and a store of its own.
 8. **The app and the Home tile** (their §8): sidebar with counts, overview, phone layout.
 9. **The orchestrator** (their §9/§11): last, because it needs a board whose cards can be trusted to start and land without a person.

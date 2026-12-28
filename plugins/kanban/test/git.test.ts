@@ -7,7 +7,16 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import { baseBranch, baseCommitOf, ensureWorktree, type Run, repoOf, runCommands, worktreePath } from "../git.ts";
+import {
+	baseBranch,
+	baseCommitOf,
+	changesOf,
+	ensureWorktree,
+	type Run,
+	repoOf,
+	runCommands,
+	worktreePath,
+} from "../git.ts";
 
 function runFor(): Run {
 	const exec = (file: string, args: string[], cwd: string) =>
@@ -70,6 +79,44 @@ it("finds the repository, creates a card worktree idempotently, and runs a setup
 		const marker = await run(["cat", "marker.txt"], { cwd: path });
 		assert.equal(marker.out.trim(), "prepared");
 		assert.equal(baseCommit.length >= 40, true);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+it("reads a card's changes against its base: committed work, edits and untracked files", async () => {
+	const root = await mkdtemp(join(tmpdir(), "kanban-changes-"));
+	try {
+		const run = runFor();
+		assert.equal((await run(["git", "init", "-q", "-b", "main"], { cwd: root })).code, 0);
+		await run(["git", "config", "user.email", "test@example.com"], { cwd: root });
+		await run(["git", "config", "user.name", "Test"], { cwd: root });
+		await writeFile(join(root, "README.md"), "hello\n", "utf8");
+		await run(["git", "add", "README.md"], { cwd: root });
+		await run(["git", "commit", "-q", "-m", "first"], { cwd: root });
+		const repo = await repoOf(run, root);
+		assert.ok(repo !== undefined);
+		const path = worktreePath(repo, ".worktrees", "1-changes");
+		await ensureWorktree(run, repo, { branch: "card/1-changes", path, base: "main" });
+
+		// One committed change in the card's worktree, one edit left uncommitted, one untracked file.
+		await writeFile(join(path, "README.md"), "hello\nworld\n", "utf8");
+		await writeFile(join(path, "kept.txt"), "one\n", "utf8");
+		await run(["git", "add", "README.md", "kept.txt"], { cwd: path });
+		await run(["git", "commit", "-q", "-m", "card work"], { cwd: path });
+		await writeFile(join(path, "kept.txt"), "one\ntwo\nthree\n", "utf8");
+		await writeFile(join(path, "new-file.txt"), "fresh\n", "utf8");
+
+		const changes = await changesOf(run, path, "main");
+		assert.equal(changes.branch, "card/1-changes");
+		assert.equal(changes.truncated, false);
+		const byPath = new Map(changes.files.map((file) => [file.path, file]));
+		assert.deepEqual([...byPath.keys()], ["kept.txt", "new-file.txt", "README.md"]);
+		assert.equal(byPath.get("README.md")?.additions, 1);
+		assert.equal(byPath.get("kept.txt")?.additions, 3);
+		assert.equal(byPath.get("new-file.txt")?.status, "??");
+		assert.match(changes.patch, /\+world/);
+		assert.match(changes.patch, /\+three/);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
