@@ -1,24 +1,32 @@
 // The coding rail's Artifacts entry: a section listing the pages the person can reach, the newest save first, with its
 // search and place filter, drawn from whatever place the rail sits in.
 
+import { ButtonLink } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { DescriptionIcon, useLinks, useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { CodingRailSection } from "@earendil-works/pi-roam/v1/web/coding";
-import { LibraryRows } from "./library.tsx";
+import { ArtifactsApp } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { artifactsPlugin } from "./plugin.ts";
 
-/** The rail's Artifacts section, drawn from whatever place the rail sits in. */
-function ArtifactsRail({ root }: { readonly root: WorkspaceId }) {
-	return <LibraryRows under={root} compact />;
+/** Opens the Artifacts library app from the coding rail's top actions. */
+function ArtifactsRailOpen({ root }: { readonly root: WorkspaceId; readonly model?: unknown }) {
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const href = links.href({ kind: "workspace", workspace: root }, { kind: "app", app: ArtifactsApp });
+	return (
+		<ButtonLink data-artifacts-rail-open="" hierarchy="tertiary" href={href} iconStart={<DescriptionIcon />}>
+			{t("libraryTitle")}
+		</ButtonLink>
+	);
 }
 
-/** The coding rail's Artifacts section, before Places and after Pinned. */
+/** The coding rail's Artifacts entry, below New and Automations. */
 export const ARTIFACTS_RAIL: readonly CodingRailSection[] = [
 	{
-		slot: "body",
-		part: artifactsPlugin.id("library"),
-		order: 45,
-		title: messages.message("libraryTitle"),
-		component: ArtifactsRail,
+		slot: "header",
+		part: artifactsPlugin.id("rail-open"),
+		order: 2,
+		component: ArtifactsRailOpen,
 	},
 ];

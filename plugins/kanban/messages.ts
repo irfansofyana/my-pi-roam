@@ -43,7 +43,7 @@ export const messages = kanbanPlugin.messages({
 		progress: (text: string) => `Progress: ${text}`,
 		quiet: (at: string) => `Quiet since ${at}: the agent has not written a progress line`,
 		problem: (text: string) => `Problem: ${text}`,
-		todo: "To do",
+		todo: "Kanban",
 		allBoards: "All boards",
 		sectionTodo: "To do",
 		sectionBoards: "Boards",
