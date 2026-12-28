@@ -15,7 +15,9 @@ worktree folder, setup commands, agents at once and pause (Editor only).
 - **Cards:** numbered (`#1`, `#2`, …), with title, description, labels, `blockedBy` dependencies, author/times,
   comments and an archive flag. Numbers are never reused.
 - **Moving:** a card moves to the end of another column; it is refused past Backlog while any blocker is not Done.
-- **Comments:** every card keeps who wrote each comment and when.
+- **Comments:** every card keeps who wrote each comment and when. A person's comment on a started card is
+delivered to that card's agent as one input (the card keeps it even when the agent cannot be reached), so the doer
+reads it at its next step.
 - **Archive:** hides a card; **Show archived** reveals it and restores it.
 - **Access:** Read lets a Viewer see the board; Write creates, edits, moves, comments, archives and runs card
   lifecycle actions. Editors configure and make boards. One board per project place.

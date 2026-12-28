@@ -212,10 +212,31 @@ export default defineFacet((host, self) => {
 					}
 					const at = epochNow();
 					const author = authorOf(ctx);
-					return save(
-						{ ...before, updatedAt: at, comments: [...before.comments, { id: uuidv7(), author, text, at }] },
-						ctx,
-					);
+					const comment = { id: uuidv7(), author, text, at };
+					const saved = await save({ ...before, updatedAt: at, comments: [...before.comments, comment] }, ctx);
+					// The comment is on the card first; a person's comment then reaches the card's agent as one input, so
+					// the doer reads it at its next step. A refused send leaves the comment standing.
+					if (before.session !== null && author.kind === "person") {
+						try {
+							const control = await ctx.get(SessionControl, { session: before.session });
+							try {
+								await control.send(
+									{
+										text: `Comment on your card #${before.number} ${before.title}:\n\n${text}`,
+										author: { kind: "person", person: author.id as never, name: author.name },
+										requestId: `kanban:comment:${comment.id}`,
+										whenBusy: "followUp",
+									},
+									ctx,
+								);
+							} finally {
+								control.release();
+							}
+						} catch {
+							// The card keeps the comment; the agent reads it with the next input it gets.
+						}
+					}
+					return saved;
 				},
 
 				archive: async ({ card: id, archived }, ctx) => {
