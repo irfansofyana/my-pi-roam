@@ -2,7 +2,7 @@
 
 **This file is the source of truth for where the build is.** The spec (`docs/artifacts-requirements.md`) says what must be true. The plan (`docs/artifacts-plan.md`) says how each step is done. This file says which phase we are in, which requirements are therefore done, and what proves it.
 
-**Status:** M2 landed, its pane, frame and library now checked in a real browser by `browser.test.ts`; Markdown pages are typed in live as they look, or as source (M3), inline HTML editing is not built; M4 share and the rest of M5 not started. · **Updated:** 2026-12-28 · **Builds on:** Pi Roam 1.11 and 1.12, `my-pi-roam` 0.2.0
+**Status:** M2 landed, its pane, frame and library now checked in a real browser by `browser.test.ts`; Markdown pages are typed in live as they look, or as source (M3), inline HTML editing is not built; M4 share landed; the rest of M5 not started. · **Updated:** 2026-12-28 · **Builds on:** Pi Roam 1.11 and 1.12, `my-pi-roam` 0.2.0
 
 ## How an agent updates this file
 
@@ -21,7 +21,7 @@
 | **M1 — Store** (half day) | 2, 3 | R3, R4, R5, R6 | Source, 20 revisions, stale-save refusal, size cap, share state with a stable slug, and the kind methods a tool will call | `npm test` green with the server suites | done | dc499cb |
 | **M2 — Surfaces** (one day) | 4, 4b | R7, R8, R9, R10, R11, R22, R23, R24, R25, R26, R30, R33, R34, R35, R36, R37, R38 | Pane beside the chat, project page, rail section, library route | Apply, then open a page from a card, from the rail, and from `/library` at phone width | in progress (page view, library and rail landed; apply and the phone still to check) | e0419cb, 8aa7e13, f9b4d26, d1084d0, 486b618, f166d21 |
 | **M3 — Editing** (half day) | 5, 6 | R12, R13, R14, R15, R16 | Inline text editing with the path map, source editor, debounced drafts | Edit inline, edit source, reload, both survive; stale save refused | in progress (source editor and download landed; preview, autosave and inline editing open) | a6e6ced, 0690311 |
-| **M4 — Share** (half day) | 7 | R17, R18, R19, R20, R21 | The shared route, pin `latest` or a version, unpublish, owner-only access | Open the link on the phone signed in; a Viewer cannot; unpublish answers "not shared" | not started (share state is stored and tested; no route or view) | |
+| **M4 — Share** (half day) | 7 | R17, R18, R19, R20, R21 | The shared route, pin `latest` or a version, unpublish, owner-only access | Open the link on the phone signed in; a Viewer cannot; unpublish answers "not shared" | done, but for the check on a real phone | |
 | **M5 — Finish** (half day) | 8, 9 | R27, R28, R29, R31, R32 | Prompt section (auto-trigger), restore, download one HTML file, docs, live smoke | Full gate green; one page made without being asked | in progress (guide, restore and download landed; `list` tool, prompt test, docs, live smoke open) | f2ecc77 |
 
 Total: three working days. M2 is the first phase worth applying to the live Pi; before it everything is covered by server tests.
@@ -40,7 +40,7 @@ Every requirement has exactly one delivering phase and one test that pins it. A 
 | ✅ R6 | Share state on the page: off, slug, pin | M1 | `share.test.ts` |
 | ◐ R7 | Clicking a page opens it beside the chat | M2 | `browser.test.ts` opens the pane at its address; from a tool card is untested |
 | R8 | The pane keeps state across view switches | M2 | `pane.test.tsx` |
-| ◐ R9 | Header: title, version picker, Share, open in tab, close | M2 | `page.test.tsx`, `browser.test.ts` — title, version picker, Restore, Edit, Download; no Share, no open in a tab |
+| ◐ R9 | Header: title, version picker, Share, open in tab, close | M2 | `page.test.tsx`, `browser.test.ts` — title, version picker, Restore, Edit, Share, Download; no open in a tab |
 | ✅ R10 | Sandboxed frame, never same-origin with scripts | M2 | `browser.test.ts` "runs an HTML page's own style and script" |
 | ✅ R11 | The pane follows an agent update without reload | M2 | `browser.test.ts` "is typed in where it is read, live with the agent" |
 | R12 | Inline text edits map back by node path, else refuse | M3 | `inline-edit.test.ts` |
@@ -48,12 +48,12 @@ Every requirement has exactly one delivering phase and one test that pins it. A 
 | ◐ R14 | Autosave draft at leave, Save, or 2 s idle | M3 | `browser.test.ts` — Markdown is kept as typed; HTML has an explicit Save only |
 | ◐ R15 | A hand edit and an agent edit never lose either | M3 | `server.test.ts` merge, `browser.test.ts` — Markdown keeps both; an HTML draft is refused, not kept |
 | R16 | Inline edits never change structure | M3 | `inline-edit.test.ts` refusal cases |
-| R17 | Publishing gives a link on the Pi behind the existing sign-in | M4 | `shared-route.test.ts` |
-| R18 | The link survives updates; pin latest or a number | M4 | `shared-route.test.ts` |
-| R19 | The shared view is chrome-free and phone width | M4 | page test at 390 px |
-| R20 | Unpublish answers "not shared", the same slug returns | M4 | `shared-route.test.ts` |
-| R21 | Only Participant publishes; the link is owner-only | M4 | `shared-route.test.ts` role cases |
-| ◐ R22 | Tools: make, list, read, edit, write, revisions, restore, publish, unpublish | M2 (moved from M1: the tools are a worker facet, not a kind method) | `worker.test.ts`; publish and unpublish are withdrawn until M4 serves the link |
+| ✅ R17 | Publishing gives a link on the Pi behind the existing sign-in | M4 | `share.test.ts`, `browser.test.ts` |
+| ✅ R18 | The link survives updates; pin latest or a number | M4 | `share.test.ts`, `browser.test.ts` |
+| ✅ R19 | The shared view is chrome-free and phone width | M4 | `browser.test.ts`; looked at by hand at 390 px |
+| ✅ R20 | Unpublish answers "not shared", the same slug returns | M4 | `share.test.ts`, `browser.test.ts` |
+| ✅ R21 | Only Participant publishes; the link is owner-only | M4 | `share.test.ts`, `browser.test.ts` |
+| ✅ R22 | Tools: make, list, read, edit, write, revisions, restore, publish, unpublish | M2 (moved from M1: the tools are a worker facet, not a kind method) | `worker.test.ts`, `browser.test.ts` for publish and unpublish |
 | ✅ R23 | `write` takes `expectedVersion` | M2 (moved with R22; the kind method already takes it) | `server.test.ts` |
 | R24 | A tool call updates or opens the pane once | M2 | `pane.test.tsx` |
 | ◐ R25 | A project's pages in one list, with title search | M2 | `library.test.tsx`; `browser.test.ts` lists a page made in a session |
@@ -113,9 +113,9 @@ Note: R22 and R23 moved here from M1. The kind methods `readSource`, `writeSourc
 
 ### M4 — Share
 
-- [ ] `shared-view.tsx`, `shared-route.ts` resolving by slug through the store
-- [ ] Pin `latest` or a number; `on: false` and unknown slugs render "not shared"
-- [ ] Owner-only check on the route
+- [x] `shared-view.tsx`, `shared-route.ts` resolving by slug through the store
+- [x] Pin `latest` or a number; `on: false` and unknown slugs render "not shared"
+- [x] Owner-only check on the route
 - [ ] Gate: open the link on the phone, signed in
 
 ### M5 — Finish
@@ -188,7 +188,7 @@ Everything below was checked against `plugins/artifacts/` on main, not against t
 - R13 to R15: an HTML page's source has no preview and no kept draft, so a refused save leaves the text in the editor only. Markdown pages meet all three.
 
 **M4 — share**
-- Nothing is built: no shared view, no route, no pin resolution, no owner check. The store side (`publish`, `unpublish`, `shareState`, stable slug, tested pins) is done and green.
+- Not tried on a real phone, nor on a Pi with a public address.
 
 **M5 — finish**
 - R27–R29 have no test of their own; the guide text is pinned in `worker.test.ts`, and whether the plugin switch removes it is unverified.

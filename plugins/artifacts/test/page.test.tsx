@@ -14,11 +14,13 @@ import {
 } from "@earendil-works/pi-roam/v1/testing/page";
 import { PageView, usePageView } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
-import { PageKind, PageView as PageViewId } from "../contract.ts";
+import { PageKind, PageView as PageViewId, type ShareState } from "../contract.ts";
 import artifactsWeb from "../web.tsx";
 
 const pi = ids.workspace("pi");
 const page = ids.thing("p1", PageKind);
+const SLUG = "abcdefghijkl";
+const OFF: ShareState = { on: false };
 const NOW = 1_800_000_000_000 as EpochMs;
 
 type Revision = {
@@ -39,7 +41,7 @@ let standIns: PageStandIns;
 let rows: Revision[];
 let restored: number[];
 let framed: number[];
-let now: StandInValue<{ format: "html" | "markdown"; version: number }>;
+let now: StandInValue<{ format: "html" | "markdown"; version: number; share: ShareState }>;
 
 beforeEach(async () => {
 	rows = [
@@ -48,7 +50,11 @@ beforeEach(async () => {
 	];
 	restored = [];
 	framed = [];
-	now = standInValue<{ format: "html" | "markdown"; version: number }>({ format: "html", version: 2 });
+	now = standInValue<{ format: "html" | "markdown"; version: number; share: ShareState }>({
+		format: "html",
+		version: 2,
+		share: OFF,
+	});
 	standIns = await pageStandIns(
 		{
 			as: { person: ids.person("anna"), name: "Anna", owner: true },
@@ -74,13 +80,13 @@ beforeEach(async () => {
 						const old = rows.find((row) => row.version === version)!;
 						const next = { ...old, version: rows[0]!.version + 1 };
 						rows = [next, ...rows];
-						now.set({ format: "html", version: next.version });
+						now.set({ format: "html", version: next.version, share: OFF });
 						return { version: next.version };
 					},
 					writeSource: async ({ source }) => {
 						const next = { version: rows[0]!.version + 1, writtenAt: NOW, author: "anna", source };
 						rows = [next, ...rows];
-						now.set({ format: "html", version: next.version });
+						now.set({ format: "html", version: next.version, share: OFF });
 						return { version: next.version };
 					},
 					frame: async ({ version = rows[0]!.version }) => {
@@ -96,8 +102,18 @@ beforeEach(async () => {
 					textEdit: async () => assert.fail("textEdit"),
 					textSelect: async () => assert.fail("textSelect"),
 					textCursors: () => self.events(),
-					publish: async () => ({ slug: "abcdefghijkl" }),
-					unpublish: async () => null,
+					publish: async ({ pin = "latest" }) => {
+						now.set({
+							format: "html",
+							version: rows[0]!.version,
+							share: { on: true, slug: SLUG, pin: pin ?? "latest" },
+						});
+						return { slug: SLUG };
+					},
+					unpublish: async () => {
+						now.set({ format: "html", version: rows[0]!.version, share: OFF });
+						return null;
+					},
 					shareState: async () => ({ on: false, slug: undefined, pin: undefined }),
 				})),
 			],
@@ -131,6 +147,31 @@ describe("the page's own page", () => {
 		await waitFor(() => assert.deepEqual(restored, [1]));
 		await waitFor(() => assert.match(document.querySelector("[data-artifacts-page]")?.textContent ?? "", /v3/));
 		await waitFor(() => assert.equal(framed.at(-1), 3));
+		assert.equal(standIns.errors.length, 0);
+	});
+
+	it("shares by a link to the page alone, pins it to a version, and stops", async () => {
+		await standIns.screen.findByText("Week");
+		const press = async (name: string) =>
+			standIns.user.click(
+				await waitFor(() => {
+					const found = document.querySelector(`[data-artifacts-${name}]`);
+					assert.ok(found, name);
+					return found;
+				}),
+			);
+		await press("sharing");
+		await press("publish");
+		const link = await waitFor(() => {
+			const found = document.querySelector<HTMLInputElement>("[data-artifacts-share-link]");
+			assert.ok(found?.value);
+			return found.value;
+		});
+		assert.ok(link.endsWith(`/-/${SLUG}?app=artifacts.shared`), link);
+		await standIns.user.selectOptions(document.querySelector("[data-artifacts-share-pin]")!, "1");
+		await waitFor(() => assert.equal(now.value.share.pin, "1"));
+		await press("unpublish");
+		await waitFor(() => assert.ok(document.querySelector("[data-artifacts-share=off]")));
 		assert.equal(standIns.errors.length, 0);
 	});
 });

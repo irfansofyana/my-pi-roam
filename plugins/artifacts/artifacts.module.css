@@ -118,6 +118,44 @@
 	overflow-wrap: anywhere;
 }
 
+/* A page's sharing, under its bar: its link, what the link shows, and who it opens for. */
+
+.share {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--semantic-color-border-secondary);
+}
+
+.shareLine {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.shareLink {
+	flex: 1 1 200px;
+	min-width: 0;
+	padding: 4px 8px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-size: 13px;
+}
+
+/* What a link shows where there is no page. */
+
+.instead {
+	margin: auto;
+	padding: 24px;
+	text-align: center;
+	font-size: 15px;
+}
+
 .askOpen {
 	color: var(--semantic-color-text-primary);
 	font-weight: 600;

@@ -1,4 +1,4 @@
-// One page, wherever it shows (the pane beside a chat, its own page): its bar (title, version, Edit, Download) over its
+// One page, wherever it shows (the pane beside a chat, its own page): its bar (title, version, Edit, Share, Download) over its
 // body. A Markdown page is its live text; an HTML page is its newest revision in a frame, edited as source. Picking an
 // older version only shows it; Restore makes it the newest, as a new version.
 
@@ -19,6 +19,7 @@ import { type PageKind, PageText, type RevisionRow } from "./contract.ts";
 import { MarkdownPage, Rendered, type Tick, type Typing } from "./markdown-page.tsx";
 import { messages } from "./messages.ts";
 import { downloadSource, type PageAccess, PageFrame } from "./page-frame.tsx";
+import { SharePanel } from "./share-panel.tsx";
 
 /** What a page's hold follows: its format and its newest version. */
 export const PAGE_READ = ["now"] as const;
@@ -46,7 +47,7 @@ export function PageBody({
 	const { t } = useMessages(messages);
 	const errorText = useErrorText();
 	const { read, write } = held.can;
-	const { format, version: newest } = held.data.now;
+	const { format, version: newest, share } = held.data.now;
 	const markdown = format === "markdown";
 	const text = useCollabText(PageText, markdown ? read : undefined, markdown ? write : undefined);
 	const action = useAction();
@@ -56,6 +57,7 @@ export function PageBody({
 	const type = (at: number) => setTyping({ at, as: plain ? "source" : "page" });
 	const body = useRef<HTMLDivElement>(null);
 	const [draft, setDraft] = useState<Draft>();
+	const [sharing, setSharing] = useState(false);
 	const older = shown !== undefined && shown !== newest ? shown : undefined;
 	const versions = useVersions(read, newest);
 	const writable = markdown ? text.kind === "open" && text.writable && write !== undefined : write !== undefined;
@@ -204,6 +206,17 @@ export function PageBody({
 								{t("edit")}
 							</Button>
 						) : null}
+						{write === undefined ? null : (
+							<Button
+								density="compact"
+								hierarchy="tertiary"
+								aria-expanded={sharing}
+								data-artifacts-sharing=""
+								onClick={() => setSharing(!sharing)}
+							>
+								{share.on ? t("sharedNow") : t("share")}
+							</Button>
+						)}
 						<Button
 							density="compact"
 							hierarchy="tertiary"
@@ -215,6 +228,9 @@ export function PageBody({
 					</>
 				)}
 			</header>
+			{sharing && !editing && write !== undefined ? (
+				<SharePanel share={share} write={write} newest={newest} versions={versions.map(({ version }) => version)} />
+			) : null}
 			<div className={styles.body} ref={body}>
 				{read === undefined ? null : !markdown ? (
 					editing && draft !== undefined ? (
@@ -252,8 +268,8 @@ export function PageBody({
 	);
 }
 
-/** An older version of a Markdown page, rendered. */
-function OldText({ read, version }: { readonly read: PageAccess; readonly version: number }) {
+/** One version of a Markdown page as it was kept, rendered. */
+export function OldText({ read, version }: { readonly read: PageAccess; readonly version: number }) {
 	const { t } = useMessages(messages);
 	const action = useAction(read);
 	const run = useEffectEvent(action.overlap);

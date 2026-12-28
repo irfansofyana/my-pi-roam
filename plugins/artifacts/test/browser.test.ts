@@ -306,6 +306,53 @@ describe("artifacts in a browser", { skip, timeout: 90_000 }, () => {
 		assert.deepEqual(p.browser.errors, []);
 	});
 
+	it("opens a shared page alone at its link, live, until it is no longer shared", async () => {
+		const page = await made("Trip", "# Trip\n\n- [ ] Pack\n");
+		await p.open(pane(page));
+		await p.browser.wait("document.querySelector('[data-artifacts-sharing]') !== null");
+		await p.browser.click("[data-artifacts-sharing]");
+		await p.browser.wait("document.querySelector('[data-artifacts-publish]') !== null");
+		await p.browser.click("[data-artifacts-publish]");
+		await p.browser.wait("document.querySelector('[data-artifacts-share-link]')?.value.includes('/-/')");
+		const link = new URL(
+			await p.browser.evaluate<string>("document.querySelector('[data-artifacts-share-link]').value"),
+		);
+		await p.open(link.pathname + link.search);
+		const shown = text("[data-artifacts-shared]");
+		await p.browser.wait(`(${shown}).includes("Pack")`);
+		// Nothing of the app around it, and nothing to change it with.
+		assert.equal(await p.browser.evaluate("document.body.innerText.trim()"), await p.browser.evaluate(shown));
+		assert.equal(await p.browser.evaluate("document.querySelectorAll('[data-artifacts-shared] button').length"), 0);
+		await agent(
+			`return await tools.artifacts__page__edit({ page: "${page}", edits: [{ old: "Pack", new: "Pack bags" }] });`,
+		);
+		await p.browser.wait(`(${shown}).includes("Pack bags")`);
+		// Pinned by the agent, it shows that version alone; stopped, it goes from the open page.
+		assert.ok(
+			(await agent(`return await tools.artifacts__page__publish({ page: "${page}", version: 1 });`)).includes(
+				link.pathname + link.search,
+			),
+		);
+		await p.browser.wait(`(${shown}).includes("Pack") && !(${shown}).includes("bags")`);
+		await agent(`return await tools.artifacts__page__unpublish({ page: "${page}" });`);
+		await p.browser.wait("document.querySelector('[data-artifacts-not-shared]') !== null");
+		assert.ok(!(await p.browser.evaluate<string>(shown)).includes("Pack"));
+		// A link cut short says the same.
+		await p.open("/-/abc?app=artifacts.shared");
+		await p.browser.wait("document.querySelector('[data-artifacts-not-shared]') !== null");
+		assert.deepEqual(p.browser.errors, []);
+	});
+
+	it("runs a shared HTML page at its link", async () => {
+		const page = await made("Shared chart", HTML);
+		const said = await agent(`return await tools.artifacts__page__publish({ page: "${page}" });`);
+		await p.open(/\/-\/[a-z2-7]{12}\?app=artifacts\.shared/.exec(said)![0]);
+		await p.browser.wait('document.documentElement.dataset.seen === "rgb(1, 2, 3) drawn"');
+		const { y, height } = await p.browser.box("[data-artifacts-frame]");
+		assert.ok(y === 0 && height === 900, `the page has the whole screen: ${y} + ${height}`);
+		assert.deepEqual(p.browser.errors, []);
+	});
+
 	/** Presses `name`, with `modifiers` held (2: Control). */
 	async function key(name: string, code: number, modifiers = 0): Promise<void> {
 		for (const type of ["keyDown", "keyUp"])

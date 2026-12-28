@@ -8,13 +8,14 @@ import type { RevisionRow } from "./contract.ts";
 /** How many of the newest revisions are never dropped: an agent's `expectedVersion` is one of them. */
 const RECENT = 5;
 
-/** The versions to drop of `rows` (the newest first) so that `max` are left. */
-export function thinned(rows: readonly Static<typeof RevisionRow>[], max: number): number[] {
+/** The versions to drop of `rows` (the newest first) so that `max` are left; `pinned`, the one a link shows, stays. */
+export function thinned(rows: readonly Static<typeof RevisionRow>[], max: number, pinned?: number): number[] {
 	const left = [...rows];
 	const dropped: number[] = [];
 	while (left.length > max) {
 		let best: { readonly at: number; readonly inRun: boolean; readonly gap: number } | undefined;
 		for (let at = RECENT; at < left.length - 1; at += 1) {
+			if (left[at]!.version === pinned) continue;
 			const next = left[at - 1]!;
 			const inRun = next.author === left[at]!.author;
 			const gap = next.writtenAt - left[at + 1]!.writtenAt;

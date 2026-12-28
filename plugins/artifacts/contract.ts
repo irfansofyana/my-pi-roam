@@ -9,10 +9,12 @@ import {
 	type IdOf,
 	int,
 	method,
+	nullable,
 	obj,
 	oneOf,
 	opt,
 	participant,
+	Server,
 	type Static,
 	str,
 	viewer,
@@ -69,9 +71,6 @@ export const RevisionRows = arr(RevisionRow);
 /** A page's source, its revision's number and its format. */
 export const PageRead = obj({ source: str(), version: int({ min: 1 }), format: PageFormat });
 
-/** What a page is now, live for everyone who has it open: its format and its newest revision's number. */
-export const PageNow = obj({ format: PageFormat, version: int({ min: 1 }) });
-
 /** What a save answers: the revision it wrote. */
 export const PageWritten = obj({ version: int({ min: 1 }) });
 
@@ -80,6 +79,12 @@ export const SharePin = str({ max: 16 });
 
 /** A page's share state: off, or on with its slug and pin. */
 export const ShareState = obj({ on: bool(), slug: opt(str()), pin: opt(str()) });
+
+/** A page's share state (see `ShareState`). */
+export type ShareState = Static<typeof ShareState>;
+
+/** What a page is now, live for everyone who has it open: its format, its newest revision's number, its share state. */
+export const PageNow = obj({ format: PageFormat, version: int({ min: 1 }), share: ShareState });
 
 /** What publishing answers: the page's slug. */
 export const SharePublished = obj({ slug: str() });
@@ -158,12 +163,12 @@ export const PageKind = artifactsPlugin.thing("page", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["now", "readSource", "frame", "revisions", "stats", ...PageText.reads],
+			gives: ["now", "readSource", "frame", "revisions", "stats", "shareState", ...PageText.reads],
 			atLeast: viewer,
 		},
 		write: {
 			label: messages.message("tickWrite"),
-			gives: ["read", "writeSource", "edit", "tick", "keep", "restore", ...PageText.writes],
+			gives: ["read", "writeSource", "edit", "tick", "keep", "restore", "publish", "unpublish", ...PageText.writes],
 			atLeast: participant,
 		},
 	},
@@ -185,3 +190,27 @@ export type PageId = IdOf<typeof PageKind>;
 export const PageId = str<PageId>();
 /** One shared page as the store lists it: which page, its slug, and how it is pinned. */
 export const ShareRow = obj({ page: PageId, slug: str(), pin: str() });
+
+/** A slug, as a shared page's link carries it. */
+export const ShareSlug = str({ pattern: "^[a-z2-7]{12}$" });
+
+/**
+ * The page a link's slug names, live: which page and its pin, or none while it isn't shared. Owners of the Pi alone
+ * hold it, whatever role anyone has on the page; the page itself is then read as the caller's own Read gives it.
+ */
+export const SharedLink = artifactsPlugin.remote("shared-link", {
+	version: 1,
+	params: { slug: ShareSlug },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { shared: nullable(obj({ page: PageId, pin: SharePin })) },
+	methods: {},
+});
+
+/** The app a shared page's link opens: the page alone, not listed among the Pi's apps. */
+export const SharedApp = artifactsPlugin.app("shared");
+
+/** The address of the shared page `slug` on this Pi, from its origin. */
+export function sharedPath(slug: string): string {
+	return `/-/${slug}?app=${SharedApp}`;
+}

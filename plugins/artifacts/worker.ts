@@ -1,7 +1,6 @@
 // The Artifacts plugin on a session's worker: the page kind's tools behind code mode (`make`, `list`, `read`, `edit`,
-// `write`, `revisions`, `restore`, through `thingTools`) and what tells an agent when a page is worth making. A save
-// from a tool lands beside what people type (Markdown) or is refused when it is stale (HTML). Sharing has no tools yet:
-// nothing serves a page at its slug, so an agent would hand out a link that opens nothing.
+// `write`, `revisions`, `restore`, `publish`, `unpublish`, through `thingTools`) and what tells an agent when a page is
+// worth making. A save from a tool lands beside what people type (Markdown) or is refused when it is stale (HTML).
 
 import {
 	agentTool,
@@ -10,6 +9,7 @@ import {
 	int,
 	obj,
 	opt,
+	PublicBase,
 	str,
 	ThingsList,
 	Workspace,
@@ -27,7 +27,7 @@ import {
 	thingTools,
 	WORKSPACE_FROM,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { PageEdits, PageFormat, PageId, PageKind, PageRead, PageSource, RevisionRows } from "./contract.ts";
+import { PageEdits, PageFormat, PageId, PageKind, PageRead, PageSource, RevisionRows, sharedPath } from "./contract.ts";
 import { looksLikeHtml, outsideAddresses } from "./frame.ts";
 
 /** Where a page's id comes from, as the tools' descriptions say it. */
@@ -56,6 +56,8 @@ export const PAGE_GUIDE = [
 		"When an answer lists `blocked` addresses, inline or remove them. A form runs your own submit handler and " +
 		"sends nothing, a link opens once the person agrees, a download the page starts is blocked, and `localStorage` " +
 		"throws. A stale `expectedVersion` is refused: read again.",
+	"`publish` answers a `link` to the page alone, full screen. It opens only for an owner of this Pi, signed in, so it is " +
+		"for the person's own other devices, not for sending to someone else. Publish only when the person asks for a link.",
 	"Keep a page lean: CSS and SVG before images, no embedded photos, data summarized rather than inlined, because a " +
 		"styled page costs output tokens like any other answer. Update the page you made rather than making another.",
 ].join("\n");
@@ -79,7 +81,17 @@ export default defineFacet((_host, self) => {
 	thingTools(self, PageKind, {
 		description: WHEN,
 		instructions: PAGE_GUIDE,
-		tools: ({ here }) => [make(here), list(here), read(), edit(), write(), revisions(), restore()],
+		tools: ({ here }) => [
+			make(here),
+			list(here),
+			read(),
+			edit(),
+			write(),
+			revisions(),
+			restore(),
+			publish(),
+			unpublish(),
+		],
 	});
 	thingHarness(self, PageKind, () => ({
 		description: "Artifacts: pages the agents and people write together, opened beside the chat.",
@@ -242,6 +254,46 @@ function restore() {
 				await chord(async (ctx) => {
 					const thing = await getThingWith(PageKind, page, "write", ctx);
 					return await thing.restore({ version }, ctx);
+				}, context),
+			),
+	});
+}
+
+/** `artifacts__page__publish`: shares a page by its link. */
+function publish() {
+	return defineTool({
+		name: "publish",
+		description:
+			`Shares an artifact page by a link that opens the page alone, for the Pi's owners only (${PAGE_FROM}). The link ` +
+			"stays the same and shows the newest version, or revision `version` only. Answers `{ link }`: a path alone is " +
+			"on this Pi's own address.",
+		parameters: obj({ page: PageId, version: opt(int({ min: 1 })) }),
+		structuredOutputSchema: obj({ link: str() }),
+		execute: async ({ page, version }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await getThingWith(PageKind, page, "write", ctx);
+					const { slug } = await thing.publish({ pin: version === undefined ? "latest" : String(version) }, ctx);
+					const { base } = await ctx.get(PublicBase, {});
+					return { link: `${base.value ?? ""}${sharedPath(slug)}` };
+				}, context),
+			),
+	});
+}
+
+/** `artifacts__page__unpublish`: a shared page's link stops opening. */
+function unpublish() {
+	return defineTool({
+		name: "unpublish",
+		description: `Stops sharing an artifact page: its link opens nothing until it is published again (${PAGE_FROM}).`,
+		parameters: obj({ page: PageId }),
+		structuredOutputSchema: obj({}),
+		execute: async ({ page }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await getThingWith(PageKind, page, "write", ctx);
+					await thing.unpublish({}, ctx);
+					return {};
 				}, context),
 			),
 	});

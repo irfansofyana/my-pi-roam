@@ -81,6 +81,8 @@ export const ArtifactsStore = artifactsPlugin.local("store", {
 		unpublish: method(obj({ page: PageId })),
 		/** Page `page`'s share state. */
 		shareState: method(obj({ page: PageId }), ShareState),
+		/** Page `page`'s share row, for whoever follows it. */
+		shares: queries(ShareState, { ofPage: obj({ page: PageId }) }),
 		/** The page a slug names while it is shared: what the shared route resolves. */
 		bySlug: queries(ShareRow, { one: obj({ slug: str() }) }),
 	},
@@ -196,6 +198,11 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					return null;
 				}, ctx),
 			shareState: ({ page }, ctx) => self.tx(async (tx) => shareStateOf(await tx.get(share, { page })), ctx),
+			shares: self.queries(
+				share,
+				{ map: shareStateOf, reads: ["on", "slug", "pin"] },
+				{ ofPage: ({ page }: { page: PageId }) => query(Share).where((row) => eq(row.page, page)) },
+			),
 			bySlug: self.queries(
 				share,
 				{ map: ({ page, slug, pin }) => ({ page, slug, pin }), reads: ["page", "slug", "pin"] },

@@ -28,11 +28,19 @@ Not alike yet: a paragraph broken over several source lines keeps those breaks w
 
 20 are kept: the first, the newest few, and past the bound a step inside one author's run of saves goes before anything else, so many small agent edits don't push out what a person wrote. Picking one in the header, by its number and time, shows it and changes nothing; "Restore this version" makes it current as a new version. Around an agent's change to a Markdown page, what was there before is kept as a version too, under the name of whoever typed last. One page's saves run one at a time, so edits made at once give no version twice.
 
+## Sharing by link
+
+**Share** in the header gives a page a link that opens the page alone, on the whole screen, with nothing to change it with. It always shows the newest version, live, or stays at the one picked under "Shows" (that version is then never dropped). **Stop sharing** ends it, also in a tab that has it open: the link then says the page is not shared. Sharing again gives the same link back.
+
+The link opens **only for an owner of this Pi, signed in**. There is no anonymous link and no outside host. Anyone else with a role on the page reads it in the app, not through the link, whoever shared it. Sharing takes Write on the page.
+
+The link starts at the Pi's public address when it has one, so it works on another device; on a Pi without one, it starts at the address the browser is at. Where the browser gives no clipboard (a page not served over HTTPS), Copy isn't offered: press the link to select it.
+
+How: `SharedLink` (`server.ts`) names the page a slug stands for, live, to owners alone; `shared-view.tsx` is an app of its own (`artifacts.shared`, unlisted) that draws it.
+
 ## The agent's tools
 
-`make`, `list`, `read`, `edit` (exact replacements), `write` (the whole source), `revisions`, `restore`, under `artifacts__page__` in code mode. A Markdown `write` with the version it read is merged with what was typed since; an HTML one is refused when stale.
-
-Sharing by link is not built: the page keeps its share state, but nothing serves the link, so the agent has no publish tool until something does.
+`make`, `list`, `read`, `edit` (exact replacements), `write` (the whole source), `revisions`, `restore`, `publish` (answers the link), `unpublish`, under `artifacts__page__` in code mode. A Markdown `write` with the version it read is merged with what was typed since; an HTML one is refused when stale.
 
 ## How an HTML page is served
 
@@ -40,4 +48,4 @@ Sharing by link is not built: the page keeps its share state, but nothing serves
 
 ## Tests
 
-`npm test`, `npm run test:page`, and `npm run test:browser` (a real Chromium: a page's scripts run, the pane opens, the library lists a session's page, live typing). Set `CHROMIUM_BIN` when Chromium is not found. Pi Roam 1.12 dropped the module `test:page` needs, so that one runs on 1.11. Pi Roam 1.11's Markdown renderer (`elanor-markdown` 0.3.0) shows bold and italic text with its asterisks; 1.12's does not.
+`npm test`, `npm run test:page`, and `npm run test:browser` (a real Chromium: a page's scripts run, the pane opens, the library lists a session's page, live typing, a shared link). Set `CHROMIUM_BIN` when Chromium is not found. Pi Roam 1.12 dropped the module `test:page` needs, so that one runs on 1.11. Pi Roam 1.11's Markdown renderer (`elanor-markdown` 0.3.0) shows bold and italic text with its asterisks; 1.12's does not.

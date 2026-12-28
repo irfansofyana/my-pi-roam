@@ -26,6 +26,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import {
 	abortWhenLost,
+	admitOwner,
 	Http,
 	type HttpRequest,
 	type HttpResponse,
@@ -36,7 +37,16 @@ import {
 	thingServer,
 } from "@earendil-works/pi-roam/v1/server";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
-import { AllPages, MARKDOWN_BYTES_MAX, PageId, PageKind, PageText, PageView, REVISIONS_MAX } from "./contract.ts";
+import {
+	AllPages,
+	MARKDOWN_BYTES_MAX,
+	PageId,
+	PageKind,
+	PageText,
+	PageView,
+	REVISIONS_MAX,
+	SharedLink,
+} from "./contract.ts";
 import { FRAME_PATH, framed, frameHeaders, framePath, looksLikeHtml } from "./frame.ts";
 import { messages } from "./messages.ts";
 import { artifactsPlugin } from "./plugin.ts";
@@ -51,6 +61,7 @@ export default defineFacet((host) => {
 	serveStore(host);
 	serveSelections(host, [AllPages]);
 	serveFrames(host);
+	serveSharedLinks(host);
 	const inTurn = turns();
 	/** Who typed last in each page whose text has moved since its newest revision. */
 	const typists = new Map<PageId, string>();
@@ -81,6 +92,7 @@ export default defineFacet((host) => {
 			const runtime = self.registry(ServerRuntime);
 			const newest = self.liveQuery(store.revisions.ofPage, { page: thing }, { first: 1 });
 			const formats = self.liveQuery(store.formats.ofPage, { page: thing }, { first: 1 });
+			const shares = self.liveQuery(store.shares.ofPage, { page: thing }, { first: 1 });
 			/** After a save: drops the revisions past the bound and tells the lists. A failure never undoes the save. */
 			const told = async <T>(done: T, ctx: Ctx<PiRoamPrincipal>): Promise<T> => {
 				await afterSave(store, things, thing, ctx);
@@ -106,10 +118,12 @@ export default defineFacet((host) => {
 					try {
 						await runtime.value.host.root(async (root) => {
 							const [kept, lists] = [await root.get(ArtifactsStore, {}), await root.get(Things, {})];
-							await inTurn(thing, () =>
-								Text.writing(thing, "", caller, root, (now) => keepText(kept, now, thing, undefined, root)),
-							);
-							await afterSave(kept, lists, thing, root);
+							await inTurn(thing, async () => {
+								await Text.writing(thing, "", caller, root, (now) =>
+									keepText(kept, now, thing, undefined, root),
+								);
+								await afterSave(kept, lists, thing, root);
+							});
 						}, ctx);
 					} catch (error) {
 						// The text itself is safe: the next read or save makes the version.
@@ -125,9 +139,10 @@ export default defineFacet((host) => {
 					return taken;
 				},
 				now: () =>
-					self.derive([newest, formats], ([{ rows }, { rows: format }]) => ({
+					self.derive([newest, formats, shares], ([{ rows }, { rows: format }, { rows: share }]) => ({
 						version: rows[0]?.version ?? 1,
 						format: format[0]?.format ?? "html",
+						share: share[0] ?? { on: false, slug: undefined, pin: undefined },
 					})),
 				readSource: async ({ version }, ctx) => {
 					const format = await store.format({ page: thing }, ctx);
@@ -192,11 +207,13 @@ export default defineFacet((host) => {
 				},
 				revisions: async (_args, ctx) =>
 					(await store.revisions.ofPage.page({ page: thing }, REVISIONS_MAX, ctx)).items,
+				// In turn: a save's thinning never drops the revision being pinned.
 				publish: async ({ pin }, ctx) => {
 					const pinned = pin === undefined || pin === null ? {} : { pin };
-					return told(await store.publish({ page: thing, ...pinned }, ctx), ctx);
+					return inTurn(thing, async () => told(await store.publish({ page: thing, ...pinned }, ctx), ctx));
 				},
-				unpublish: async (_args, ctx) => told(await store.unpublish({ page: thing }, ctx), ctx),
+				unpublish: async (_args, ctx) =>
+					inTurn(thing, async () => told(await store.unpublish({ page: thing }, ctx), ctx)),
 				shareState: (_args, ctx) => store.shareState({ page: thing }, ctx),
 			};
 		},
@@ -251,9 +268,9 @@ async function afterSave(
 	try {
 		// Read past the bound: a drop that failed is made up for here.
 		const { items } = await store.revisions.ofPage.page({ page }, REVISIONS_MAX * 2, ctx);
-		const gone = thinned(items, REVISIONS_MAX);
-		if (gone.length > 0) await store.drop({ page, versions: gone }, ctx);
 		const { versions, savedAt, savedBy, share } = await store.stats({ page }, ctx);
+		const gone = thinned(items, REVISIONS_MAX, share.on ? Number(share.pin) : undefined);
+		if (gone.length > 0) await store.drop({ page, versions: gone }, ctx);
 		if (versions < 1 || savedAt === undefined) return;
 		const summary = { version: versions, savedBy: savedBy ?? UNKNOWN, shared: share.on };
 		await setRowFacts(things, PageKind, { row: page, touchedAt: savedAt, summary }, ctx);
@@ -295,6 +312,22 @@ async function signedUrl(path: string, ctx: Ctx<PiRoamPrincipal>): Promise<strin
 	if (principal?.kind !== "person" || principal.signIn === undefined)
 		throw forbidden("artifacts: showing a page needs a person's sign-in", { message: messages.message("noSignIn") });
 	return (await (await ctx.get(SignIns, {})).urlToken({ signIn: principal.signIn, path }, ctx)).url;
+}
+
+/** Serves the pages links name on `host`, to owners alone; a page no longer shared is gone for whoever has it open. */
+function serveSharedLinks(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(
+		SharedLink,
+		({ slug }, _principal, _admitted, self) => {
+			const named = self.liveQuery(self.get(ArtifactsStore, {}).bySlug.one, { slug }, { first: 1 });
+			return {
+				shared: self.derive([named], ([{ rows }]) =>
+					rows[0] === undefined ? null : { page: rows[0].page, pin: rows[0].pin },
+				),
+			};
+		},
+		{ admit: admitOwner },
+	);
 }
 
 /** Serves the page route on `host`, and lets the Pi's page frame it. */
