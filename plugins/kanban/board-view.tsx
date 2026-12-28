@@ -145,12 +145,7 @@ export function BoardScreen({ held, route }: BoardScreenProps) {
 				<div className={styles.empty} data-kanban-empty="">
 					<Text>{t("empty")}</Text>
 					{write === undefined ? null : (
-						<QuickCapture
-							cards={cards}
-							onCreated={(id) => route.go({ card: id })}
-							statuses={statuses}
-							write={write}
-						/>
+						<QuickCapture onCreated={(id) => route.go({ card: id })} statuses={statuses} write={write} />
 					)}
 				</div>
 			) : null}
@@ -263,12 +258,10 @@ function CardTile({
 /** One field for a thought: the first line becomes the title, the rest the description. Enter adds it. */
 function QuickCapture({
 	statuses,
-	cards,
 	write,
 	onCreated,
 }: {
 	readonly statuses: readonly Status[];
-	readonly cards: readonly Card[];
 	readonly write: WriteAccess;
 	readonly onCreated: (id: string) => void;
 }) {
@@ -716,7 +709,13 @@ function CardDetail({
 						</div>
 					)}
 				</div>
-				{read === undefined || card.worktree === "" ? null : <ChangesSection card={card} read={read} />}
+				{read === undefined || card.worktree === "" ? null : (
+					<ChangesSection
+						card={card}
+						onNotes={(text) => setComment((now) => (now === "" ? text : `${now}\n${text}`))}
+						read={read}
+					/>
+				)}
 				{stage === "working" && card.progressAt !== null && Date.now() - card.progressAt > QUIET_MS ? (
 					<Text className={styles.meta} data-kanban-card-quiet="">
 						{t("quiet", new Date(card.progressAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}
@@ -824,11 +823,22 @@ type ChangesView = {
 };
 
 /** What a card changed: its files with counts, and the patch of the file picked. Read on request, not on every open. */
-function ChangesSection({ card, read }: { readonly card: Card; readonly read: ReadAccess }) {
+function ChangesSection({
+	card,
+	read,
+	onNotes,
+}: {
+	readonly card: Card;
+	readonly read: ReadAccess;
+	readonly onNotes: (text: string) => void;
+}) {
 	const { t } = useMessages(messages);
 	const action = useAction();
 	const [changes, setChanges] = useState<ChangesView | undefined>(undefined);
 	const [picked, setPicked] = useState<string | undefined>(undefined);
+	const [notes, setNotes] = useState<readonly { path: string; line: number; text: string }[]>([]);
+	const [asking, setAsking] = useState<number | undefined>(undefined);
+	const [noteText, setNoteText] = useState("");
 	const load = async () => {
 		const done = await action.overlap((ctx) => read.changes({ card: card.id }, ctx));
 		if (done.kind === "done") {
@@ -876,9 +886,75 @@ function ChangesSection({ card, read }: { readonly card: Card; readonly read: Re
 				))}
 			</ul>
 			{changes.truncated ? <Text className={styles.meta}>{t("changesCut")}</Text> : null}
-			<pre className={styles.patch} data-kanban-patch="">
-				{patch === "" ? t("changesNone") : patch}
-			</pre>
+			<div className={styles.patch} data-kanban-patch="">
+				{patch === "" ? (
+					<span>{t("changesNone")}</span>
+				) : (
+					patch.split("\n").map((line, at) => (
+						// biome-ignore lint/suspicious/noArrayIndexKey: a diff's lines are positional.
+						<div className={styles.patchLine} data-kanban-patch-line={at + 1} key={`${picked}-${at}`}>
+							<button
+								aria-label={t("noteLine", at + 1)}
+								className={styles.noteButton}
+								data-kanban-note-line={at + 1}
+								onClick={() => setAsking(at + 1)}
+								type="button"
+							>
+								+
+							</button>
+							<span
+								className={
+									line.startsWith("+") ? styles.patchAdd : line.startsWith("-") ? styles.patchDel : undefined
+								}
+							>
+								{line}
+							</span>
+						</div>
+					))
+				)}
+			</div>
+			{asking === undefined ? null : (
+				<form
+					className={styles.noteForm}
+					data-kanban-note-form=""
+					onSubmit={(event) => {
+						event.preventDefault();
+						const text = noteText.trim();
+						if (text === "" || picked === undefined) return;
+						setNotes((now) => [...now, { path: picked, line: asking, text }]);
+						setNoteText("");
+						setAsking(undefined);
+					}}
+				>
+					<input
+						aria-label={t("noteText")}
+						className={styles.noteInput}
+						onChange={(event) => setNoteText(event.target.value)}
+						value={noteText}
+					/>
+					<Button data-kanban-note-save="" density="compact" hierarchy="secondary" type="submit">
+						{t("noteSave")}
+					</Button>
+				</form>
+			)}
+			{notes.length === 0 ? null : (
+				<div className={styles.noteList} data-kanban-notes="">
+					{notes.map((note) => (
+						<div data-kanban-note={`${note.path}:${note.line}`} key={`${note.path}:${note.line}:${note.text}`}>
+							{`${note.path}:${note.line} — ${note.text}`}
+						</div>
+					))}
+					<Button
+						density="compact"
+						data-kanban-notes-to-comment=""
+						hierarchy="tertiary"
+						onClick={() => onNotes(notes.map((note) => `${note.path}:${note.line} — ${note.text}`).join("\n"))}
+						type="button"
+					>
+						{t("notesToComment")}
+					</Button>
+				</div>
+			)}
 			<button className={styles.linkButton} data-kanban-changes-reload="" onClick={() => void load()} type="button">
 				{t("changesReload")}
 			</button>

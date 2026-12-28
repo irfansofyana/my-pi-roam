@@ -605,3 +605,64 @@
 	cursor: pointer;
 	text-decoration: underline;
 }
+
+/* Line notes on a patch: a plus per line, the notes listed, one button to carry them into the comment. */
+
+.patchLine {
+	display: flex;
+	gap: 6px;
+	white-space: pre;
+}
+
+.patchLine:hover {
+	background: var(--semantic-color-background-hover);
+}
+
+.noteButton {
+	flex: 0 0 auto;
+	border: 0;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	cursor: pointer;
+	font: inherit;
+	line-height: 1;
+	padding: 0 2px;
+	opacity: 0.35;
+}
+
+.patchLine:hover .noteButton,
+.noteButton:focus-visible {
+	opacity: 1;
+}
+
+.patchAdd {
+	color: var(--semantic-color-text-positive, #1a7f37);
+}
+
+.patchDel {
+	color: var(--semantic-color-text-negative, #b42318);
+}
+
+.noteForm {
+	display: flex;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.noteInput {
+	flex: 1 1 auto;
+	border: 1px solid var(--semantic-color-border-subtle);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-flat);
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+	font-size: 12px;
+	padding: 3px 6px;
+}
+
+.noteList {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	font-size: 12px;
+	color: var(--semantic-color-text-secondary);
+}
