@@ -193,7 +193,7 @@ async function advanceStart(
 			} finally {
 				control.release();
 			}
-			await next({ progress: "Running", problem: null }, null);
+			await next({ progress: "Running", progressAt: Date.now() as never, problem: null }, null);
 		}
 	} catch (error) {
 		await fail(store, row, error, ctx);
@@ -247,6 +247,7 @@ async function advanceFinish(
 					worktree: "",
 					branch: "",
 					progress: "Finished",
+					progressAt: Date.now() as never,
 					finishSummary: undefined,
 					updatedAt: now as never,
 					comments: [
@@ -351,6 +352,7 @@ async function landCard(
 		branch: "",
 		baseCommit: landed,
 		progress: `Landed ${landed.slice(0, 8)}`,
+		progressAt: Date.now() as never,
 		problem: null,
 		updatedAt: Date.now() as never,
 	};
@@ -415,6 +417,7 @@ async function tick(
 						autoStart: false,
 						job: { kind: "start", step: "queued", since: now as never },
 						progress: "Queued",
+						progressAt: now as never,
 						problem: null,
 						updatedAt: now as never,
 					},

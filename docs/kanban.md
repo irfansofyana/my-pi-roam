@@ -34,6 +34,12 @@ worktree folder, setup commands, agents at once and pause (Editor only).
   the card to Done.
 - The board `card/<id>` route and Threads card session context link (`#N Title · Board`) are wired.
 
+### Attention (partial)
+
+- **Quiet cards:** a card in a Working column whose `progress` line has not moved for 15 minutes shows "Quiet since
+  HH:MM" in its panel, so a card that stopped talking cannot look busy forever. `progressAt` is stamped by the agent's
+  `progress` tool and by each lifecycle step; the card carries it since store version 2.
+
 ### Review, Inbox and landing (Phase 2A, partial)
 
 - Pi Inbox shows `kanban.review` requests with a review form: **Land it** or **Request changes**.

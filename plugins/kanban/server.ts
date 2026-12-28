@@ -160,6 +160,7 @@ export default defineFacet((host, self) => {
 						job: null,
 						problem: null,
 						progress: "",
+						progressAt: null,
 						autoStart: false,
 						comments: [],
 					};
@@ -263,6 +264,7 @@ export default defineFacet((host, self) => {
 							autoStart: false,
 							problem: null,
 							progress: "Queued",
+							progressAt: epochNow(),
 							job: { kind: "start", step: "queued", since: now },
 							updatedAt: now,
 						},
@@ -292,6 +294,7 @@ export default defineFacet((host, self) => {
 							autoStart: false,
 							problem: null,
 							progress: "Stopped",
+							progressAt: epochNow(),
 							updatedAt: epochNow(),
 						},
 						ctx,
@@ -304,7 +307,8 @@ export default defineFacet((host, self) => {
 					if (caller.kind !== "agent" || before.session !== caller.session) {
 						throw forbidden("kanban: only the card's own agent may report progress");
 					}
-					return save({ ...before, progress: text.trim().slice(0, 200), updatedAt: epochNow() }, ctx);
+					const at = epochNow();
+					return save({ ...before, progress: text.trim().slice(0, 200), progressAt: at, updatedAt: at }, ctx);
 				},
 
 				block: async ({ card: id, blockedBy }, ctx) => {
@@ -336,6 +340,7 @@ export default defineFacet((host, self) => {
 							status: review.id,
 							order: orderAtEnd(cards, review.id),
 							progress: "",
+							progressAt: null,
 							problem: null,
 							updatedAt: at,
 							comments: [

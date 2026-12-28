@@ -16,6 +16,9 @@ import type { Author, BoardKind, Card, CardChange, NewCard, Status } from "./con
 import { messages } from "./messages.ts";
 import { cardNumbers, stageOf, unfinishedBlockers } from "./rules.ts";
 
+/** How long a working card may go without a progress line before it is shown as quiet: long enough for a real run. */
+const QUIET_MS = 15 * 60_000;
+
 /** What the board view reads: its columns and cards, in the hold's first answer. */
 export const BOARD_READ = ["statuses", "cards"] as const;
 
@@ -605,6 +608,11 @@ function CardDetail({
 						</div>
 					)}
 				</div>
+				{stage === "working" && card.progressAt !== null && Date.now() - card.progressAt > QUIET_MS ? (
+					<Text className={styles.meta} data-kanban-card-quiet="">
+						{t("quiet", new Date(card.progressAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}
+					</Text>
+				) : null}
 				{card.job === null && card.problem === null && card.progress === "" ? null : (
 					<Text className={styles.meta} data-kanban-card-job="">
 						{card.problem !== null

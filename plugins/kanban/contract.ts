@@ -201,7 +201,40 @@ export const Card = obj({
 	problem: nullable(str({ max: 4_000 })),
 	/** One short line from the working agent. */
 	progress: str({ max: 200 }),
+	/** When `progress` last moved: what tells a quiet card from a busy one. */
+	progressAt: nullable(EpochMs),
 	/** Automatically start this card once room exists and its blockers are Done. */
+	autoStart: bool(),
+	comments: arr(Comment, { max: CARD_COMMENTS_MAX }),
+	finishSummary: opt(str({ max: 20_000 })),
+});
+
+/**
+ * A card as version 1 of the store's `cards` table wrote it: no `progressAt`. Frozen here so the table's history keeps
+ * the shape chord fingerprinted on first apply; never edit it, add a new version instead.
+ */
+export const CardV1 = obj({
+	id: CardId,
+	number: int({ min: 1 }),
+	title: str({ min: 1, max: CARD_TITLE_MAX }),
+	description: str({ max: CARD_DESCRIPTION_MAX }),
+	status: StatusId,
+	order: int({ min: 0 }),
+	labels: arr(Label, { max: CARD_LABELS_MAX }),
+	blockedBy: arr(CardId, { max: 50 }),
+	archived: bool(),
+	author: Author,
+	createdAt: EpochMs,
+	updatedAt: EpochMs,
+	worker: oneOf("agent", "person"),
+	responsible: nullable(Someone),
+	session: nullable(SessionId),
+	branch: str({ max: 500 }),
+	worktree: str({ max: 2_000 }),
+	baseCommit: str({ max: 80 }),
+	job: nullable(Job),
+	problem: nullable(str({ max: 4_000 })),
+	progress: str({ max: 200 }),
 	autoStart: bool(),
 	comments: arr(Comment, { max: CARD_COMMENTS_MAX }),
 	finishSummary: opt(str({ max: 20_000 })),

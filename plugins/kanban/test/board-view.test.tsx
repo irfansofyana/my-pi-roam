@@ -57,6 +57,7 @@ function card(overrides: Partial<Card> = {}): Card {
 		job: null,
 		problem: null,
 		progress: "",
+		progressAt: null,
 		autoStart: false,
 		comments: [
 			{ id: "m1", author: { kind: "person", id: ids.person("anna"), name: "Anna" }, text: "Looks clear.", at: NOW },
@@ -210,6 +211,26 @@ describe("the board page", () => {
 		assert.equal(created[0]?.description, "Check the release");
 		await waitFor(() => assert.ok(document.querySelector("[data-kanban-card-panel='c3']") !== null));
 		assert.match(document.querySelector("[data-kanban-card-panel='c3']")?.textContent ?? "", /Ship it/);
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("marks a working card quiet when its progress line is old", async () => {
+		cards.set([
+			card({
+				id: "c9",
+				number: 9,
+				title: "Slow one",
+				status: "working",
+				progress: "Reading files",
+				progressAt: (Date.now() - 20 * 60_000) as EpochMs,
+			}),
+		]);
+		await page.screen.findByText("Slow one");
+		await page.user.click(document.querySelector("[data-kanban-card='c9']")!);
+		await waitFor(() =>
+			assert.ok(document.querySelector("[data-kanban-card-quiet]") !== null, "the quiet line shows"),
+		);
+		assert.match(document.querySelector("[data-kanban-card-quiet]")?.textContent ?? "", /Quiet since/);
 		assert.deepEqual(page.errors, []);
 	});
 

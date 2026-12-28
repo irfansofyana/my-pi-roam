@@ -41,6 +41,7 @@ export const messages = kanbanPlugin.messages({
 		starting: (step: string) => `Starting: ${step}`,
 		stopped: "Stopped",
 		progress: (text: string) => `Progress: ${text}`,
+		quiet: (at: string) => `Quiet since ${at}: the agent has not written a progress line`,
 		problem: (text: string) => `Problem: ${text}`,
 		progressTool: "Progress",
 		progressToolNote: "one short line while working on this card",

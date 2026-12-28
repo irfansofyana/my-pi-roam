@@ -6,6 +6,7 @@ import {
 	arr,
 	bool,
 	eq,
+	evolveTable,
 	type FacetHost,
 	int,
 	json,
@@ -22,7 +23,7 @@ import {
 	union,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { BoardId, Card, CardId, Config, FIRST_CONFIG, FIRST_STATUSES, Status } from "./contract.ts";
+import { BoardId, Card, CardId, CardV1, Config, FIRST_CONFIG, FIRST_STATUSES, Status } from "./contract.ts";
 import { kanbanPlugin } from "./plugin.ts";
 
 const BoardColumn = str<BoardId>();
@@ -68,22 +69,30 @@ const Reviews = kanbanPlugin.table("reviews", {
 	key: ["board", "card"],
 });
 
-const Cards = kanbanPlugin.table("cards", {
-	version: 1,
-	columns: {
-		board: BoardColumn,
-		card: CardColumn,
-		rev: int(),
-		session: str(),
-		status: str(),
-		body: json(Card, { version: 1 }),
-	},
-	key: ["board", "card"],
-	indexes: {
-		by_session: ["session", "board", "card"],
-		by_status: ["board", "status", "card"],
-	},
-});
+/**
+ * Cards at version 2: `progressAt` joined the card, so its JSON column moved to version 2 and the table evolves with a
+ * recorded step. A table's definition is never edited in place: chord fingerprints it on first apply and refuses a
+ * different definition at the same version.
+ */
+const Cards = evolveTable(
+	kanbanPlugin.table("cards", {
+		version: 1,
+		columns: {
+			board: BoardColumn,
+			card: CardColumn,
+			rev: int(),
+			session: str(),
+			status: str(),
+			body: json(CardV1, { version: 1 }),
+		},
+		key: ["board", "card"],
+		indexes: {
+			by_session: ["session", "board", "card"],
+			by_status: ["board", "status", "card"],
+		},
+	}),
+	(edit) => edit.json("body", json(Card, { version: 2 })),
+);
 
 /** The plugin's store: live board/card queries and transactions writing rows. */
 export const KanbanStore = kanbanPlugin.local("store", {
