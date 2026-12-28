@@ -62,7 +62,29 @@ export const FIRST_STATUSES: readonly Status[] = [
 ];
 
 /** A board's settings, changed by people who may configure the board. */
+export const ConfigV2 = obj({
+	/** @deprecated The settings as version 2 wrote them; frozen for the boards table's history. */
+	/** How a card joins the base: one squashed commit, a merge commit, or its own commits replayed on it. */
+	shape: oneOf("squash", "merge", "rebase"),
+	/** Commands run in the card's worktree before it lands; the first that fails stops the landing. */
+	checks: arr(str({ min: 1, max: 2_000 }), { max: 20 }),
+	/** Land in the local base only, or push the base to its remote after landing. */
+	publish: oneOf("local", "push"),
+	/** The branch work bases on and lands in; empty: the repository's default. */
+	base: str({ max: 200 }),
+	/** Where worktrees go, relative to the repository or a full path. */
+	worktrees: str({ min: 1, max: 1_000 }),
+	/** Commands run in a new worktree before its agent starts. */
+	setup: arr(str({ min: 1, max: 2_000 }), { max: 20 }),
+	/** How many of the board's agents may hold a work slot at once. */
+	atOnce: int({ min: 1, max: 50 }),
+	/** Nothing new starts and running agents are stopped. */
+	paused: bool(),
+});
+
 export const Config = obj({
+	/** Whether a board session of its own watches the board and works what needs attention. */
+	steward: bool(),
 	/** How a card joins the base: one squashed commit, a merge commit, or its own commits replayed on it. */
 	shape: oneOf("squash", "merge", "rebase"),
 	/** Commands run in the card's worktree before it lands; the first that fails stops the landing. */
@@ -86,6 +108,7 @@ export type Config = Static<typeof Config>;
 
 /** A new board's settings. */
 export const FIRST_CONFIG: Config = {
+	steward: false,
 	shape: "squash",
 	checks: [],
 	publish: "local",
@@ -113,6 +136,7 @@ export const ConfigChange = obj({
 	shape: opt(oneOf("squash", "merge", "rebase")),
 	checks: opt(arr(str({ min: 1, max: 2_000 }), { max: 20 })),
 	publish: opt(oneOf("local", "push")),
+	steward: opt(bool()),
 	base: opt(str({ max: 200 })),
 	worktrees: opt(str({ min: 1, max: 1_000 })),
 	setup: opt(arr(str({ min: 1, max: 2_000 }), { max: 20 })),
@@ -429,6 +453,8 @@ export const BoardKind = kanbanPlugin.thing("board", {
 		finish: method(obj({ card: CardId, summary: str({ min: 1, max: 20_000 }) }), Card),
 		/** Changes the board's settings; fields left out stay. */
 		configure: method(ConfigChange, Config),
+		/** Lands the card's committed work on the base, through the board's checks and shape; answers the card. */
+		land: method(obj({ card: CardId }), Card),
 		/** What the card's worktree changed against the base: its files and their patch. */
 		changes: method(obj({ card: CardId }), ChangesView),
 		/** Starts a file on a card: answers its id and how many parts its bytes travel in. */
@@ -481,6 +507,7 @@ export const BoardKind = kanbanPlugin.thing("board", {
 				"beginAttachment",
 				"putAttachmentPart",
 				"dropAttachment",
+				"land",
 			],
 			atLeast: participant,
 		},

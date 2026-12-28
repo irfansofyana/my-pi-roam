@@ -36,7 +36,7 @@ import {
 	Review,
 	type Status,
 } from "./contract.ts";
-import { projectLocation, runOn, serveEngine } from "./engine.ts";
+import { landCard, projectLocation, runOn, serveEngine } from "./engine.ts";
 import { baseBranch, changesOf, repoOf } from "./git.ts";
 import { cleanLabels, dependencyGraph, hasCycle, orderAtEnd, stageOf, unfinishedBlockers } from "./rules.ts";
 import { KanbanStore, type Store, serveStore } from "./store.ts";
@@ -415,6 +415,17 @@ Tests: ${tests}`,
 					return saved;
 				},
 
+				land: async ({ card: id }, ctx) => {
+					const runtime = self.registry(ServerRuntime);
+					const keep = self.registry(MachineConnections);
+					const row = await boardRow(ctx);
+					const stored = await store.card({ board, card: id }, ctx);
+					if (stored === null) throw invalid("args", "kanban: no such card");
+					const things = await runtime.value.host.root(async (root) => root.get(ThingsContract, {}), ctx);
+					const landed = await landCard(things, keep.value, row, stored, ctx);
+					await store.putCard({ board, card: id, body: landed }, ctx);
+					return landed;
+				},
 				beginAttachment: async ({ card: id, name, type, size, checksum }, ctx) => {
 					await boardRow(ctx);
 					const kept = await store.attachmentsOf({ board, card: id }, ctx);

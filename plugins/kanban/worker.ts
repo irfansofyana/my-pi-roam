@@ -258,6 +258,37 @@ function finish() {
 	});
 }
 
+/** `start`: begins a card's work: a branch, a worktree, a session of its own. */
+function start() {
+	return defineTool({
+		name: "start",
+		description: `Starts a card on the board: it gets a branch, a worktree and a session of its own that is told what to do (${BOARD_FROM}). Refused while the board is paused or at capacity; the card queues meanwhile. Answers \`{}\`.`,
+		parameters: obj({ ...BOARD_ARG, card: CardId }),
+		structuredOutputSchema: obj({}),
+		execute: async ({ board, card }, _api, context) => {
+			await chord(async (ctx) => (await getThingWith(BoardKind, board, "write", ctx)).start({ card }, ctx), context);
+			return answered({});
+		},
+	});
+}
+
+/** `land`: land a card's committed work on the base. */
+function land() {
+	return defineTool({
+		name: "land",
+		description: `Lands a card's committed work on the base, through the board's checks and landing shape (${BOARD_FROM}). Answers the card, landed or with the reason it could not be.`,
+		parameters: obj({ ...BOARD_ARG, card: CardId }),
+		structuredOutputSchema: obj({}),
+		execute: async ({ board, card }, _api, context) => {
+			const landed = await chord(
+				async (ctx) => (await getThingWith(BoardKind, board, "write", ctx)).land({ card }, ctx),
+				context,
+			);
+			return answered({ landed: landed.progress });
+		},
+	});
+}
+
 /** `ready`: offer this card's committed work for review. */
 function ready() {
 	return defineTool({
@@ -318,6 +349,8 @@ export default defineFacet((_host, self) => {
 			comment(),
 			progress(),
 			block(),
+			start(),
+			land(),
 			ready(),
 			finish(),
 		],

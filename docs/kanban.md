@@ -42,6 +42,16 @@ reads it at its next step.
   row naming its place and what it needs (failed, quiet, to review), computed from that board's own cards, with a link
   to the board. A calm board says "Nothing needs you". Reviews addressed to the person stay in the Inbox.
 
+### The steward
+
+- **A board session of its own:** with the steward on, the board keeps one session that wakes when its cards need a
+  person's judgement — a failure, an agent gone quiet, work waiting to land — and is told exactly which cards and what
+  to do with them (`stewardBrief`), holding the board's tools (`cards`, `card`, `start`, `land`, `comment`, `move`,
+  `ready`, `finish`). It wakes at most once every five minutes, so a stuck board cannot flood it. Off by default: an
+  agent that can start and land cards should be a choice. The brief says what to do and never decides for a person.
+- The steward's session, once made, is remembered on the board (`steward`), and its last waking (`stewardAt`), so a
+  restart does not make a second one.
+
 ### Attachments (partial)
 
 - **Files on a card:** the panel lists what a card carries and takes more, a screenshot pasting straight in. Bytes travel

@@ -107,6 +107,7 @@ beforeEach(async () => {
 						dropAttachment: async () => null,
 						attachments: async () => [],
 						attachmentPart: async () => "",
+						land: async () => one(),
 						finish: async () => one(),
 					};
 				}),

@@ -33,6 +33,7 @@ import {
 	CardV1,
 	Config,
 	ConfigV1,
+	ConfigV2,
 	FIRST_CONFIG,
 	FIRST_STATUSES,
 	Status,
@@ -50,6 +51,10 @@ export const StoredBoard = obj({
 	config: Config,
 	statuses: arr(Status),
 	numbered: int({ min: 0 }),
+	/** The board's steward session, once one has been made. */
+	steward: opt(str()),
+	/** When the steward was last woken. */
+	stewardAt: opt(int()),
 });
 export type StoredBoard = Static<typeof StoredBoard>;
 
@@ -67,20 +72,27 @@ export type StoredCard = Static<typeof StoredCard>;
  * the table evolves with the old shape kept in its history.
  */
 const Boards = evolveTable(
-	kanbanPlugin.table("boards", {
-		version: 1,
-		columns: {
-			board: BoardColumn,
-			workspace: WorkspaceId,
-			owner: PersonId,
-			config: json(ConfigV1, { version: 1 }),
-			statuses: json(arr(Status), { version: 1 }),
-			numbered: int(),
-		},
-		key: ["board"],
-		indexes: { by_workspace: ["workspace", "board"] },
-	}),
-	(edit) => edit.json("config", json(Config, { version: 2 })),
+	evolveTable(
+		kanbanPlugin.table("boards", {
+			version: 1,
+			columns: {
+				board: BoardColumn,
+				workspace: WorkspaceId,
+				owner: PersonId,
+				config: json(ConfigV1, { version: 1 }),
+				statuses: json(arr(Status), { version: 1 }),
+				numbered: int(),
+			},
+			key: ["board"],
+			indexes: { by_workspace: ["workspace", "board"] },
+		}),
+		(edit) => edit.json("config", json(ConfigV2, { version: 2 })),
+	),
+	(edit) =>
+		edit
+			.json("config", json(Config, { version: 3 }))
+			.add("steward", opt(str()))
+			.add("stewardAt", opt(int())),
 );
 
 const Reviews = kanbanPlugin.table("reviews", {
@@ -166,6 +178,7 @@ export const KanbanStore = kanbanPlugin.local("store", {
 		),
 		putBoard: method(obj({ board: BoardId, config: Config, statuses: arr(Status) }), StoredBoard),
 		removeBoard: method(obj({ board: BoardId }), nul()),
+		setSteward: method(obj({ board: BoardId, session: opt(str()), at: opt(int()) }), nul()),
 		board: method(obj({ board: BoardId }), union([StoredBoard, nul()])),
 		card: method(obj({ board: BoardId, card: CardId }), union([StoredCard, nul()])),
 		cardsNow: method(obj({ board: BoardId }), arr(Card)),
@@ -253,6 +266,17 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					if (row === undefined) throw new Error(`kanban: no board ${board}`);
 					tx.update(boards, { board }, { config, statuses });
 					return { ...row, config, statuses };
+				}, ctx),
+			setSteward: ({ board, session, at }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(boards, { board });
+					if (row === undefined) throw new Error(`kanban: no board ${board}`);
+					tx.put(boards, {
+						...row,
+						steward: session ?? row.steward,
+						stewardAt: at ?? row.stewardAt,
+					});
+					return null;
 				}, ctx),
 			removeBoard: ({ board }, ctx) =>
 				self.tx(async (tx) => {

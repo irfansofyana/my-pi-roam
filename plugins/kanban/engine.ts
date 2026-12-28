@@ -35,7 +35,7 @@ import {
 	worktreePath,
 } from "./git.ts";
 import { kanbanPlugin } from "./plugin.ts";
-import { orderAtEnd, stageOf, unfinishedBlockers } from "./rules.ts";
+import { orderAtEnd, stageOf, stewardBrief, stewardNeeds, unfinishedBlockers } from "./rules.ts";
 import { KanbanStore, type Store, type StoredBoard, type StoredCard } from "./store.ts";
 
 const POLL_MS = (): number => Number(process.env.KANBAN_POLL_MS || 1_500);
@@ -302,7 +302,7 @@ async function moveSession(
 	);
 }
 
-async function landCard(
+export async function landCard(
 	things: Reference<typeof Things>,
 	keep: MachineKeep,
 	board: StoredBoard,
@@ -382,6 +382,7 @@ async function tick(
 		}
 	}
 	await followReviews(store, things, keep, ctx);
+	for (const board of boards) await advanceSteward(store, things, board, ctx);
 	for (const board of boards) {
 		if (board.config.paused) continue;
 		const nowCards = await store.cardsNow({ board: board.board }, ctx);
@@ -430,6 +431,67 @@ async function tick(
 			);
 			room -= 1;
 		}
+	}
+}
+
+/**
+ * Wakes a board's steward when its cards need one: a failure, a silenced agent, work to land. At most once every five
+ * minutes, in a session of the board's own, told what needs doing and holding the board's tools.
+ */
+async function advanceSteward(
+	store: Store,
+	things: Reference<typeof Things>,
+	board: StoredBoard,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<void> {
+	if (!board.config.steward) return;
+	const at = Date.now();
+	const wokeAt = board.stewardAt ?? 0;
+	if (wokeAt !== 0 && at - wokeAt < 5 * 60_000) return;
+	const cards = await store.cardsNow({ board: board.board }, ctx);
+	const needs = stewardNeeds(cards, board.statuses, at);
+	if (needs.failed.length + needs.quiet.length + needs.review.length === 0) return;
+	let session: ReturnType<typeof sessionOf> | null =
+		board.steward === undefined ? null : sessionOf(board.steward as never);
+	if (session === null) {
+		const location = await projectLocation(board.workspace, ctx);
+		const made = await makeWorkspace(
+			things,
+			SessionWorkspace,
+			{
+				workspace: board.workspace,
+				name: "Board steward",
+				input: {
+					nameFromFirstMessage: false,
+					...(location === null
+						? {}
+						: {
+								location: {
+									kind: "folder" as const,
+									location: { machine: location.machine, folder: location.folder },
+								},
+							}),
+				},
+				by: { kind: "person", person: board.owner },
+			},
+			ctx,
+		);
+		session = sessionOf(made.workspace);
+	}
+	await store.setSteward({ board: board.board, session, at }, ctx);
+	const control = await ctx.get(SessionControl, { session });
+	try {
+		await control.send(
+			{
+				text: stewardBrief(board.board, board.statuses, cards, at),
+				author: { kind: "plugin", plugin: kanbanPlugin.name, name: "Kanban steward" },
+				requestId: `kanban:steward:${board.board}:${at}`,
+				whenBusy: "followUp",
+			},
+			ctx,
+		);
+	} finally {
+		control.release();
 	}
 }
 

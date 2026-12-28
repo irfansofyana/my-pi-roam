@@ -73,3 +73,55 @@ export function orderAtEnd(cards: readonly Card[], status: string): number {
 export function cardNumbers(cards: readonly Card[]): string {
 	return cards.map((card) => `#${card.number}`).join(", ");
 }
+
+/** A board's live cards, grouped by what a steward would do about them. */
+export type StewardNeeds = {
+	readonly failed: readonly Card[];
+	readonly quiet: readonly Card[];
+	readonly review: readonly Card[];
+};
+
+/** What needs a steward on this board: failures, silenced agents, work waiting to be landed. */
+export function stewardNeeds(cards: readonly Card[], statuses: readonly Status[], at: number): StewardNeeds {
+	const active = cards.filter((card) => !card.archived);
+	return {
+		failed: active.filter((card) => card.problem !== null),
+		quiet: active.filter(
+			(card) =>
+				card.problem === null &&
+				stageOf(statuses, card.status) === "working" &&
+				card.progressAt !== null &&
+				at - card.progressAt > QUIET_MS,
+		),
+		review: active.filter((card) => card.problem === null && stageOf(statuses, card.status) === "review"),
+	};
+}
+
+/**
+ * The steward's brief: what the board needs, in words an agent acts on. It names the card tools it holds and says what
+ * each group wants, so a steward session can work the board without reading the plugin's source.
+ */
+export function stewardBrief(
+	board: number | string,
+	statuses: readonly Status[],
+	cards: readonly Card[],
+	at: number,
+): string {
+	const needs = stewardNeeds(cards, statuses, at);
+	const lines: string[] = [`Board ${board} needs you.`];
+	const say = (title: string, group: readonly Card[], hint: string) => {
+		if (group.length === 0) return;
+		lines.push("", `${title}: ${hint}`);
+		for (const card of group) {
+			lines.push(`- #${card.number} ${card.title} (${card.id})${card.problem === null ? "" : ` — ${card.problem}`}`);
+		}
+	};
+	say("Failed", needs.failed, "read each with `card`, comment what you find, `start` it again or ask the person");
+	say("Quiet", needs.quiet, "a working card has not moved; `card` to read it, comment, then `block` or `finish` it");
+	say("To review", needs.review, "read `card` and the review request; `land` it or comment what to change");
+	lines.push(
+		"",
+		"Use the board's tools: `cards`, `card`, `start`, `land`, `comment`, `move`, `ready`, `finish`. Say what you did in one short message to the person; do nothing a person should decide.",
+	);
+	return lines.join("\n");
+}

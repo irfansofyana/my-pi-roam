@@ -204,6 +204,7 @@ beforeEach(async () => {
 						},
 					],
 					attachmentPart: async () => "",
+					land: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
 					finish: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
 					ready: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
 					progress: async ({ card: id, text }) =>

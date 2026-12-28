@@ -53,6 +53,7 @@ export function BoardSettings({ held, readOnly }: ThingSettingsProps<typeof Boar
 			setup,
 			atOnce: draft.atOnce,
 			paused: draft.paused,
+			steward: draft.steward,
 		};
 		await action.run((ctx) => settings.configure(change, ctx));
 	};
@@ -149,6 +150,16 @@ export function BoardSettings({ held, readOnly }: ThingSettingsProps<typeof Boar
 						type="number"
 						value={draft.atOnce}
 					/>
+				</label>
+				<label className={styles.toggle}>
+					<input
+						checked={draft.steward}
+						data-kanban-setting="steward"
+						disabled={action.pending}
+						onChange={(event) => set({ steward: event.target.checked })}
+						type="checkbox"
+					/>
+					<span>{t("steward")}</span>
 				</label>
 				<label className={styles.toggle}>
 					<input
