@@ -42,6 +42,14 @@ reads it at its next step.
   row naming its place and what it needs (failed, quiet, to review), computed from that board's own cards, with a link
   to the board. A calm board says "Nothing needs you". Reviews addressed to the person stay in the Inbox.
 
+### Attachments (partial)
+
+- **Files on a card:** the panel lists what a card carries and takes more, a screenshot pasting straight in. Bytes travel
+  over the board's own methods in 256 KB base64 parts — nothing is signed, nothing is stored loose on disk: a file's
+  details live in the store's `attachments` table and its parts in `attachment-parts`, so a backup carries them. A card
+  keeps at most 10 files of up to 8 MiB, pictures up to 2 MiB shown inline; removing a file removes its parts.
+- The agent's `attach` and `attachment` tools are still to come.
+
 ### Landing settings (partial)
 
 - **Shape, checks and publish:** the board's settings choose how a card joins the base — one squashed commit (default),

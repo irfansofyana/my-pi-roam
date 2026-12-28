@@ -20,6 +20,8 @@ import {
 import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	ATTACHMENT_PART_CHARS,
+	ATTACHMENTS_MAX,
 	type Author,
 	type BoardId,
 	BoardKind,
@@ -413,6 +415,54 @@ Tests: ${tests}`,
 					return saved;
 				},
 
+				beginAttachment: async ({ card: id, name, type, size, checksum }, ctx) => {
+					await boardRow(ctx);
+					const kept = await store.attachmentsOf({ board, card: id }, ctx);
+					if (kept.length >= ATTACHMENTS_MAX) {
+						throw invalid("args", `kanban: a card keeps at most ${ATTACHMENTS_MAX} files`);
+					}
+					// One part carries four base64 characters per three bytes; the last part may be short.
+					const perPart = Math.floor(ATTACHMENT_PART_CHARS / 4) * 3;
+					const attachment = uuidv7();
+					const parts = size === 0 ? 0 : Math.ceil(size / perPart);
+					await store.beginAttachment(
+						{
+							board,
+							attachment,
+							card: id,
+							name,
+							type,
+							size,
+							checksum,
+							parts,
+							createdAt: epochNow(),
+							author: authorOf(ctx),
+						},
+						ctx,
+					);
+					return { attachment, parts };
+				},
+				putAttachmentPart: async ({ attachment, part, data }, ctx) => {
+					await boardRow(ctx);
+					const kept = await store.attachment({ board, attachment }, ctx);
+					if (kept === null) throw invalid("args", "kanban: this board has no such file");
+					if (part < 0 || part >= kept.parts) throw invalid("args", "kanban: that part is not in the file");
+					await store.putAttachmentPart({ board, attachment, part, data }, ctx);
+					return null;
+				},
+				dropAttachment: async ({ attachment }, ctx) => {
+					await boardRow(ctx);
+					await store.dropAttachment({ board, attachment }, ctx);
+					return null;
+				},
+				attachments: async ({ card: id }, ctx) => {
+					await boardRow(ctx);
+					return store.attachmentsOf({ board, card: id }, ctx);
+				},
+				attachmentPart: async ({ attachment, part }, ctx) => {
+					await boardRow(ctx);
+					return store.attachmentPart({ board, attachment, part }, ctx);
+				},
 				changes: async ({ card: id }, ctx) => {
 					const runtime = self.registry(ServerRuntime);
 					const keep = self.registry(MachineConnections);

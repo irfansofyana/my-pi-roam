@@ -102,6 +102,11 @@ beforeEach(async () => {
 						block: async () => one(),
 						ready: async () => one(),
 						changes: async () => ({ branch: "", base: "", files: [], patch: "", truncated: false }),
+						beginAttachment: async () => ({ attachment: "a1", parts: 1 }),
+						putAttachmentPart: async () => null,
+						dropAttachment: async () => null,
+						attachments: async () => [],
+						attachmentPart: async () => "",
 						finish: async () => one(),
 					};
 				}),

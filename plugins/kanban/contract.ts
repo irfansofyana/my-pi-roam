@@ -346,6 +346,44 @@ export const ChangesView = obj({
 	truncated: bool(),
 });
 
+/** How big one attachment may be: 8 MiB, enough for screenshots and logs, carried in parts over the board's methods. */
+export const ATTACHMENT_BYTES_MAX = 8 * 1024 * 1024;
+
+/** How many base64 characters one part carries: comfortably under a message's limit. */
+export const ATTACHMENT_PART_CHARS = 256 * 1024;
+
+/** How many attachments one card keeps. */
+export const ATTACHMENTS_MAX = 10;
+
+/** One file on a card: its details, and how many parts its bytes are carried in. */
+export const Attachment = obj({
+	attachment: str({ min: 1, max: 64 }),
+	card: CardId,
+	name: str({ min: 1, max: 200 }),
+	/** Its MIME type, as the browser gave it. */
+	type: str({ max: 120 }),
+	size: int({ min: 0, max: ATTACHMENT_BYTES_MAX }),
+	checksum: str({ max: 64 }),
+	parts: int({ min: 0 }),
+	createdAt: EpochMs,
+	author: Author,
+});
+/** One file on a card (see `Attachment`). */
+export type Attachment = Static<typeof Attachment>;
+
+/** One part of a file's bytes, base64. */
+export const AttachmentPart = obj({
+	attachment: str({ min: 1, max: 64 }),
+	part: int({ min: 0 }),
+	data: str({ max: ATTACHMENT_PART_CHARS }),
+});
+
+/** What starting an attachment answers: its id and how many parts to send. */
+export const AttachmentStarted = obj({
+	attachment: str({ min: 1, max: 64 }),
+	parts: int({ min: 0 }),
+});
+
 /** The Kanban app's id: every board the person can reach, each with what needs them. */
 export const KanbanApp = kanbanPlugin.app("todo");
 
@@ -393,9 +431,38 @@ export const BoardKind = kanbanPlugin.thing("board", {
 		configure: method(ConfigChange, Config),
 		/** What the card's worktree changed against the base: its files and their patch. */
 		changes: method(obj({ card: CardId }), ChangesView),
+		/** Starts a file on a card: answers its id and how many parts its bytes travel in. */
+		beginAttachment: method(
+			obj({
+				card: CardId,
+				name: str({ min: 1, max: 200 }),
+				type: str({ max: 120 }),
+				size: int({ min: 0 }),
+				checksum: str({ max: 64 }),
+			}),
+			AttachmentStarted,
+		),
+		/** Sends one part of a file's bytes, base64; a part is written once. */
+		putAttachmentPart: method(
+			obj({
+				attachment: str({ min: 1, max: 64 }),
+				part: int({ min: 0 }),
+				data: str({ max: ATTACHMENT_PART_CHARS }),
+			}),
+		),
+		/** Drops a file and its bytes. */
+		dropAttachment: method(obj({ attachment: str({ min: 1, max: 64 }) })),
+		/** A card's files, oldest first. */
+		attachments: method(obj({ card: CardId }), arr(Attachment, { max: ATTACHMENTS_MAX })),
+		/** One part of a file's bytes, base64. */
+		attachmentPart: method(obj({ attachment: str({ min: 1, max: 64 }), part: int({ min: 0 }) }), str()),
 	},
 	ticks: {
-		read: { label: messages.message("tickRead"), gives: ["statuses", "cards"], atLeast: viewer },
+		read: {
+			label: messages.message("tickRead"),
+			gives: ["statuses", "cards", "changes", "attachments", "attachmentPart"],
+			atLeast: viewer,
+		},
 		write: {
 			label: messages.message("tickWrite"),
 			gives: [
@@ -411,6 +478,9 @@ export const BoardKind = kanbanPlugin.thing("board", {
 				"block",
 				"ready",
 				"finish",
+				"beginAttachment",
+				"putAttachmentPart",
+				"dropAttachment",
 			],
 			atLeast: participant,
 		},

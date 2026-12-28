@@ -67,6 +67,7 @@ function card(overrides: Partial<Card> = {}): Card {
 }
 
 let page: PageStandIns;
+let dropped: string[] = [];
 let cards: StandInValue<Card[]>;
 let created: Card[];
 
@@ -77,6 +78,7 @@ function replace(next: Card): Card {
 }
 
 beforeEach(async () => {
+	dropped = [];
 	created = [];
 	const statuses = standInValue<Status[]>([...FIRST_STATUSES]);
 	const config = standInValue<Config>(FIRST_CONFIG);
@@ -182,6 +184,26 @@ beforeEach(async () => {
 						].join("\n"),
 						truncated: false,
 					}),
+					beginAttachment: async () => ({ attachment: "a1", parts: 1 }),
+					putAttachmentPart: async () => null,
+					dropAttachment: async ({ attachment }) => {
+						dropped.push(attachment);
+						return null;
+					},
+					attachments: async () => [
+						{
+							attachment: "a1",
+							card: "c7",
+							name: "shot.png",
+							type: "image/png",
+							size: 2048,
+							checksum: "abc",
+							parts: 0,
+							createdAt: 1 as never,
+							author: { kind: "person", id: ids.person("anna"), name: "Anna" },
+						},
+					],
+					attachmentPart: async () => "",
 					finish: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
 					ready: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
 					progress: async ({ card: id, text }) =>
@@ -237,6 +259,19 @@ describe("the board page", () => {
 		assert.equal(created[0]?.description, "Check the release");
 		await waitFor(() => assert.ok(document.querySelector("[data-kanban-card-panel='c3']") !== null));
 		assert.match(document.querySelector("[data-kanban-card-panel='c3']")?.textContent ?? "", /Ship it/);
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("lists a card's files and drops one on request", async () => {
+		cards.set([card({ id: "c8", number: 8, title: "Carries a file", status: "backlog" })]);
+		await page.screen.findByText("Carries a file");
+		await page.user.click(document.querySelector("[data-kanban-card='c8']")!);
+		await waitFor(() =>
+			assert.ok(document.querySelector("[data-kanban-attachment='a1']") !== null, "the file lists"),
+		);
+		assert.match(document.querySelector("[data-kanban-attachment='a1']")?.textContent ?? "", /shot\.png/);
+		await page.user.click(document.querySelector("[data-kanban-attachment-drop='a1']")!);
+		await waitFor(() => assert.deepEqual(dropped, ["a1"]));
 		assert.deepEqual(page.errors, []);
 	});
 

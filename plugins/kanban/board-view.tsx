@@ -10,9 +10,18 @@ import {
 	useAction,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import styles from "./board.module.css";
-import type { Author, BoardKind, Card, CardChange, NewCard, Status } from "./contract.ts";
+import {
+	ATTACHMENT_BYTES_MAX,
+	ATTACHMENT_PART_CHARS,
+	type Author,
+	type BoardKind,
+	type Card,
+	type CardChange,
+	type NewCard,
+	type Status,
+} from "./contract.ts";
 import { messages } from "./messages.ts";
 import { cardNumbers, QUIET_MS, stageOf, unfinishedBlockers } from "./rules.ts";
 
@@ -709,6 +718,7 @@ function CardDetail({
 						</div>
 					)}
 				</div>
+				<AttachmentsSection card={card} read={read} write={write} />
 				{read === undefined || card.worktree === "" ? null : (
 					<ChangesSection
 						card={card}
@@ -968,4 +978,195 @@ function sectionOf(patch: string, path: string | undefined): string {
 	const parts = patch.split(/^diff --git /m);
 	const found = parts.find((part) => part.startsWith(`a/${path} `) || part.includes(` b/${path}\n`));
 	return found === undefined ? "" : `diff --git ${found}`.trimEnd();
+}
+
+/** A card's files: what it carries, and a field to add one. Bytes travel over the board's own methods, in parts. */
+function AttachmentsSection({
+	card,
+	read,
+	write,
+}: {
+	readonly card: Card;
+	readonly read: ReadAccess | undefined;
+	readonly write: WriteAccess | undefined;
+}) {
+	const { t } = useMessages(messages);
+	const action = useAction();
+	const [files, setFiles] = useState<readonly AttachmentRow[]>([]);
+	const [shown, setShown] = useState<ReadonlyMap<string, string>>(new Map());
+	const [problem, setProblem] = useState<string | undefined>(undefined);
+	const [busy, setBusy] = useState(false);
+
+	const load = async () => {
+		if (read === undefined) return;
+		const done = await action.overlap((ctx) => read.attachments({ card: card.id }, ctx));
+		if (done.kind !== "done") return;
+		setFiles(done.value);
+		// Pictures small enough to inline are read part by part and shown.
+		const images = done.value.filter((file) => file.type.startsWith("image/") && file.size <= IMAGE_INLINE_MAX);
+		const next = new Map(shown);
+		for (const image of images) {
+			if (next.has(image.attachment)) continue;
+			const parts: string[] = [];
+			for (let part = 0; part < image.parts; part += 1) {
+				const piece = await action.overlap((ctx) =>
+					read.attachmentPart({ attachment: image.attachment, part }, ctx),
+				);
+				if (piece.kind !== "done") break;
+				parts.push(piece.value);
+			}
+			if (parts.length === image.parts) next.set(image.attachment, `data:${image.type};base64,${parts.join("")}`);
+		}
+		setShown(next);
+	};
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the list follows the card.
+	useEffect(() => {
+		void load();
+	}, [card.id]);
+
+	const upload = async (pick: FileList | null) => {
+		if (pick === null || read === undefined || write === undefined) return;
+		setBusy(true);
+		setProblem(undefined);
+		try {
+			for (const file of [...pick]) {
+				if (file.size > ATTACHMENT_BYTES_MAX) {
+					setProblem(t("attachmentTooBig", Math.round(ATTACHMENT_BYTES_MAX / (1024 * 1024))));
+					continue;
+				}
+				const bytes = new Uint8Array(await file.arrayBuffer());
+				const checksum = await checksumOf(bytes);
+				const started = await action.run((ctx) =>
+					write.beginAttachment(
+						{
+							card: card.id,
+							name: file.name || "pasted.png",
+							type: file.type || "application/octet-stream",
+							size: bytes.byteLength,
+							checksum,
+						},
+						ctx,
+					),
+				);
+				if (started.kind !== "done") {
+					setProblem(started.kind === "failed" ? started.error : t("attachmentBusy"));
+					continue;
+				}
+				const data = base64Of(bytes);
+				for (let part = 0; part < started.value.parts; part += 1) {
+					const slice = data.slice(part * ATTACHMENT_PART_CHARS, (part + 1) * ATTACHMENT_PART_CHARS);
+					const sent = await action.run((ctx) =>
+						write.putAttachmentPart({ attachment: started.value.attachment, part, data: slice }, ctx),
+					);
+					if (sent.kind !== "done") {
+						setProblem(sent.kind === "failed" ? sent.error : t("attachmentBusy"));
+						break;
+					}
+				}
+			}
+			await load();
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	// A screenshot pastes straight onto the open card, wherever the focus is inside it.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the handler follows the card's writer.
+	useEffect(() => {
+		if (write === undefined) return;
+		const onPaste = (event: ClipboardEvent) => {
+			const picked = [...(event.clipboardData?.files ?? [])];
+			if (picked.length === 0) return;
+			event.preventDefault();
+			void upload(picked as unknown as FileList);
+		};
+		document.addEventListener("paste", onPaste);
+		return () => document.removeEventListener("paste", onPaste);
+	}, [card.id, write]);
+
+	if (read === undefined) return null;
+	return (
+		<section className={styles.attachments} data-kanban-attachments="">
+			<Heading level={4} size={6}>
+				{t("attachmentsHeading", files.length)}
+			</Heading>
+			{files.length === 0 ? (
+				<Text className={styles.meta}>{t("attachmentsNone")}</Text>
+			) : (
+				<ul className={styles.attachmentList}>
+					{files.map((file) => (
+						<li className={styles.attachment} data-kanban-attachment={file.attachment} key={file.attachment}>
+							{shown.has(file.attachment) ? (
+								<img alt={file.name} className={styles.attachmentImage} src={shown.get(file.attachment)} />
+							) : null}
+							<span className={styles.attachmentName}>{file.name}</span>
+							<span className={styles.changeCounts}>{prettySize(file.size)}</span>
+							{write === undefined ? null : (
+								<button
+									className={styles.linkButton}
+									data-kanban-attachment-drop={file.attachment}
+									onClick={async () => {
+										await action.run((ctx) => write.dropAttachment({ attachment: file.attachment }, ctx));
+										await load();
+									}}
+									type="button"
+								>
+									{t("attachmentDrop")}
+								</button>
+							)}
+						</li>
+					))}
+				</ul>
+			)}
+			{write === undefined ? null : (
+				<label className={styles.attachField}>
+					<span>{busy ? t("attachmentSending") : t("attachmentAdd")}</span>
+					<input
+						data-kanban-attachment-pick=""
+						disabled={busy}
+						onChange={(event) => {
+							void upload(event.target.files);
+							event.target.value = "";
+						}}
+						type="file"
+					/>
+				</label>
+			)}
+			<ErrorLine text={problem} />
+		</section>
+	);
+}
+
+/** A file as the board lists it. */
+type AttachmentRow = {
+	readonly attachment: string;
+	readonly card: string;
+	readonly name: string;
+	readonly type: string;
+	readonly size: number;
+	readonly checksum: string;
+	readonly parts: number;
+};
+
+/** The largest picture shown inline: bigger ones stay a named file. */
+const IMAGE_INLINE_MAX = 2 * 1024 * 1024;
+
+/** Bytes as base64, for the parts the board carries. */
+function base64Of(bytes: Uint8Array): string {
+	let binary = "";
+	for (const byte of bytes) binary += String.fromCharCode(byte);
+	return btoa(binary);
+}
+
+/** A file's SHA-256, hex: what tells two files with one name apart. */
+async function checksumOf(bytes: Uint8Array): Promise<string> {
+	const digest = await crypto.subtle.digest("SHA-256", bytes as unknown as ArrayBuffer);
+	return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** A size in words a person reads. */
+function prettySize(size: number): string {
+	if (size < 1024) return `${size} B`;
+	if (size < 1024 * 1024) return `${Math.round(size / 1024)} kB`;
+	return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }

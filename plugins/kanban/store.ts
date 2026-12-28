@@ -5,6 +5,7 @@
 import {
 	arr,
 	bool,
+	EpochMs,
 	eq,
 	evolveTable,
 	type FacetHost,
@@ -23,7 +24,19 @@ import {
 	union,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { BoardId, Card, CardId, CardV1, Config, ConfigV1, FIRST_CONFIG, FIRST_STATUSES, Status } from "./contract.ts";
+import {
+	Attachment,
+	Author,
+	BoardId,
+	Card,
+	CardId,
+	CardV1,
+	Config,
+	ConfigV1,
+	FIRST_CONFIG,
+	FIRST_STATUSES,
+	Status,
+} from "./contract.ts";
 import { kanbanPlugin } from "./plugin.ts";
 
 const BoardColumn = str<BoardId>();
@@ -101,6 +114,32 @@ const Cards = evolveTable(
 	(edit) => edit.json("body", json(Card, { version: 2 })),
 );
 
+/** A file on a card: its details, one row per file; its bytes live in `AttachmentParts`. */
+const AttachmentRows = kanbanPlugin.table("attachments", {
+	version: 1,
+	columns: {
+		board: BoardColumn,
+		attachment: str(),
+		card: CardColumn,
+		name: str(),
+		type: str(),
+		size: int(),
+		checksum: str(),
+		parts: int(),
+		createdAt: EpochMs,
+		author: json(Author, { version: 1 }),
+	},
+	key: ["board", "attachment"],
+	indexes: { by_card: ["board", "card", "attachment"] },
+});
+
+/** One part of a file's bytes, base64: written once, read whole. */
+const AttachmentParts = kanbanPlugin.table("attachment-parts", {
+	version: 1,
+	columns: { board: BoardColumn, attachment: str(), part: int(), data: str() },
+	key: ["board", "attachment", "part"],
+});
+
 /** The plugin's store: live board/card queries and transactions writing rows. */
 export const KanbanStore = kanbanPlugin.local("store", {
 	version: 1,
@@ -133,6 +172,26 @@ export const KanbanStore = kanbanPlugin.local("store", {
 		allBoards: method(obj({}), arr(StoredBoard)),
 		allCards: method(obj({}), arr(StoredCard)),
 		addCard: method(obj({ board: BoardId, body: Card }), StoredCard),
+		beginAttachment: method(
+			obj({
+				board: BoardId,
+				attachment: str(),
+				card: CardId,
+				name: str(),
+				type: str(),
+				size: int(),
+				checksum: str(),
+				parts: int(),
+				createdAt: EpochMs,
+				author: Author,
+			}),
+			nul(),
+		),
+		putAttachmentPart: method(obj({ board: BoardId, attachment: str(), part: int(), data: str() }), nul()),
+		attachmentsOf: method(obj({ board: BoardId, card: CardId }), arr(Attachment)),
+		attachment: method(obj({ board: BoardId, attachment: str() }), union([Attachment, nul()])),
+		attachmentPart: method(obj({ board: BoardId, attachment: str(), part: int() }), str()),
+		dropAttachment: method(obj({ board: BoardId, attachment: str() }), nul()),
 		putCard: method(obj({ board: BoardId, card: CardId, body: Card }), StoredCard),
 		addReview: method(obj({ board: BoardId, card: CardId, request: str(), summary: str(), tests: str() }), nul()),
 		reviews: method(
@@ -150,6 +209,8 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const boards = self.table(Boards);
 		const cards = self.table(Cards);
 		const reviews = self.table(Reviews);
+		const attachmentRows = self.table(AttachmentRows);
+		const attachmentParts = self.table(AttachmentParts);
 		return {
 			boards: self.queries(
 				boards,
@@ -265,6 +326,56 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.delete(reviews, { board, card });
 					return null;
 				}, ctx),
+			beginAttachment: ({ board, attachment, card, name, type, size, checksum, parts, createdAt, author }, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(attachmentRows, {
+						board,
+						attachment,
+						card,
+						name,
+						type,
+						size,
+						checksum,
+						parts,
+						createdAt,
+						author,
+					});
+					return null;
+				}, ctx),
+			putAttachmentPart: ({ board, attachment, part, data }, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(attachmentParts, { board, attachment, part, data });
+					return null;
+				}, ctx),
+			attachmentsOf: ({ board, card }, ctx) =>
+				self.tx(async (tx) => {
+					const all: Attachment[] = [];
+					const rows = query(AttachmentRows).where((row) => eq(row.board, board));
+					for await (const row of tx.rows(attachmentRows, rows)) if (row.card === card) all.push({ ...row });
+					return all.sort((left, right) => left.createdAt - right.createdAt);
+				}, ctx),
+			attachment: async ({ board, attachment }, ctx) => {
+				const row = await self.tx(async (tx) => tx.get(attachmentRows, { board, attachment }), ctx);
+				return row === undefined ? null : { ...row };
+			},
+			attachmentPart: ({ board, attachment, part }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(attachmentParts, { board, attachment, part });
+					if (row === undefined) throw new Error(`kanban: no part ${part} of attachment ${attachment}`);
+					return row.data;
+				}, ctx),
+			dropAttachment: async ({ board, attachment }, ctx) => {
+				// Two tables, two transactions: the parts first, then the file's row.
+				await self.tx(async (tx) => {
+					tx.deleteWhere(attachmentParts, (row) => eq(row.attachment, attachment));
+					return null;
+				}, ctx);
+				await self.tx(async (tx) => {
+					tx.delete(attachmentRows, { board, attachment });
+					return null;
+				}, ctx);
+				return null;
+			},
 			putCard: ({ board, card, body }, ctx) =>
 				self.tx(async (tx) => {
 					const row = await tx.get(cards, { board, card });

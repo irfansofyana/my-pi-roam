@@ -666,3 +666,48 @@
 	font-size: 12px;
 	color: var(--semantic-color-text-secondary);
 }
+
+/* A card's files: the names it carries, a small picture inline, and the field that adds one. */
+
+.attachments {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin-block-start: var(--semantic-dimension-space-gap-medium);
+}
+
+.attachmentList {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.attachment {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	font-size: 12px;
+}
+
+.attachmentImage {
+	max-inline-size: 100%;
+	max-block-size: 16rem;
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.attachmentName {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.attachField {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	font-size: 12px;
+	color: var(--semantic-color-text-secondary);
+}

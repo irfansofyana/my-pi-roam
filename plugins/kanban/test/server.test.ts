@@ -141,3 +141,48 @@ describe("board cards", () => {
 		});
 	});
 });
+
+describe("attachments", () => {
+	it("carries a file in parts, lists it on the card, reads a part back and drops it", async () => {
+		const ann = await k.person("Ann");
+		const board = await k.thingIn(k.pi, "Board", {});
+		await k.role(k.pi, board, { kind: "person", person: ann.person }, "participant");
+		await k.holding(ann, k.pi, board, async (ref, ctx) => {
+			const made = await ref.create!({ title: "With a picture" }, ctx);
+			const started = await ref.beginAttachment!(
+				{ card: made.id, name: "shot.png", type: "image/png", size: 5, checksum: "abc" },
+				ctx,
+			);
+			assert.equal(started.parts, 1);
+			await ref.putAttachmentPart!(
+				{ attachment: started.attachment, part: 0, data: Buffer.from("hello").toString("base64") },
+				ctx,
+			);
+			const listed = await ref.attachments!({ card: made.id }, ctx);
+			assert.equal(listed.length, 1);
+			assert.equal(listed[0]?.name, "shot.png");
+			assert.equal(listed[0]?.size, 5);
+			const part = await ref.attachmentPart!({ attachment: started.attachment, part: 0 }, ctx);
+			assert.equal(Buffer.from(part, "base64").toString(), "hello");
+			await ref.dropAttachment!({ attachment: started.attachment }, ctx);
+			assert.equal((await ref.attachments!({ card: made.id }, ctx)).length, 0);
+		});
+	});
+
+	it("refuses a part the file does not have", async () => {
+		const ann = await k.person("Ann");
+		const board = await k.thingIn(k.pi, "Board", {});
+		await k.role(k.pi, board, { kind: "person", person: ann.person }, "participant");
+		await k.holding(ann, k.pi, board, async (ref, ctx) => {
+			const made = await ref.create!({ title: "Small" }, ctx);
+			const started = await ref.beginAttachment!(
+				{ card: made.id, name: "a.txt", type: "text/plain", size: 3, checksum: "x" },
+				ctx,
+			);
+			await refused(
+				ref.putAttachmentPart!({ attachment: started.attachment, part: 3, data: "AAAA" }, ctx),
+				"invalid",
+			);
+		});
+	});
+});
