@@ -6,20 +6,29 @@ import { PI_WORKSPACE, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	type AppProps,
 	type RouteShape,
+	useAction,
 	useLinks,
 	useMessages,
+	useRequest,
 	useRolePlaces,
 	useThing,
 	useThings,
 	ViewColumn2Icon,
 } from "@earendil-works/pi-roam/v1/web";
+import { useEffect, useState } from "react";
 import styles from "./board.module.css";
 import { type BoardId, BoardKind, BoardView, type Card, KanbanApp, type Status } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { QUIET_MS, stageOf } from "./rules.ts";
 
 /** Which section of the app shows: what needs a person, every board, or what runs now. */
-export type AppSection = { readonly kind: "todo" } | { readonly kind: "boards" } | { readonly kind: "running" };
+export type AppSection =
+	| { readonly kind: "todo" }
+	| { readonly kind: "boards" }
+	| { readonly kind: "running" }
+	| { readonly kind: "inbox" }
+	| { readonly kind: "sessions" }
+	| { readonly kind: "orchestrator" };
 
 /** The app's piece of the address: `~boards` and `~running`, nothing for the To do list. */
 export const appRoute: RouteShape<AppSection> = {
@@ -28,6 +37,9 @@ export const appRoute: RouteShape<AppSection> = {
 		if (first === undefined || first === "~todo") return { value: { kind: "todo" }, inner: [] };
 		if (first === "~boards" && segments.length === 1) return { value: { kind: "boards" }, inner: [] };
 		if (first === "~running" && segments.length === 1) return { value: { kind: "running" }, inner: [] };
+		if (first === "~inbox" && segments.length === 1) return { value: { kind: "inbox" }, inner: [] };
+		if (first === "~sessions" && segments.length === 1) return { value: { kind: "sessions" }, inner: [] };
+		if (first === "~orchestrator" && segments.length === 1) return { value: { kind: "orchestrator" }, inner: [] };
 		return undefined;
 	},
 	format: (section) => (section.kind === "todo" ? [] : [`~${section.kind}`]),
@@ -83,16 +95,15 @@ export function KanbanAppPage({ root, route }: AppProps<AppSection>) {
 				{entry("todo", t("sectionTodo"))}
 				{entry("boards", t("sectionBoards"))}
 				{entry("running", t("sectionRunning"))}
+				{entry("inbox", t("sectionInbox"))}
+				{entry("sessions", t("sectionSessions"))}
+				{entry("orchestrator", t("sectionOrchestrator"))}
 			</nav>
 			<div className={styles.appBody}>
 				<header className={styles.appHead}>
 					<ViewColumn2Icon />
 					<Heading level={2} size={3}>
-						{section.kind === "boards"
-							? t("sectionBoards")
-							: section.kind === "running"
-								? t("sectionRunning")
-								: t("sectionTodo")}
+						{t(SECTION_TITLE[section.kind])}
 					</Heading>
 				</header>
 				<ul className={styles.appList}>
@@ -117,25 +128,30 @@ export function PlaceBoards({ place, mode }: { readonly place: Place; readonly m
 	if (here.length === 0) return null;
 	return (
 		<>
-			{here.map((row) =>
-				mode === "boards" ? (
-					<BoardRow
-						board={row.thing as BoardId}
-						key={row.thing}
-						name={row.name}
-						where={t("boardIn", place.name)}
-						workspace={place.workspace}
-					/>
-				) : (
-					<BoardCards
-						board={row.thing as BoardId}
-						key={row.thing}
-						mode={mode}
-						name={row.name}
-						workspace={place.workspace}
-					/>
-				),
-			)}
+			{here.map((row) => {
+				const board = row.thing as BoardId;
+				if (mode === "boards") {
+					return (
+						<BoardRow
+							board={board}
+							key={row.thing}
+							name={row.name}
+							where={t("boardIn", place.name)}
+							workspace={place.workspace}
+						/>
+					);
+				}
+				if (mode === "inbox") {
+					return <BoardInbox board={board} key={row.thing} name={row.name} workspace={place.workspace} />;
+				}
+				if (mode === "sessions") {
+					return <BoardSessions board={board} key={row.thing} name={row.name} workspace={place.workspace} />;
+				}
+				if (mode === "orchestrator") {
+					return <BoardSteward board={board} key={row.thing} name={row.name} workspace={place.workspace} />;
+				}
+				return <BoardCards board={board} key={row.thing} mode={mode} name={row.name} workspace={place.workspace} />;
+			})}
 		</>
 	);
 }
@@ -186,6 +202,158 @@ function BoardCards({
 					</span>
 				</li>
 			))}
+		</>
+	);
+}
+
+/** Each section's heading in the reader's language. */
+const SECTION_TITLE = {
+	todo: "sectionTodo",
+	boards: "sectionBoards",
+	running: "sectionRunning",
+	inbox: "sectionInbox",
+	sessions: "sectionSessions",
+	orchestrator: "sectionOrchestrator",
+} as const;
+
+/** The reviews a board waits on, read with the board's own read access and each drawn by the registered form. */
+function BoardInbox({
+	board,
+	workspace,
+	name,
+}: {
+	readonly board: BoardId;
+	readonly workspace: WorkspaceId;
+	readonly name: string;
+}) {
+	const { t } = useMessages(messages);
+	const hold = useThing(BoardKind, workspace, board, ["cards"]);
+	const read = hold.kind === "ready" ? hold.held.can.read : undefined;
+	const action = useAction(read);
+	const [rows, setRows] = useState<readonly ReviewRow[]>([]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the reviews follow the board.
+	useEffect(() => {
+		if (read === undefined) return;
+		void (async () => {
+			const done = await action.overlap((ctx) => read.reviews({}, ctx));
+			if (done.kind === "done") setRows(done.value);
+		})();
+	}, [board]);
+	if (rows.length === 0) return null;
+	const cards = hold.kind === "ready" ? hold.held.data.cards : [];
+	return (
+		<>
+			<li className={styles.appGroup} data-kanban-app-group={board as string}>
+				{t("boardIn", name)}
+			</li>
+			{rows.map((row) => (
+				<ReviewRequest
+					card={cards.find((each) => each.id === row.card)}
+					key={row.request}
+					request={row.request}
+					summary={row.summary}
+				/>
+			))}
+		</>
+	);
+}
+
+/** A review row as the board answers it. */
+type ReviewRow = { readonly card: string; readonly request: string; readonly summary: string; readonly tests: string };
+
+/** One review request, drawn by whatever form the plugin registered for it. */
+function ReviewRequest({
+	request,
+	summary,
+	card,
+}: {
+	readonly request: string;
+	readonly summary: string;
+	readonly card: Card | undefined;
+}) {
+	const one = useRequest(request as never);
+	const title = card === undefined ? summary : `#${card.number} ${card.title}`;
+	if (!one.supported || one.failed || one.shown === undefined || one.shown.outcome !== null) {
+		return (
+			<li className={styles.appRow} data-kanban-app-review={request}>
+				<span className={styles.appRowName}>{title}</span>
+			</li>
+		);
+	}
+	return (
+		<li className={styles.appReview} data-kanban-app-review={request}>
+			{one.renderForm()}
+		</li>
+	);
+}
+
+/** The sessions a board's cards run in, each opening the session. */
+function BoardSessions({
+	board,
+	workspace,
+	name,
+}: {
+	readonly board: BoardId;
+	readonly workspace: WorkspaceId;
+	readonly name: string;
+}) {
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const read = useThing(BoardKind, workspace, board, ["statuses", "cards"]);
+	const cards = read.kind === "ready" ? read.held.data.cards : [];
+	const statuses = read.kind === "ready" ? read.held.data.statuses : [];
+	const shown = cards.filter(
+		(card) => !card.archived && card.session !== null && stageOf(statuses, card.status) === "working",
+	);
+	if (shown.length === 0) return null;
+	return (
+		<>
+			<li className={styles.appGroup} data-kanban-app-group={board as string}>
+				{t("boardIn", name)}
+			</li>
+			{shown.map((card) => (
+				<li className={styles.appRow} data-kanban-app-session={card.id} key={card.id}>
+					<a
+						className={styles.appRowLink}
+						href={links.href({ kind: "workspace", workspace: card.session as never })}
+					>
+						#{card.number} {card.title}
+					</a>
+					<span className={styles.appCounts}>{card.progress}</span>
+				</li>
+			))}
+		</>
+	);
+}
+
+/** Whether a board keeps a steward, and the way to its settings. */
+function BoardSteward({
+	board,
+	workspace,
+	name,
+}: {
+	readonly board: BoardId;
+	readonly workspace: WorkspaceId;
+	readonly name: string;
+}) {
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const read = useThing(BoardKind, workspace, board, ["config"]);
+	const steward = read.kind === "ready" && read.held.data.config.steward;
+	return (
+		<>
+			<li className={styles.appGroup} data-kanban-app-group={board as string}>
+				{t("boardIn", name)}
+			</li>
+			<li className={styles.appRow} data-kanban-app-steward={board as string}>
+				<span className={styles.appRowName}>{steward ? t("stewardWatches") : t("stewardNone")}</span>
+				<a
+					className={styles.linkButton}
+					href={links.href({ kind: "thing", workspace, thing: board }, { kind: "settings" })}
+				>
+					{t("orchestratorOpen")}
+				</a>
+			</li>
 		</>
 	);
 }

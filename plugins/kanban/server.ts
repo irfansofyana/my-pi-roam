@@ -424,6 +424,11 @@ Tests: ${tests}`,
 					return saved;
 				},
 
+				reviews: async (_args, ctx) => {
+					await boardRow(ctx);
+					const rows = await store.reviews({}, ctx);
+					return rows.filter((row) => row.board === board).reverse();
+				},
 				land: async ({ card: id }, ctx) => {
 					const runtime = self.registry(ServerRuntime);
 					const keep = self.registry(MachineConnections);

@@ -54,8 +54,11 @@ reads it at its next step.
 ### The app
 
 - **A rail of sections:** **To do** (cards that need a person — a failure, an agent gone quiet, work to land — grouped
-  by board, each linking to its card), **Boards** (every board with its counts) and **Running** (cards an agent is on
-  now, with their last progress line). The address carries the section: nothing for To do, `~boards`, `~running`.
+  by board, each linking to its card), **Boards** (every board with its counts), **Running** (cards an agent is on now,
+  with their last progress line), **Inbox** (the board's open reviews, each drawn by the registered review form so it can
+  be answered here), **Sessions** (running cards, each opening its session) and **Orchestrator** (whether a board keeps a
+  steward, with the way to its settings). The address carries the section: nothing for To do, `~boards`, `~running`,
+  `~inbox`, `~sessions`, `~orchestrator`.
 - **Boards by place:** the plugin registers an app (`?app=kanban.todo`) listing every board the reader can reach, each
   row naming its place and what it needs (failed, quiet, to review), computed from that board's own cards, with a link
   to the board. A calm board says "Nothing needs you". Reviews addressed to the person stay in the Inbox.

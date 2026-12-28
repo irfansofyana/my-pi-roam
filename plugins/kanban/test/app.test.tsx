@@ -107,6 +107,7 @@ beforeEach(async () => {
 						dropAttachment: async () => null,
 						attachments: async () => [],
 						attachmentPart: async () => "",
+						reviews: async () => [],
 						land: async () => one(),
 						finish: async () => one(),
 					};
@@ -155,7 +156,7 @@ describe("the Kanban app", () => {
 		assert.doesNotMatch(document.body.textContent ?? "", /All good/, "a calm card is not in the list");
 		assert.deepEqual(
 			[...document.querySelectorAll("[data-kanban-section]")].map((row) => row.textContent),
-			["To do", "Boards", "Running"],
+			["To do", "Boards", "Running", "Inbox", "Sessions", "Orchestrator"],
 		);
 		assert.equal(standIns.errors.length, 0);
 	});

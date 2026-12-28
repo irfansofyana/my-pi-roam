@@ -9,6 +9,7 @@ import {
 	type RequestFormProps,
 	requestForm,
 	thingPage,
+	useLinks,
 	useMessages,
 	ViewColumn2Icon,
 } from "@earendil-works/pi-roam/v1/web";
@@ -16,6 +17,7 @@ import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { homePart } from "@earendil-works/pi-roam/v1/web/home";
 import { useState } from "react";
 import { ThreadsSessionContext } from "../threads/contract.web.ts";
+import styles from "./board.module.css";
 import { BOARD_READ, BoardRoute, BoardScreen } from "./board-view.tsx";
 import { CardSessionContext } from "./card-session-context.tsx";
 import { BoardKind, BoardView, KanbanApp, Review } from "./contract.ts";
@@ -67,8 +69,9 @@ type ReviewProps = RequestFormProps<
 	{ land: true } | { land: false; text: string }
 >;
 
-function ReviewForm({ input, canAnswer, pending, answer }: ReviewProps) {
+function ReviewForm({ input, canAnswer, pending, answer, workspace }: ReviewProps) {
 	const { t } = useMessages(messages);
+	const links = useLinks();
 	const [text, setText] = useState<string | undefined>(undefined);
 	const off = !canAnswer || pending;
 	return (
@@ -84,6 +87,15 @@ function ReviewForm({ input, canAnswer, pending, answer }: ReviewProps) {
 					value={text}
 				/>
 			)}
+			<a
+				className={styles.meta}
+				href={links.href(
+					{ kind: "thing", workspace, thing: input.board as never },
+					{ kind: "view", view: BoardView, piece: ["card", input.card] },
+				)}
+			>
+				{t("openCardLink")}
+			</a>
 			{text === undefined ? (
 				<div>
 					<Button disabled={off} hierarchy="primary" onClick={() => void answer({ land: true })}>
