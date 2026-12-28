@@ -305,7 +305,7 @@ function land() {
 		name: "land",
 		description: `Lands a card's committed work on the base, through the board's checks and landing shape (${BOARD_FROM}). Answers the card, landed or with the reason it could not be.`,
 		parameters: obj({ ...BOARD_ARG, card: CardId }),
-		structuredOutputSchema: obj({}),
+		structuredOutputSchema: obj({ landed: str() }),
 		execute: async ({ board, card }, _api, context) => {
 			const landed = await chord(
 				async (ctx) => (await getThingWith(BoardKind, board, "write", ctx)).land({ card }, ctx),
@@ -329,11 +329,23 @@ function ready() {
 		}),
 		structuredOutputSchema: obj({}),
 		execute: async ({ board, card: id, summary, tests }, _api, context) => {
+			// The board is opened with write first, and the card is checked against this session before anything is
+			// raised: a request raised for a card this session does not own (or one already in Review) would be
+			// answered by nobody, because no review row would ever be written for it.
 			const card = await chord(async (ctx) => {
-				const held = await getThingWith(BoardKind, board, "read", ctx);
+				const held = await getThingWith(BoardKind, board, "write", ctx);
 				const all = await until(held.cards, () => true, ctx);
+				const statuses = await until(held.statuses, () => true, ctx);
 				const found = all.find((each) => each.id === id);
 				if (found === undefined) throw new Error(`kanban: no card ${id}`);
+				if (found.archived) throw new Error(`kanban: card #${found.number} is archived`);
+				if (stageOf(statuses, found.status) !== "working") {
+					throw new Error(`kanban: card #${found.number} is not working; only a working card is offered`);
+				}
+				const mine = ctx.principal?.kind === "worker" ? ctx.principal.session : null;
+				if (found.session !== mine) {
+					throw new Error(`kanban: only card #${found.number}'s own agent may offer it`);
+				}
 				return { number: found.number, title: found.title };
 			}, context);
 			const raised = await raiseAsAgents(

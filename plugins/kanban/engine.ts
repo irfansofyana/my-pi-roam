@@ -36,7 +36,7 @@ import {
 	worktreePath,
 } from "./git.ts";
 import { kanbanPlugin } from "./plugin.ts";
-import { orderAtEnd, stageOf, stewardBrief, stewardNeeds, unfinishedBlockers } from "./rules.ts";
+import { orderAtEnd, roomForComments, stageOf, stewardBrief, stewardNeeds, unfinishedBlockers } from "./rules.ts";
 import { KanbanStore, type Store, type StoredBoard, type StoredCard } from "./store.ts";
 
 const POLL_MS = (): number => Number(process.env.KANBAN_POLL_MS || 1_500);
@@ -49,9 +49,16 @@ export async function runOn(
 	machine: MachineId,
 	ctx: Ctx<PiRoamPrincipal>,
 ): Promise<Run> {
-	const host = await reachMachine(things, keep, workspace, machine, ctx);
-	if (host === undefined) throw new Error("The board's machine cannot be reached.");
+	// The machine is reached for each command, not once for the job: a setup may run for half an hour, and the keeper
+	// says a host is good only until its connection drops.
+	const first = await reachMachine(things, keep, workspace, machine, ctx);
+	if (first === undefined) throw new Error("The board's machine cannot be reached.");
+	void first;
 	return async (command, options) => {
+		const host = await reachMachine(things, keep, workspace, machine, ctx);
+		if (host === undefined) {
+			return { code: 127, out: "", err: "The board's machine cannot be reached." };
+		}
 		let out = "";
 		let err = "";
 		const result = await host.env.exec(
@@ -78,12 +85,15 @@ export async function runOn(
 
 /** The project's folder and machine from its Session defaults; null when it has none. */
 export async function projectLocation(workspace: WorkspaceId, ctx: Ctx<PiRoamPrincipal>): Promise<Location | null> {
-	const list = await ctx.get(ThingsList, { workspace, kind: SessionDefaultsKind.name, from: "here" });
-	const [row] = (await until(list.list, () => true, ctx)).rows;
-	if (row === undefined) return null;
-	const thing = idOf(SessionDefaultsKind, row);
+	// The nearest Session defaults, not only one living here: a board made in a session's place finds the project's.
+	const list = await ctx.get(ThingsList, { workspace, kind: SessionDefaultsKind.name, from: "" });
+	const rows = (await until(list.list, () => true, ctx)).rows;
+	const found = rows.filter((row) => !row.hidden).at(-1);
+	if (found === undefined) return null;
+	const thing = idOf(SessionDefaultsKind, found);
 	if (thing === undefined) return null;
-	const read = withTicks(await ctx.get(SessionDefaultsKind.contract, { workspace, thing }), "read");
+	const owner = found.from ?? workspace;
+	const read = withTicks(await ctx.get(SessionDefaultsKind.contract, { workspace: owner, thing }), "read");
 	if (read === undefined) return null;
 	const defaults = await until(read.defaults, () => true, ctx);
 	return defaults.location?.kind === "folder" ? defaults.location.location : null;
@@ -135,6 +145,8 @@ async function advanceStart(
 ): Promise<void> {
 	const card = row.body;
 	try {
+		// A paused board starts nothing: the job waits where it is and resumes when the board does.
+		if (board.config.paused) return;
 		const location = await projectLocation(board.workspace, ctx);
 		if (location === null) throw new Error("The project has no folder in its Session defaults.");
 		const run = await runOn(things, keep, board.workspace, location.machine, ctx);
@@ -145,13 +157,18 @@ async function advanceStart(
 		const branch = card.branch || `card/${card.number}-${slug(card.title)}`;
 		const path = card.worktree || worktreePath(repo, board.config.worktrees, `${card.number}-${slug(card.title)}`);
 		const next = async (patch: Partial<Card>, step: "worktree" | "setup" | "session" | "assigning" | null) => {
+			// The card is read again before each step's write: a setup or a session can take minutes, and a person may
+			// have commented, moved or archived the card meanwhile. Only the fields this step owns are written, on the
+			// body as it stands now, so nothing a person did is undone.
+			const fresh = await store.card({ board: board.board, card: row.card }, ctx);
+			if (fresh === null) return;
 			const body: Card = {
-				...card,
+				...fresh.body,
 				...patch,
 				job: step === null ? null : { kind: "start", step, since: Date.now() as never },
 				updatedAt: Date.now() as never,
 			};
-			const saved = await store.putCard({ board: board.board, card: row.card, body }, ctx);
+			const saved = await store.putCard({ board: board.board, card: row.card, body, expectedRev: fresh.rev }, ctx);
 			Object.assign(row, saved);
 			Object.assign(card, saved.body);
 		};
@@ -197,11 +214,18 @@ async function advanceStart(
 					{
 						text: assignment(board, card),
 						author: { kind: "plugin", plugin: kanbanPlugin.name, name: "Kanban" },
-						requestId: `kanban:assign:${card.id}`,
+						// The job's own start time is in the id: a retry of this attempt is placed once, while a new start
+						// gets a new id — a constant id would be silently deduplicated and never reach the agent.
+						requestId: `kanban:assign:${card.id}:${card.job.since}`,
 						whenBusy: "followUp",
 					},
 					ctx,
 				);
+			} catch (error) {
+				// A session that cannot be reached (it ended, it was deleted) is let go, so the next Retry makes a new
+				// one instead of failing at the same place forever.
+				await next({ session: null }, "session");
+				throw error;
 			} finally {
 				control.release();
 			}
@@ -287,7 +311,11 @@ async function moveSession(
 ): Promise<void> {
 	const list = await ctx.get(ThingsList, { workspace: session as never, kind: AgentKind.name, from: "" });
 	const rows = (await until(list.list, () => true, ctx)).rows;
-	const thing = idOf(AgentKind, rows[0] as never);
+	// Rows come down from the farthest workspace above first: the session's own agent thing is the last one here, and
+	// an agent from above is no session's agent thing.
+	const own = rows.filter((row) => row.from === null).at(-1);
+	if (own === undefined) return;
+	const thing = idOf(AgentKind, own as never);
 	if (thing === undefined) return;
 	const agent = await ctx.get(AgentKind.contract, { workspace: session as never, thing });
 	const configure = withTicks(agent, "configure");
@@ -529,11 +557,60 @@ async function followReviews(
 		}
 		const ref = await ctx.get(RequestOutcomeOf, { request: review.request as never });
 		const outcome = await until(ref.outcome, () => true, ctx);
-		if (outcome.kind === "open" || outcome.kind === "gone") continue;
+		if (outcome.kind === "open") continue;
 		await store.removeReview({ board: review.board, card: review.card }, ctx);
 		const board = await store.board({ board: review.board }, ctx);
 		const row = await store.card({ board: review.board, card: review.card }, ctx);
 		if (board === null || row === null) continue;
+		if (outcome.kind === "gone") {
+			// The request no longer exists (a removal took it): the row goes, and the card says why it needs a person.
+			await store.putCard(
+				{
+					board: review.board,
+					card: review.card,
+					body: {
+						...row.body,
+						problem: "The review request is gone; offer the card again or move it yourself.",
+						updatedAt: Date.now() as never,
+					},
+					expectedRev: row.rev,
+				},
+				ctx,
+			);
+			continue;
+		}
+		if (outcome.kind === "expired" || outcome.kind === "declined" || outcome.kind === "closed") {
+			// Nobody answered: the card returns to Working with the reason, instead of sitting in Review with no request.
+			const working = board.statuses.find((status) => status.stage === "working");
+			if (working === undefined) continue;
+			const at = Date.now();
+			await store.putCard(
+				{
+					board: review.board,
+					card: review.card,
+					body: {
+						...row.body,
+						status: working.id,
+						order: orderAtEnd(
+							(await store.cardsNow({ board: review.board }, ctx)).filter((each) => each.id !== review.card),
+							working.id,
+						),
+						progress: "",
+						progressAt: at as never,
+						problem:
+							outcome.kind === "expired"
+								? "The review request expired; carry on and offer the card again."
+								: outcome.kind === "declined"
+									? "The review was declined; carry on and offer the card again."
+									: "The review request closed; carry on and offer the card again.",
+						updatedAt: at as never,
+					},
+					expectedRev: row.rev,
+				},
+				ctx,
+			);
+			continue;
+		}
 		if (outcome.kind === "resolved") {
 			const answer = outcome.result as { land: true } | { land: false; text: string };
 			if (answer.land) {
@@ -571,7 +648,30 @@ async function followReviews(
 						continue;
 					}
 					const landed = await landCard(things, keep, board, row, ctx);
-					await store.putCard({ board: review.board, card: review.card, body: landed }, ctx);
+					const fresh = await store.card({ board: review.board, card: review.card }, ctx);
+					if (fresh !== null) {
+						await store.putCard(
+							{
+								board: review.board,
+								card: review.card,
+								body: {
+									...fresh.body,
+									status: landed.status,
+									progress: landed.progress,
+									progressAt: landed.progressAt,
+									problem: landed.problem,
+									job: landed.job,
+									session: landed.session,
+									branch: landed.branch,
+									worktree: landed.worktree,
+									baseCommit: landed.baseCommit,
+									updatedAt: landed.updatedAt,
+								},
+								expectedRev: fresh.rev,
+							},
+							ctx,
+						);
+					}
 				} catch (error) {
 					await store.putCard(
 						{
@@ -593,16 +693,15 @@ async function followReviews(
 				status: working.id,
 				problem: null,
 				progress: "",
+				// A card sent back is working again: its quiet timer starts now, so a silent agent is noticed.
+				progressAt: at as never,
 				updatedAt: at as never,
-				comments: [
-					...row.body.comments,
-					{
-						id: uuidv7(),
-						author: { kind: "person" as const, id: who?.person ?? "", name: who?.name ?? "Someone" },
-						text: answer.text,
-						at: at as never,
-					},
-				],
+				comments: roomForComments(row.body.comments, {
+					id: uuidv7(),
+					author: { kind: "person" as const, id: who?.person ?? "", name: who?.name ?? "Someone" },
+					text: answer.text,
+					at: at as never,
+				}),
 			};
 			await store.putCard({ board: review.board, card: review.card, body }, ctx);
 			if (row.body.session !== null) {

@@ -1,10 +1,19 @@
 // Pure rules shared by the Kanban plugin's server, worker and page: reading a card's stage, finding unfinished
 // blockers, detecting dependency cycles and normalising labels.
 
-import type { Card, Stage, Status } from "./contract.ts";
+import { CARD_COMMENT_MAX, CARD_COMMENTS_MAX, type Card, type Stage, type Status } from "./contract.ts";
 
 /** How long a working card may go without a progress line before a person is told it has gone quiet. */
 export const QUIET_MS = 15 * 60_000;
+
+/**
+ * A card's comments with `comment` added: its words cut to the card's own bound, and nothing added past its count —
+ * the engine and the server both write comments and the schema is not checked on write.
+ */
+export function roomForComments(comments: Card["comments"], comment: Card["comments"][number]): Card["comments"] {
+	if (comments.length >= CARD_COMMENTS_MAX) return [...comments];
+	return [...comments, { ...comment, text: comment.text.slice(0, CARD_COMMENT_MAX) }];
+}
 
 /** The stage of column `id`, or `undefined` when the board has no such column. */
 export function stageOf(statuses: readonly Status[], id: string): Stage | undefined {

@@ -24,6 +24,7 @@ import {
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { cardNumbers, QUIET_MS, stageOf, unfinishedBlockers } from "./rules.ts";
+import { useNow } from "./use-now.ts";
 
 /** What the board view reads: its columns and cards, in the hold's first answer. */
 export const BOARD_READ = ["statuses", "cards"] as const;
@@ -67,6 +68,8 @@ export function BoardScreen({ held, route }: BoardScreenProps) {
 	const visible = showArchived ? cards : cards.filter((card) => !card.archived);
 	const selectedCard = selected === undefined ? undefined : cards.find((card) => card.id === selected);
 	const active = cards.filter((card) => !card.archived);
+	// The clock ticks, so a card that goes quiet redraws without any data change.
+	const now = useNow();
 	// What needs a person, computed and never stored: a failure, a silenced agent, a card waiting to be landed.
 	const failedCards = active.filter((card) => card.problem !== null);
 	const quietCards = active.filter(
@@ -74,7 +77,7 @@ export function BoardScreen({ held, route }: BoardScreenProps) {
 			card.problem === null &&
 			stageOf(statuses, card.status) === "working" &&
 			card.progressAt !== null &&
-			Date.now() - card.progressAt > QUIET_MS,
+			now - card.progressAt > QUIET_MS,
 	);
 	const reviewCards = active.filter((card) => card.problem === null && stageOf(statuses, card.status) === "review");
 	/** The To do strip: one row of chips per reason a card needs a person, each opening that card. */
@@ -250,7 +253,7 @@ function CardTile({
 			!card.autoStart ? null : (
 				<span className={styles.cardState}>
 					{blocked === undefined ? null : <span className={styles.blocked}>{blocked}</span>}
-					{card.problem === null ? null : <span className={styles.blocked}>{t("problem", "")}</span>}
+					{card.problem === null ? null : <span className={styles.blocked}>{t("whyFailed")}</span>}
 					{card.job === null ? null : <span className={styles.archived}>{t("starting", card.job.step)}</span>}
 					{card.autoStart ? <span className={styles.archived}>{t("queued")}</span> : null}
 					{card.archived ? <span className={styles.archived}>{t("archived")}</span> : null}
@@ -477,6 +480,8 @@ function CardDetail({
 	const [draft, setDraft] = useState<CardDraft | undefined>(undefined);
 	const [comment, setComment] = useState("");
 	const [localError, setLocalError] = useState<string | undefined>(undefined);
+	// The panel's quiet line also follows the clock, not only the data.
+	const now = useNow();
 	const blockers = unfinishedBlockers(card, cards, statuses);
 	const dependencyNumbers = card.blockedBy
 		.map((id) => cards.find((each) => each.id === id)?.number)
@@ -726,7 +731,7 @@ function CardDetail({
 						read={read}
 					/>
 				)}
-				{stage === "working" && card.progressAt !== null && Date.now() - card.progressAt > QUIET_MS ? (
+				{stage === "working" && card.progressAt !== null && now - card.progressAt > QUIET_MS ? (
 					<Text className={styles.meta} data-kanban-card-quiet="">
 						{t("quiet", new Date(card.progressAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}
 					</Text>
@@ -847,7 +852,7 @@ function ChangesSection({
 	const [changes, setChanges] = useState<ChangesView | undefined>(undefined);
 	const [picked, setPicked] = useState<string | undefined>(undefined);
 	const [notes, setNotes] = useState<readonly { path: string; line: number; text: string }[]>([]);
-	const [asking, setAsking] = useState<number | undefined>(undefined);
+	const [asking, setAsking] = useState<{ index: number; line: number } | undefined>(undefined);
 	const [side, setSide] = useState(false);
 	const [noteText, setNoteText] = useState("");
 	const load = async () => {
@@ -921,27 +926,44 @@ function ChangesSection({
 				{patch === "" ? (
 					<span>{t("changesNone")}</span>
 				) : (
-					patch.split("\n").map((line, at) => (
-						// biome-ignore lint/suspicious/noArrayIndexKey: a diff's lines are positional.
-						<div className={styles.patchLine} data-kanban-patch-line={at + 1} key={`${picked}-${at}`}>
-							<button
-								aria-label={t("noteLine", at + 1)}
-								className={styles.noteButton}
-								data-kanban-note-line={at + 1}
-								onClick={() => setAsking(at + 1)}
-								type="button"
-							>
-								+
-							</button>
-							<span
-								className={
-									line.startsWith("+") ? styles.patchAdd : line.startsWith("-") ? styles.patchDel : undefined
-								}
-							>
-								{line}
-							</span>
-						</div>
-					))
+					(() => {
+						// Each line's place in the file, not in the patch: the label and the note both name the line a
+						// person would find in the source.
+						const fileLines = linesOf(patch);
+						return patch.split("\n").map((line, at) => {
+							const fileLine = fileLines[at] ?? 0;
+							return (
+								// biome-ignore lint/suspicious/noArrayIndexKey: a diff's lines are positional.
+								<div className={styles.patchLine} data-kanban-patch-line={at + 1} key={`${picked}-${at}`}>
+									{fileLine === 0 ? (
+										<span className={styles.noteGap} />
+									) : (
+										<button
+											aria-label={t("noteLine", fileLine)}
+											className={styles.noteButton}
+											data-kanban-note-index={at + 1}
+											data-kanban-note-line={fileLine}
+											onClick={() => setAsking({ index: at + 1, line: fileLine })}
+											type="button"
+										>
+											+
+										</button>
+									)}
+									<span
+										className={
+											line.startsWith("+")
+												? styles.patchAdd
+												: line.startsWith("-")
+													? styles.patchDel
+													: undefined
+										}
+									>
+										{line}
+									</span>
+								</div>
+							);
+						});
+					})()
 				)}
 			</div>
 			{asking === undefined ? null : (
@@ -952,7 +974,7 @@ function ChangesSection({
 						event.preventDefault();
 						const text = noteText.trim();
 						if (text === "" || picked === undefined) return;
-						setNotes((now) => [...now, { path: picked, line: asking, text }]);
+						setNotes((now) => [...now, { path: picked, line: asking?.line ?? 1, text }]);
 						setNoteText("");
 						setAsking(undefined);
 					}}
@@ -991,6 +1013,37 @@ function ChangesSection({
 			</button>
 		</section>
 	);
+}
+
+/** Each patch line's line number in the file it belongs to (0 for a header), so a note names a real line. */
+export function linesOf(patch: string): readonly number[] {
+	const lines: number[] = [];
+	let at = 0;
+	for (const text of patch.split("\n")) {
+		const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
+		if (hunk !== null) {
+			at = Number(hunk[1]);
+			lines.push(0);
+			continue;
+		}
+		if (
+			text.startsWith("diff --git ") ||
+			text.startsWith("index ") ||
+			text.startsWith("--- ") ||
+			text.startsWith("+++ ") ||
+			text.startsWith("\\")
+		) {
+			lines.push(0);
+			continue;
+		}
+		if (text.startsWith("-")) {
+			lines.push(at);
+			continue;
+		}
+		lines.push(at);
+		at += 1;
+	}
+	return lines;
 }
 
 /** A patch laid side by side: context on both, removals left, additions right, paired by order inside a hunk. */
@@ -1121,11 +1174,14 @@ function AttachmentsSection({
 		}
 	};
 
-	// A screenshot pastes straight onto the open card, wherever the focus is inside it.
+	// A screenshot pastes straight onto the open card, when the paste lands inside its panel; a paste into another
+	// form (a new card's title, say) is left to that form.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the handler follows the card's writer.
 	useEffect(() => {
 		if (write === undefined) return;
 		const onPaste = (event: ClipboardEvent) => {
+			const target = event.target;
+			if (!(target instanceof Element) || target.closest(`[data-kanban-card-panel="${card.id}"]`) === null) return;
 			const picked = [...(event.clipboardData?.files ?? [])];
 			if (picked.length === 0) return;
 			event.preventDefault();

@@ -21,11 +21,14 @@ export function BoardSettings({ held, readOnly }: ThingSettingsProps<typeof Boar
 	const [draft, setDraft] = useState<Config>(config);
 	const [setupText, setSetupText] = useState(config.setup.join("\n"));
 	const [checksText, setChecksText] = useState(config.checks.join("\n"));
+	// The number is kept as typed: clamping on every keystroke turned a cleared field into 1, so typing 5 gave 15.
+	const [atOnceText, setAtOnceText] = useState(String(config.atOnce));
 	const [localError, setLocalError] = useState<string | undefined>();
 	useEffect(() => {
 		setDraft(config);
 		setSetupText(config.setup.join("\n"));
 		setChecksText(config.checks.join("\n"));
+		setAtOnceText(String(config.atOnce));
 	}, [config]);
 	const set = (patch: Partial<Config>) => setDraft((now) => ({ ...now, ...patch }));
 	const save = async () => {
@@ -51,7 +54,7 @@ export function BoardSettings({ held, readOnly }: ThingSettingsProps<typeof Boar
 			base: draft.base.trim(),
 			worktrees,
 			setup,
-			atOnce: draft.atOnce,
+			atOnce: clampAtOnce(atOnceText),
 			paused: draft.paused,
 			steward: draft.steward,
 		};
@@ -147,9 +150,10 @@ export function BoardSettings({ held, readOnly }: ThingSettingsProps<typeof Boar
 						disabled={action.pending}
 						max={50}
 						min={1}
-						onChange={(event) => set({ atOnce: Math.max(1, Math.min(50, Number(event.target.value) || 1)) })}
+						onBlur={() => set({ atOnce: clampAtOnce(atOnceText) })}
+						onChange={(event) => setAtOnceText(event.target.value)}
 						type="number"
-						value={draft.atOnce}
+						value={atOnceText}
 					/>
 				</label>
 				<label className={styles.toggle}>
@@ -204,3 +208,10 @@ function SettingsSummary({ config }: { readonly config: Config }) {
 
 // Re-export the plugin id's namespace so a page test can import one stable symbol from this file.
 export const settingsOwner = kanbanPlugin.id("settings");
+
+/** A typed count as the board takes it: a whole number from 1 to 50, and 1 when the field is empty. */
+function clampAtOnce(text: string): number {
+	const number = Number(text.trim());
+	if (!Number.isFinite(number)) return 1;
+	return Math.max(1, Math.min(50, Math.floor(number) || 1));
+}

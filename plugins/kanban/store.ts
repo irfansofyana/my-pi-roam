@@ -10,6 +10,7 @@ import {
 	evolveTable,
 	type FacetHost,
 	int,
+	invalid,
 	json,
 	method,
 	nul,
@@ -43,6 +44,10 @@ import { kanbanPlugin } from "./plugin.ts";
 
 const BoardColumn = str<BoardId>();
 const CardColumn = str<CardId>();
+
+/** The settings' frozen shapes, as types, for the migrations that read older cells. */
+type ConfigV2Value = Static<typeof ConfigV2>;
+type ConfigV3Value = Static<typeof ConfigV3>;
 
 /** A board's row. */
 export const StoredBoard = obj({
@@ -88,15 +93,49 @@ const Boards = evolveTable(
 				key: ["board"],
 				indexes: { by_workspace: ["workspace", "board"] },
 			}),
-			(edit) => edit.json("config", json(ConfigV2, { version: 2 })),
+			(edit) =>
+				edit.json(
+					"config",
+					json(ConfigV2, {
+						version: 2,
+						// A cell written before the settings grew shape, checks and publish reads with their defaults.
+						migrate: (old) => {
+							const base = old as Record<string, unknown>;
+							return {
+								...base,
+								shape: (base.shape as ConfigV2Value["shape"] | undefined) ?? "squash",
+								checks: (base.checks as string[] | undefined) ?? [],
+								publish: (base.publish as ConfigV2Value["publish"] | undefined) ?? "local",
+							} as ConfigV2Value;
+						},
+					}),
+				),
 		),
 		(edit) =>
 			edit
-				.json("config", json(ConfigV3, { version: 3 }))
+				.json(
+					"config",
+					json(ConfigV3, {
+						version: 3,
+						// A cell written before the steward reads with none: an agent that acts must be a choice.
+						migrate: (old) => {
+							const base = old as Record<string, unknown>;
+							return { ...base, steward: (base.steward as boolean | undefined) ?? false } as ConfigV3Value;
+						},
+					}),
+				)
 				.add("steward", opt(str()))
 				.add("stewardAt", opt(int())),
 	),
-	(edit) => edit.json("config", json(Config, { version: 4 })),
+	(edit) =>
+		edit.json(
+			"config",
+			json(Config, {
+				version: 4,
+				// The shape did not change from 3; `publish` gained a value, which an older cell never holds.
+				migrate: (old) => old as never,
+			}),
+		),
 );
 
 const Reviews = kanbanPlugin.table("reviews", {
@@ -127,7 +166,17 @@ const Cards = evolveTable(
 			by_status: ["board", "status", "card"],
 		},
 	}),
-	(edit) => edit.json("body", json(Card, { version: 2 })),
+	(edit) =>
+		edit.json("body", {
+			...json(Card, {
+				version: 2,
+				// A body written before the progress line carried its time reads as never having written one.
+				migrate: (old) => {
+					const base = old as Record<string, unknown>;
+					return { ...base, progressAt: (base.progressAt as Card["progressAt"] | undefined) ?? null } as Card;
+				},
+			}),
+		}),
 );
 
 /** A file on a card: its details, one row per file; its bytes live in `AttachmentParts`. */
@@ -203,6 +252,7 @@ export const KanbanStore = kanbanPlugin.local("store", {
 				size: int(),
 				checksum: str(),
 				parts: int(),
+				max: int({ min: 1 }),
 				createdAt: EpochMs,
 				author: Author,
 			}),
@@ -213,7 +263,7 @@ export const KanbanStore = kanbanPlugin.local("store", {
 		attachment: method(obj({ board: BoardId, attachment: str() }), union([Attachment, nul()])),
 		attachmentPart: method(obj({ board: BoardId, attachment: str(), part: int() }), str()),
 		dropAttachment: method(obj({ board: BoardId, attachment: str() }), nul()),
-		putCard: method(obj({ board: BoardId, card: CardId, body: Card }), StoredCard),
+		putCard: method(obj({ board: BoardId, card: CardId, body: Card, expectedRev: opt(int({ min: 1 })) }), StoredCard),
 		addReview: method(obj({ board: BoardId, card: CardId, request: str(), summary: str(), tests: str() }), nul()),
 		reviews: method(
 			obj({}),
@@ -297,8 +347,12 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				}, ctx),
 			removeBoard: ({ board }, ctx) =>
 				self.tx(async (tx) => {
+					// Everything the board kept goes with it, its files' bytes included, so nothing is left orphaned.
 					tx.delete(boards, { board });
 					tx.deleteWhere(cards, (row) => eq(row.board, board));
+					tx.deleteWhere(reviews, (row) => eq(row.board, board));
+					tx.deleteWhere(attachmentParts, (row) => eq(row.board, board));
+					tx.deleteWhere(attachmentRows, (row) => eq(row.board, board));
 					return null;
 				}, ctx),
 			board: ({ board }, ctx) =>
@@ -367,8 +421,17 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.delete(reviews, { board, card });
 					return null;
 				}, ctx),
-			beginAttachment: ({ board, attachment, card, name, type, size, checksum, parts, createdAt, author }, ctx) =>
+			beginAttachment: (
+				{ board, attachment, card, name, type, size, checksum, parts, max, createdAt, author },
+				ctx,
+			) =>
 				self.tx(async (tx) => {
+					// The card's file count is read and the row written in one transaction: two uploads racing for the
+					// last place cannot both get it.
+					let kept = 0;
+					const rows = query(AttachmentRows).where((row) => eq(row.board, board));
+					for await (const row of tx.rows(attachmentRows, rows)) if (row.card === card) kept += 1;
+					if (kept >= max) throw invalid("args", `kanban: a card keeps at most ${max} files`);
 					tx.put(attachmentRows, {
 						board,
 						attachment,
@@ -406,21 +469,24 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					return row.data;
 				}, ctx),
 			dropAttachment: async ({ board, attachment }, ctx) => {
-				// Two tables, two transactions: the parts first, then the file's row.
+				// One transaction for both tables, scoped to the board: a half-drop would leave a file listed without
+				// its bytes, and another board's file must never be touched.
 				await self.tx(async (tx) => {
-					tx.deleteWhere(attachmentParts, (row) => eq(row.attachment, attachment));
-					return null;
-				}, ctx);
-				await self.tx(async (tx) => {
+					tx.deleteWhere(attachmentParts, (row) => eq(row.board, board) && eq(row.attachment, attachment));
 					tx.delete(attachmentRows, { board, attachment });
 					return null;
 				}, ctx);
 				return null;
 			},
-			putCard: ({ board, card, body }, ctx) =>
+			putCard: ({ board, card, body, expectedRev }, ctx) =>
 				self.tx(async (tx) => {
 					const row = await tx.get(cards, { board, card });
 					if (row === undefined) throw new Error(`kanban: no card ${card} on board ${board}`);
+					// A write that names the revision it read is refused when someone else wrote in between, so a slow
+					// step (a landing, a setup) cannot quietly undo a comment or an edit.
+					if (expectedRev !== undefined && row.rev !== expectedRev) {
+						throw invalid("args", `kanban: card ${card} changed while this was read`);
+					}
 					const stored = { board, card, rev: row.rev + 1, body };
 					tx.update(
 						cards,

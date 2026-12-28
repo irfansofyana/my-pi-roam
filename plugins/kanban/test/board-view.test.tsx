@@ -313,13 +313,13 @@ describe("the board page", () => {
 		await waitFor(() =>
 			assert.match(document.querySelector("[data-kanban-patch]")?.textContent ?? "", /\+added line/),
 		);
-		// A note on a line travels into the comment a person writes.
-		await page.user.click(document.querySelector("[data-kanban-note-line='6']")!);
+		// A note on a line travels into the comment a person writes, naming the line in the file.
+		await page.user.click(document.querySelector("[data-kanban-note-index='6']")!);
 		await page.user.type(page.screen.getByLabelText("Your note"), "this should not be here{Enter}");
 		await waitFor(() => assert.ok(document.querySelector("[data-kanban-notes]") !== null, "the note is listed"));
 		await page.user.click(document.querySelector("[data-kanban-notes-to-comment]")!);
 		const comment = document.querySelector("[data-kanban-comment-input]") as HTMLTextAreaElement | null;
-		assert.match(comment?.value ?? "", /src\/app\.ts:6 — this should not be here/);
+		assert.match(comment?.value ?? "", /src\/app\.ts:1 — this should not be here/);
 		assert.deepEqual(page.errors, []);
 	});
 

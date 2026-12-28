@@ -20,6 +20,7 @@ import {
 import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	ATTACHMENT_BYTES_MAX,
 	ATTACHMENT_PART_CHARS,
 	ATTACHMENTS_MAX,
 	type Author,
@@ -39,7 +40,15 @@ import {
 } from "./contract.ts";
 import { landCard, projectLocation, runOn, serveEngine } from "./engine.ts";
 import { baseBranch, changesOf, repoOf } from "./git.ts";
-import { cleanLabels, dependencyGraph, hasCycle, orderAtEnd, stageOf, unfinishedBlockers } from "./rules.ts";
+import {
+	cleanLabels,
+	dependencyGraph,
+	hasCycle,
+	orderAtEnd,
+	roomForComments,
+	stageOf,
+	unfinishedBlockers,
+} from "./rules.ts";
 import { KanbanStore, type Store, serveStore } from "./store.ts";
 
 /** A plain snapshot of `card`, safe to keep after its write commits. */
@@ -274,6 +283,9 @@ export default defineFacet((host, self) => {
 					const stage = stageOf(row.statuses, before.status);
 					if (stage === "review" || stage === "done")
 						throw invalid("args", "kanban: this card has already started");
+					// A card that is already running is left alone: starting it again would queue a second job and re-run
+					// the setup in a live worktree. A stopped card (no session) may start again.
+					if (before.session !== null && before.problem === null && stage === "working") return before;
 					const blockers = unfinishedBlockers(before, cards, row.statuses);
 					if (blockers.length > 0) {
 						const numbers = blockers.map((blocker) => `#${blocker.number}`).join(", ");
@@ -331,6 +343,9 @@ export default defineFacet((host, self) => {
 						{
 							...before,
 							job: null,
+							// The session is let go with the stop: a stopped card must not hold a place in the board's
+							// capacity forever. Starting again makes or assigns one as usual.
+							session: null,
 							autoStart: false,
 							problem: null,
 							progress: "Stopped",
@@ -358,6 +373,9 @@ export default defineFacet((host, self) => {
 						throw forbidden("kanban: only the card's own agent may block its card");
 					}
 					const wanted = checkBlockers(cards, id, [...before.blockedBy, ...blockedBy]);
+					if (wanted.length > 50) {
+						throw invalid("args", "kanban: a card waits for at most 50 others; move the rest to another card");
+					}
 					return save({ ...before, blockedBy: wanted, updatedAt: epochNow() }, ctx);
 				},
 
@@ -383,17 +401,12 @@ export default defineFacet((host, self) => {
 							progressAt: null,
 							problem: null,
 							updatedAt: at,
-							comments: [
-								...before.comments,
-								{
-									id: uuidv7(),
-									author,
-									text: `${summary}
-
-Tests: ${tests}`,
-									at,
-								},
-							],
+							comments: roomForComments(before.comments, {
+								id: uuidv7(),
+								author,
+								text: `Review: ${summary}\n\nTests: ${tests}`,
+								at,
+							}),
 						},
 						ctx,
 					);
@@ -437,14 +450,41 @@ Tests: ${tests}`,
 					if (stored === null) throw invalid("args", "kanban: no such card");
 					const things = await runtime.value.host.root(async (root) => root.get(ThingsContract, {}), ctx);
 					const landed = await landCard(things, keep.value, row, stored, ctx);
-					await store.putCard({ board, card: id, body: landed }, ctx);
+					// The landing read the card before the merge; its own fields go over the card as it stands now, so a
+					// comment or edit made while the merge ran survives.
+					const fresh = await store.card({ board, card: id }, ctx);
+					if (fresh !== null) {
+						await store.putCard(
+							{
+								board,
+								card: id,
+								body: {
+									...fresh.body,
+									status: landed.status,
+									progress: landed.progress,
+									progressAt: landed.progressAt,
+									problem: landed.problem,
+									job: landed.job,
+									session: landed.session,
+									branch: landed.branch,
+									worktree: landed.worktree,
+									baseCommit: landed.baseCommit,
+									updatedAt: landed.updatedAt,
+								},
+								expectedRev: fresh.rev,
+							},
+							ctx,
+						);
+					}
 					return landed;
 				},
 				beginAttachment: async ({ card: id, name, type, size, checksum }, ctx) => {
 					await boardRow(ctx);
-					const kept = await store.attachmentsOf({ board, card: id }, ctx);
-					if (kept.length >= ATTACHMENTS_MAX) {
-						throw invalid("args", `kanban: a card keeps at most ${ATTACHMENTS_MAX} files`);
+					if (size > ATTACHMENT_BYTES_MAX) {
+						throw invalid("args", `kanban: a file is at most ${ATTACHMENT_BYTES_MAX} bytes`);
+					}
+					if ((await store.card({ board, card: id }, ctx)) === null) {
+						throw invalid("args", `kanban: no card ${id} on this board`);
 					}
 					// One part carries four base64 characters per three bytes; the last part may be short.
 					const perPart = Math.floor(ATTACHMENT_PART_CHARS / 4) * 3;
@@ -460,6 +500,7 @@ Tests: ${tests}`,
 							size,
 							checksum,
 							parts,
+							max: ATTACHMENTS_MAX,
 							createdAt: epochNow(),
 							author: authorOf(ctx),
 						},

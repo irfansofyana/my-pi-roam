@@ -477,7 +477,7 @@ export const BoardKind = kanbanPlugin.thing("board", {
 		configure: method(ConfigChange, Config),
 		/** Lands the card's committed work on the base, through the board's checks and shape; answers the card. */
 		land: method(obj({ card: CardId }), Card),
-		/** The review requests this board waits on, newest first: what a person has to land or send back. */
+		/** The review requests this board waits on: what a person has to land or send back. */
 		reviews: method(obj({}), arr(obj({ card: CardId, request: str(), summary: str(), tests: str() }), { max: 200 })),
 		/** What the card's worktree changed against the base: its files and their patch. */
 		changes: method(obj({ card: CardId }), ChangesView),
@@ -487,7 +487,7 @@ export const BoardKind = kanbanPlugin.thing("board", {
 				card: CardId,
 				name: str({ min: 1, max: 200 }),
 				type: str({ max: 120 }),
-				size: int({ min: 0 }),
+				size: int({ min: 0, max: ATTACHMENT_BYTES_MAX }),
 				checksum: str({ max: 64 }),
 			}),
 			AttachmentStarted,

@@ -805,3 +805,10 @@
 .appList:has([data-kanban-app-card]) .appHint {
 	display: none;
 }
+
+/* The place a note button would sit on a patch header: the lines below keep their room. */
+
+.noteGap {
+	display: inline-block;
+	inline-size: 1em;
+}

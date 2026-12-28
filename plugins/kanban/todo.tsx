@@ -20,6 +20,7 @@ import styles from "./board.module.css";
 import { type BoardId, BoardKind, BoardView, type Card, KanbanApp, type Status } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { QUIET_MS, stageOf } from "./rules.ts";
+import { useNow } from "./use-now.ts";
 
 /** Which section of the app shows: what needs a person, every board, or what runs now. */
 export type AppSection =
@@ -59,7 +60,9 @@ export function KanbanAppPage({ root, route }: AppProps<AppSection>) {
 	// address. Until it is known nothing is drawn.
 	const under = root ?? PI_WORKSPACE;
 	const section = route.value;
-	const places = useRolePlaces(under, { containers: true, makes: { name: BoardKind.name } });
+	// Every place the reader can reach, not only those they could *make* a board in: reading a board has nothing to do
+	// with being allowed to make one, and a participant saw no projects at all with the make filter here.
+	const places = useRolePlaces(under, { containers: true });
 	const known = places.kind === "ready" ? places.rows : [];
 	const here = known.find((row) => row.path.length === 1 && row.path[0]?.workspace === row.workspace);
 	const globalWorkspace: WorkspaceId | undefined = here?.workspace ?? (under === "" ? undefined : under);
@@ -171,7 +174,7 @@ function BoardCards({
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const hold = useThing(BoardKind, workspace, board, ["statuses", "cards"]);
-	const at = Date.now();
+	const at = useNow();
 	const statuses = hold.kind === "ready" ? hold.held.data.statuses : [];
 	const cards = hold.kind === "ready" ? hold.held.data.cards : [];
 	const shown =
@@ -238,7 +241,7 @@ function BoardInbox({
 			const done = await action.overlap((ctx) => read.reviews({}, ctx));
 			if (done.kind === "done") setRows(done.value);
 		})();
-	}, [board]);
+	}, [board, read]);
 	if (rows.length === 0) return null;
 	const cards = hold.kind === "ready" ? hold.held.data.cards : [];
 	return (
@@ -339,14 +342,18 @@ function BoardSteward({
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const read = useThing(BoardKind, workspace, board, ["config"]);
-	const steward = read.kind === "ready" && read.held.data.config.steward;
+	// `config` is given by the settings tick: a reader who cannot see the settings sees nothing here rather than a
+	// false "no steward", and no link into a settings face they cannot open.
+	if (read.kind !== "ready" || read.held.can.settings === undefined) return null;
 	return (
 		<>
 			<li className={styles.appGroup} data-kanban-app-group={board as string}>
 				{t("boardIn", name)}
 			</li>
 			<li className={styles.appRow} data-kanban-app-steward={board as string}>
-				<span className={styles.appRowName}>{steward ? t("stewardWatches") : t("stewardNone")}</span>
+				<span className={styles.appRowName}>
+					{read.held.data.config.steward ? t("stewardWatches") : t("stewardNone")}
+				</span>
 				<a
 					className={styles.linkButton}
 					href={links.href({ kind: "thing", workspace, thing: board }, { kind: "settings" })}
@@ -399,7 +406,8 @@ function BoardRow({
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const hold = useThing(BoardKind, workspace, board, ["statuses", "cards"]);
-	const needs = hold.kind === "ready" ? needsOf(hold.held.data.cards, hold.held.data.statuses) : undefined;
+	const now = useNow();
+	const needs = hold.kind === "ready" ? needsOf(hold.held.data.cards, hold.held.data.statuses, now) : undefined;
 	const total = needs === undefined ? 0 : needs.failed + needs.quiet + needs.review;
 	return (
 		<li className={styles.appRow} data-kanban-app-board={board as string}>
@@ -430,7 +438,7 @@ function BoardRow({
 }
 
 /** A board's live cards by what needs a person: a failure, a silenced agent, a card to land. */
-export function needsOf(cards: readonly Card[], statuses: readonly Status[]): Needs {
+export function needsOf(cards: readonly Card[], statuses: readonly Status[], at: number): Needs {
 	const active = cards.filter((card) => !card.archived);
 	return {
 		failed: active.filter((card) => card.problem !== null).length,
@@ -439,7 +447,7 @@ export function needsOf(cards: readonly Card[], statuses: readonly Status[]): Ne
 				card.problem === null &&
 				stageOf(statuses, card.status) === "working" &&
 				card.progressAt !== null &&
-				Date.now() - card.progressAt > QUIET_MS,
+				at - card.progressAt > QUIET_MS,
 		).length,
 		review: active.filter((card) => card.problem === null && stageOf(statuses, card.status) === "review").length,
 	};
@@ -448,7 +456,7 @@ export function needsOf(cards: readonly Card[], statuses: readonly Status[]): Ne
 /** The coding rail's To do section: the same board rows as the app, drawn compactly from the rail's place. */
 export function BoardsRail({ root }: { readonly root: WorkspaceId }) {
 	const { t } = useMessages(messages);
-	const places = useRolePlaces(root, { containers: true, makes: { name: BoardKind.name } });
+	const places = useRolePlaces(root, { containers: true });
 	const known = places.kind === "ready" ? places.rows : [];
 	const listed: readonly Place[] = [
 		{ workspace: root, name: t("global") },
