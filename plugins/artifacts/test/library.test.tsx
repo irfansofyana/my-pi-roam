@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type EpochMs } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { type PageStandIns, pageStandIns } from "@earendil-works/pi-roam/v1/testing/page";
 import { waitFor } from "@testing-library/dom";
@@ -45,6 +46,15 @@ beforeEach(async () => {
 						facts: facts(1, false),
 					},
 				],
+				children: [
+					{
+						workspace: ids.workspace("site"),
+						kind: Project.name,
+						name: "Website",
+						role: "admin",
+						makes: [PageKind.name],
+					},
+				],
 			},
 			people: [
 				{
@@ -56,6 +66,7 @@ beforeEach(async () => {
 					roleCount: 0,
 				},
 			],
+			workspaceKinds: [Project],
 			selections: [{ selection: AllPages, workspace: pi, rows: [week, board] }],
 			builtIns: ["things", "coding", "transcript", "preferences"],
 			facets: [{ name: "artifacts", facet: artifactsWeb }],
@@ -94,6 +105,24 @@ describe("the library", () => {
 		await standIns.user.type(standIns.screen.getByLabelText("Search titles"), "week");
 		await waitFor(() => assert.equal(row("Sprint board"), undefined));
 		assert.ok(row("Week") !== undefined, "Week stays");
+		assert.equal(standIns.errors.length, 0);
+	});
+
+	it("names where New saves apart from the list's filter, and asks only when there is a choice", async () => {
+		mountLibrary();
+		await standIns.screen.findByText("Sprint board");
+		const saveTo = (await standIns.screen.findByLabelText("Save to")) as HTMLSelectElement;
+		assert.deepEqual(
+			[...saveTo.options].map((option) => option.textContent),
+			["Global", "Website"],
+		);
+		await standIns.user.selectOptions(saveTo, "Website");
+		assert.ok(row("Week") !== undefined && row("Sprint board") !== undefined, "it narrows nothing");
+		const filter = standIns.screen.getByLabelText("Show pages from") as HTMLSelectElement;
+		assert.deepEqual(
+			[...filter.options].map((option) => option.textContent),
+			["Every place", "Global"],
+		);
 		assert.equal(standIns.errors.length, 0);
 	});
 

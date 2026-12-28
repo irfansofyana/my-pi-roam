@@ -39,35 +39,93 @@ type Entry = {
 /** A place New can make a page in: a project, or Global at Pi itself. */
 type Place = { readonly workspace: WorkspaceId; readonly name: string; readonly mayMake: boolean };
 
-/** The library's rows, with their search, their place filter and New. */
-export function LibraryRows({ under, compact = false }: { readonly under: WorkspaceId; readonly compact?: boolean }) {
+/** Global and the projects the reader is in below `under`, Global first; `global` is Global's own id once known. */
+function usePlaces(under: WorkspaceId): {
+	readonly global: WorkspaceId | undefined;
+	readonly places: readonly Place[];
+} {
 	const { t } = useMessages(messages);
-	const places = useRolePlaces(under, { containers: true, makes: { name: PageKind.name } });
-	const pages = useSelection(AllPages, { workspace: under });
-	const [query, setQuery] = useState("");
-	const [filter, setFilter] = useState("all");
+	const held = useRolePlaces(under, { containers: true, makes: { name: PageKind.name } });
+	const known = held.kind === "ready" ? held.rows : NO_ROWS;
+	return useMemo(() => {
+		// Global is Pi itself, the place whose path holds only itself: its real id (never `""`, which no address segment
+		// takes), then every project the reader is in.
+		const root = known.find((row) => row.path.length === 1 && row.path[0]?.workspace === row.workspace);
+		const global: WorkspaceId | undefined = root?.workspace ?? (under === "" ? undefined : under);
+		if (global === undefined) return { global, places: [] };
+		const rest = known
+			.filter((row) => row.workspace !== global)
+			.map((row) => ({ workspace: row.workspace, name: row.name, mayMake: row.role !== "viewer" }));
+		return {
+			global,
+			places: [{ workspace: global, name: t("globalPlace"), mayMake: root?.role !== "viewer" }, ...rest],
+		};
+	}, [known, under, t]);
+}
+
+/** New page, with where it is saved: Global until another is picked, and no picker when there is one place alone. */
+function NewPage({ under }: { readonly under: WorkspaceId }) {
+	const { t } = useMessages(messages);
+	const { places } = usePlaces(under);
+	const [asked, setAsked] = useState<WorkspaceId>();
 	const make = useMakeIn();
 	const action = useAction();
 	const links = useLinks();
+	const offered = places.filter((place) => place.mayMake);
+	// A choice that is gone falls back to the first place.
+	const target = (offered.find((place) => place.workspace === asked) ?? offered[0])?.workspace;
+	if (target === undefined) return null;
+	return (
+		<>
+			{offered.length < 2 ? null : (
+				<label className={styles.newIn}>
+					{t("newIn")}
+					<select
+						className={styles.placeFilter}
+						value={target}
+						onChange={(event) => setAsked(event.target.value as WorkspaceId)}
+						data-artifacts-new-in=""
+					>
+						{offered.map((place) => (
+							<option key={place.workspace} value={place.workspace}>
+								{place.name}
+							</option>
+						))}
+					</select>
+				</label>
+			)}
+			<Button
+				data-artifacts-new=""
+				hierarchy="primary"
+				iconStart={<AddIcon />}
+				pending={action.pending}
+				onClick={async () => {
+					const done = await action.run((ctx) =>
+						make(target, PageKind, { name: t("newPageName"), input: { format: "markdown" } }, ctx),
+					);
+					if (done.kind === "done")
+						links.open(
+							{ kind: "thing", workspace: target, thing: done.value.thing as PageId },
+							{ kind: "view", view: PageView },
+						);
+				}}
+			>
+				{t("newPage")}
+			</Button>
+			<ErrorLine text={action.error} />
+		</>
+	);
+}
 
-	// Global is Pi itself, the place whose path holds only itself: its real id (never `""`, which no address segment
-	// takes), then every project the reader is in.
-	const known = places.kind === "ready" ? places.rows : [];
-	const root = known.find((row) => row.path.length === 1 && row.path[0]?.workspace === row.workspace);
-	const globalWorkspace: WorkspaceId | undefined = root?.workspace ?? (under === "" ? undefined : under);
-	const listed: readonly Place[] = useMemo(() => {
-		if (globalWorkspace === undefined) return [];
-		const global: Place = { workspace: globalWorkspace, name: t("globalPlace"), mayMake: root?.role !== "viewer" };
-		const rest = known
-			.filter((row) => row.workspace !== globalWorkspace)
-			.map((row) => ({ workspace: row.workspace, name: row.name, mayMake: row.role !== "viewer" }));
-		return [global, ...rest];
-	}, [known, globalWorkspace, root, t]);
-	// New asks for a place; it starts at Global and falls back there when the choice is gone.
-	const [asked, setAsked] = useState<WorkspaceId | undefined>(undefined);
-	const target: WorkspaceId | undefined = listed.some((place) => place.workspace === asked)
-		? (asked as WorkspaceId)
-		: globalWorkspace;
+/** The library's rows, with their search and their place filter. */
+export function LibraryRows({ under, compact = false }: { readonly under: WorkspaceId; readonly compact?: boolean }) {
+	const { t } = useMessages(messages);
+	const { global: globalWorkspace } = usePlaces(under);
+	const pages = useSelection(AllPages, { workspace: under });
+	const [query, setQuery] = useState("");
+	const [filter, setFilter] = useState("all");
+	const action = useAction();
+	const links = useLinks();
 
 	const found = pages.kind === "ready" ? pages.rows : NO_ROWS;
 	const names = useTargetNames({ workspaces: useMemo(() => [...new Set(found.map((row) => row.parent))], [found]) });
@@ -97,7 +155,7 @@ export function LibraryRows({ under, compact = false }: { readonly under: Worksp
 		const words = query.trim().toLowerCase();
 		return entries
 			.filter((entry) => words === "" || entry.name.toLowerCase().includes(words))
-			.filter((entry) => filter === "all" || (filter === "shared" ? entry.shared : entry.workspace === filter));
+			.filter((entry) => filter === "all" || entry.workspace === filter);
 	}, [entries, query, filter]);
 	const narrowed = query.trim() !== "" || filter !== "all";
 	const moreAfter = pages.kind === "ready" && pages.moreAfter;
@@ -129,50 +187,12 @@ export function LibraryRows({ under, compact = false }: { readonly under: Worksp
 					data-artifacts-filter=""
 				>
 					<option value="all">{t("everyPlace")}</option>
-					<option value="shared">{t("sharedOnly")}</option>
 					{filters.map(([workspace, name]) => (
 						<option key={workspace} value={workspace}>
 							{name}
 						</option>
 					))}
 				</select>
-				{compact || target === undefined ? null : (
-					<>
-						<select
-							className={styles.placeFilter}
-							aria-label={t("newIn")}
-							value={target}
-							onChange={(event) => setAsked(event.target.value as WorkspaceId)}
-							data-artifacts-new-in=""
-						>
-							{listed
-								.filter((place) => place.mayMake)
-								.map((place) => (
-									<option key={place.workspace} value={place.workspace}>
-										{place.name}
-									</option>
-								))}
-						</select>
-						<Button
-							data-artifacts-new=""
-							hierarchy="primary"
-							iconStart={<AddIcon />}
-							pending={action.pending}
-							onClick={async () => {
-								const done = await action.run((ctx) =>
-									make(target, PageKind, { name: t("newPageName"), input: { format: "markdown" } }, ctx),
-								);
-								if (done.kind === "done")
-									links.open(
-										{ kind: "thing", workspace: target, thing: done.value.thing as PageId },
-										{ kind: "view", view: PageView },
-									);
-							}}
-						>
-							{t("newPage")}
-						</Button>
-					</>
-				)}
 			</div>
 			{pages.kind === "unavailable" ? <NotAvailable /> : null}
 			{pages.kind === "failed" ? <ErrorLine text={pages.error} /> : null}
@@ -214,7 +234,7 @@ export function LibraryRows({ under, compact = false }: { readonly under: Worksp
 /** No rows: one array, so what is made from them stays the same while the list loads. */
 const NO_ROWS: readonly never[] = [];
 
-/** The Artifacts app page: the heading, then the library. */
+/** The Artifacts app page: the heading with New page, then the library. New stands apart from what narrows the list. */
 export function LibraryPage({ root }: AppProps) {
 	const { t } = useMessages(messages);
 	return (
@@ -222,6 +242,8 @@ export function LibraryPage({ root }: AppProps) {
 			<header className={styles.libraryHead}>
 				<DescriptionIcon />
 				<h2 className={styles.title}>{t("libraryTitle")}</h2>
+				<span className={styles.spacer} />
+				<NewPage under={root ?? PI_WORKSPACE} />
 			</header>
 			<LibraryRows under={root ?? PI_WORKSPACE} />
 		</div>

@@ -36,11 +36,10 @@ export const messages = artifactsPlugin.messages({
 		loading: "Loading…",
 		libraryTitle: "Artifacts",
 		search: "Search titles",
-		place: "Place",
+		place: "Show pages from",
 		everyPlace: "Every place",
-		sharedOnly: "Shared only",
 		shared: "shared",
-		newIn: "New in",
+		newIn: "Save to",
 		globalPlace: "Global",
 	},
 });

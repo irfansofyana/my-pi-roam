@@ -69,7 +69,7 @@ Every requirement has exactly one delivering phase and one test that pins it. A 
 | ✅ R35 | Artifacts rail section across places, with the columns named | M2 | checked live in the coding rail's Projects tab: `artifacts.library` sits between Pinned and Places with place, `v<n>`, who, when and the badge; `library.test.tsx` pins the columns |
 | ◐ R36 | Search and place filter; a row opens in main or pane | M2 | `library.test.tsx` pins the search; the place filter is live-checked, opening in the pane is open |
 | ✅ R37 | The library has its own route, same list | M2 | checked live at `?app=artifacts.library`: the same list, Global resolved to Pi's id |
-| ◐ R38 | New page from the rail or library, choosing the place | M2 | checked live: New in Global makes a page and lands on its view; no test yet |
+| ◐ R38 | New page from the rail or library, choosing the place | M2 | `library.test.tsx` pins the "Save to" picker, apart from the list's filter; the rail has no New |
 
 ## Phase detail
 
@@ -180,7 +180,7 @@ Everything below was checked against `plugins/artifacts/` on main, not against t
 **M2 — what the live apply found and what is still open**
 - Applied and walked on the Pi. Three bugs only a live run could show, all fixed in `eae1d44`: Global carried `""` as its workspace, which no address segment takes, so the library's first render threw; `useThings` also lists pages coming down from above, so one page was listed under every project; and a page's own view was not its opens-with, so a row opened it inside the library app.
 - A body rail section draws only in the coding rail's **Projects** tab (the threads rail owns the rail), which is where `artifacts.library` now shows, between Pinned and Places.
-- Still open: a row opening in the pane when a session is open (R36); a test for New's place picker (R38).
+- Still open: a row opening in the pane when a session is open (R36).
 - R24: a tool call still does not open the pane; the person opens it from the "+" menu.
 
 **M3 — editing**
