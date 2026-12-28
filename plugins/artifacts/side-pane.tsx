@@ -1,8 +1,8 @@
-// The page's side pane in a session: one page's source in a sandboxed frame beside the chat, or without a page, the
-// pages the reader sees from here, each opening in place, and New page making one in the root place (Global).
+// The page's side pane in a session: one page beside the chat (`page-body.tsx`), or without a page, the
+// pages the reader sees from here, each opening in place, and New page making one in this session, where its agent's pages go.
 
 import { Button, IconButton } from "@earendil-works/elanor-react";
-import { compareNames, mayMake, PI_WORKSPACE, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { compareNames, mayMake, type SessionId } from "@earendil-works/pi-roam/v1";
 import {
 	AddIcon,
 	ArrowBackIcon,
@@ -17,17 +17,12 @@ import {
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import type { SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import styles from "./artifacts.module.css";
 import { type PageId, PageKind } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { downloadSource, PageFrame } from "./page-frame.tsx";
-
-/** What a page's hold reads: nothing; the pane asks for the source itself. */
-const NOTHING = [] as const;
-
-/** How often the pane asks for the page's newest source while it shows it. */
-const POLL_MS = 3000;
+import { PAGE_READ, PageBody } from "./page-body.tsx";
+import { nameOf } from "./page-view.tsx";
 
 /** The pane: one page's frame, else the pages to pick from. */
 export function SidePaneView({ session, route }: SidePartProps<PageId | undefined>) {
@@ -40,9 +35,8 @@ export function SidePaneView({ session, route }: SidePartProps<PageId | undefine
 function PagePicker({ session, onPick }: { readonly session: SessionId; readonly onPick: (page: PageId) => void }) {
 	const { t } = useMessages(messages);
 	const pages = useThings(session, { kind: PageKind });
-	const pi = useWorkspace(PI_WORKSPACE, ["info", "makes"]);
-	const rootId = pi.kind === "ready" ? pi.held.data.info.workspace : undefined;
-	const canMake = pi.kind === "ready" && mayMake(pi.held.data.makes, PageKind);
+	const here = useWorkspace(session, ["makes"]);
+	const canMake = here.kind === "ready" && mayMake(here.held.data.makes, PageKind);
 	const make = useMakeIn();
 	const action = useAction();
 	const rows = pages.kind === "ready" ? [...pages.rows].sort(compareNames) : undefined;
@@ -55,7 +49,7 @@ function PagePicker({ session, onPick }: { readonly session: SessionId; readonly
 					</span>
 					<span className={styles.title}>{t("pickTitle")}</span>
 					<span className={styles.spacer} />
-					{canMake && rootId !== undefined ? (
+					{canMake ? (
 						<Button
 							density="compact"
 							iconStart={<AddIcon />}
@@ -63,12 +57,7 @@ function PagePicker({ session, onPick }: { readonly session: SessionId; readonly
 							data-artifacts-picker-new=""
 							onClick={async () => {
 								const done = await action.run((ctx) =>
-									make(
-										rootId as WorkspaceId,
-										PageKind,
-										{ name: t("newPageName"), input: { source: "" } },
-										ctx,
-									),
+									make(session, PageKind, { name: t("newPageName"), input: { format: "markdown" } }, ctx),
 								);
 								if (done.kind === "done") onPick(done.value.thing as PageId);
 							}}
@@ -106,7 +95,7 @@ function PagePicker({ session, onPick }: { readonly session: SessionId; readonly
 	);
 }
 
-/** One page's source, drawn beside the chat, and edited there. */
+/** One page beside the chat, live: an agent's save reaches it as it is made. */
 function PageBeside({
 	session,
 	page,
@@ -117,180 +106,38 @@ function PageBeside({
 	readonly onBack: () => void;
 }) {
 	const { t } = useMessages(messages);
-	const hold = useThing(PageKind, session, page, NOTHING);
+	const hold = useThing(PageKind, session, page, PAGE_READ);
 	const pages = useThings(session, { kind: PageKind });
-	const name = pages.kind === "ready" ? accepted(pages.rows.find((row) => row.thing === page)?.name) : undefined;
-	const action = useAction();
-	const [shown, setShown] = useState<{ source: string; version: number } | undefined>(undefined);
-	const [editing, setEditing] = useState<string | undefined>(undefined);
-	const [versions, setVersions] = useState<readonly number[]>([]);
-	const read = hold.kind === "ready" ? hold.held.can.read : undefined;
-	const write = hold.kind === "ready" ? hold.held.can.write : undefined;
-
-	// The newest source is asked for while the pane shows the page: a save by an agent reaches it within a poll,
-	// without a reload. The revisions live in a table, not in the thing's live state, so there is nothing to follow.
-	const load = async (): Promise<{ source: string; version: number } | undefined> => {
-		if (read === undefined) return undefined;
-		const done = await action.overlap((ctx) => read.readSource({}, ctx));
-		return done.kind === "done" ? done.value : undefined;
-	};
-	const save = async (): Promise<void> => {
-		if (write === undefined || editing === undefined) return;
-		const done = await action.run((ctx) =>
-			write?.writeSource(
-				{ source: editing, ...(shown === undefined ? {} : { expectedVersion: shown.version }) },
-				ctx,
-			),
-		);
-		if (done.kind !== "done") return;
-		setShown({ source: editing, version: done.value.version });
-		setEditing(undefined);
-	};
-	// Makes a kept revision current again, then redraws on the new one.
-	const restore = async (version: number): Promise<void> => {
-		if (write === undefined) return;
-		const done = await action.run((ctx) => write.restore({ version }, ctx));
-		if (done.kind !== "done") return;
-		const next = await load();
-		if (next !== undefined) setShown(next);
-	};
-	// biome-ignore lint/correctness/useExhaustiveDependencies: the fetch follows the page, not the reference's identity.
-	useEffect(() => {
-		setShown(undefined);
-		setEditing(undefined);
-		setVersions([]);
-		let stopped = false;
-		const tick = async () => {
-			const next = await load();
-			if (stopped || next === undefined) return;
-			setShown((now) => (now !== undefined && now.version === next.version ? now : next));
-		};
-		// One call at a time: a second one in the same visit answers "busy".
-		void (async () => {
-			await tick();
-			if (read === undefined) return;
-			const done = await action.overlap((ctx) => read.revisions({}, ctx));
-			if (!stopped && done.kind === "done") setVersions(done.value.map((row) => row.version));
-		})();
-		const timer = setInterval(() => void tick(), POLL_MS);
-		return () => {
-			stopped = true;
-			clearInterval(timer);
-		};
-	}, [page, session]);
-
-	const title = name ?? t("paneTitle");
+	const [shown, setShown] = useState<number>();
+	const back = (
+		<IconButton
+			aria-label={t("backToList")}
+			density="compact"
+			hierarchy="tertiary"
+			data-artifacts-back=""
+			onClick={onBack}
+		>
+			<ArrowBackIcon />
+		</IconButton>
+	);
 	return (
-		<div className={styles.pane} data-artifacts-side-page={page}>
-			<div className={styles.paneHead}>
-				<div className={styles.paneTitleRow}>
-					<IconButton
-						aria-label={t("backToList")}
-						density="compact"
-						hierarchy="tertiary"
-						data-artifacts-back=""
-						onClick={onBack}
-					>
-						<ArrowBackIcon />
-					</IconButton>
-					<span className={styles.title}>{title}</span>
-					<span className={styles.spacer} />
-					{shown === undefined ? null : versions.length > 1 && write !== undefined ? (
-						<select
-							className={styles.version}
-							aria-label={t("version")}
-							data-artifacts-versions=""
-							value={shown.version}
-							onChange={(event) => void restore(Number(event.target.value))}
-						>
-							{versions.map((version) => (
-								<option key={version} value={version}>
-									v{version}
-								</option>
-							))}
-						</select>
-					) : (
-						<span className={styles.version}>v{shown.version}</span>
-					)}
-					{editing === undefined ? (
-						<>
-							<Button
-								density="compact"
-								hierarchy="tertiary"
-								data-artifacts-edit=""
-								disabled={write === undefined || shown === undefined}
-								onClick={() => setEditing(shown?.source ?? "")}
-							>
-								{t("edit")}
-							</Button>
-							<Button
-								density="compact"
-								hierarchy="tertiary"
-								data-artifacts-download=""
-								disabled={shown === undefined}
-								onClick={() => {
-									if (shown !== undefined) downloadSource(title, shown.source);
-								}}
-							>
-								{t("download")}
-							</Button>
-						</>
-					) : (
-						<>
-							<Button
-								density="compact"
-								hierarchy="primary"
-								pending={action.pending}
-								data-artifacts-save=""
-								onClick={() => void save()}
-							>
-								{t("save")}
-							</Button>
-							<Button
-								density="compact"
-								hierarchy="tertiary"
-								data-artifacts-cancel=""
-								onClick={() => setEditing(undefined)}
-							>
-								{t("cancel")}
-							</Button>
-						</>
-					)}
-					<Button
-						density="compact"
-						hierarchy="tertiary"
-						pending={action.pending}
-						data-artifacts-refresh=""
-						onClick={() => {
-							void load().then((next) => {
-								if (next !== undefined) setShown(next);
-							});
-						}}
-					>
-						{t("refresh")}
-					</Button>
-				</div>
-			</div>
-			<div className={styles.paneBody}>
-				{editing !== undefined ? (
-					<textarea
-						className={styles.editor}
-						data-artifacts-editor=""
-						value={editing}
-						onChange={(event) => setEditing(event.target.value)}
-					/>
-				) : shown === undefined ? (
-					<div className={styles.paneEmpty}>{t("loading")}</div>
-				) : (
-					<PageFrame source={shown.source} title={title} />
-				)}
-				<ErrorLine text={action.error} />
-			</div>
+		<div className={styles.page} data-artifacts-side-page={page}>
+			{hold.kind === "ready" ? (
+				<PageBody
+					held={hold.held}
+					title={nameOf(pages.kind === "ready" ? pages.rows : [], page) ?? t("paneTitle")}
+					lead={back}
+					shown={shown}
+					onShow={setShown}
+				/>
+			) : (
+				<>
+					<header className={styles.bar}>{back}</header>
+					{hold.kind === "loading" ? <div className={styles.paneEmpty}>{t("loading")}</div> : null}
+					{hold.kind === "unavailable" ? <NotAvailable /> : null}
+					{hold.kind === "failed" ? <ErrorLine text={hold.error} /> : null}
+				</>
+			)}
 		</div>
 	);
-}
-
-/** `name` when it is a name, not nothing. */
-function accepted(name: string | undefined): string | undefined {
-	return name === undefined || name.trim() === "" ? undefined : name;
 }

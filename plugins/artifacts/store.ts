@@ -1,9 +1,11 @@
 // The Artifacts store on the server (`ArtifactsStore`): each page's revisions, keyed by its thing id, the newest kept
-// last. A revision is written once and never changed; the oldest is dropped past `REVISIONS_MAX`. All of it lives as
+// last. A revision is written once and never changed; the server says which go (`drop`). All of it lives as
 // long as the thing (the kind's `deleted` clears it). It checks no caller: the things layer admits them.
 
 import { randomBytes } from "node:crypto";
 import {
+	and,
+	arr,
 	bool,
 	EpochMs,
 	epochNow,
@@ -21,11 +23,10 @@ import {
 	type Tx,
 } from "@earendil-works/pi-roam/v1";
 import {
+	PageFormat,
 	PageId,
-	PageRead,
 	PageSource,
 	PageStats,
-	REVISIONS_MAX,
 	RevisionRow,
 	SharePin,
 	SharePublished,
@@ -40,8 +41,17 @@ export const ArtifactsStore = artifactsPlugin.local("store", {
 	version: 1,
 	params: {},
 	members: {
-		/** Page `page`'s newest source. Refused while it has none. */
-		read: method(obj({ page: PageId }), PageRead),
+		/** Revision `version` of page `page` (the newest when left out). Refused when it has none. */
+		read: method(
+			obj({ page: PageId, version: opt(int({ min: 1 })) }),
+			obj({ source: str(), version: int({ min: 1 }) }),
+		),
+		/** What page `page` is; a page made before formats were kept is HTML. */
+		format: method(obj({ page: PageId }), PageFormat),
+		/** Says what page `page` is, once, as it is made. */
+		setFormat: method(obj({ page: PageId, format: PageFormat })),
+		/** Page `page`'s format row, for whoever follows it. */
+		formats: queries(obj({ format: PageFormat }), { ofPage: obj({ page: PageId }) }),
 		/** Page `page`'s revision count, its newest save and its share state. */
 		stats: method(obj({ page: PageId }), PageStats),
 		/** Writes page `page`'s next revision; refused when `expectedVersion` is not the newest. */
@@ -56,8 +66,13 @@ export const ArtifactsStore = artifactsPlugin.local("store", {
 		),
 		/** Page `page`'s revisions, the newest first. */
 		revisions: queries(RevisionRow, { ofPage: obj({ page: PageId }) }),
+		/** Drops revisions `versions` of page `page`. Safe to repeat. */
+		drop: method(obj({ page: PageId, versions: arr(int({ min: 1 })) })),
 		/** Makes revision `version` of page `page` current, written as a new revision. */
-		restore: method(obj({ page: PageId, version: int({ min: 1 }) }), obj({ version: int({ min: 1 }) })),
+		restore: method(
+			obj({ page: PageId, version: int({ min: 1 }), author: str() }),
+			obj({ version: int({ min: 1 }) }),
+		),
 		/** Removes a page's revisions. Safe to repeat. */
 		clear: method(obj({ page: PageId })),
 		/** Shares page `page`, pinned to `latest` or one revision; answers its slug, the same one it had. */
@@ -66,7 +81,9 @@ export const ArtifactsStore = artifactsPlugin.local("store", {
 		unpublish: method(obj({ page: PageId })),
 		/** Page `page`'s share state. */
 		shareState: method(obj({ page: PageId }), ShareState),
-		/** The page a slug names, if any: what the shared route resolves. */
+		/** Page `page`'s share row, for whoever follows it. */
+		shares: queries(ShareState, { ofPage: obj({ page: PageId }) }),
+		/** The page a slug names while it is shared: what the shared route resolves. */
 		bySlug: queries(ShareRow, { one: obj({ slug: str() }) }),
 	},
 });
@@ -75,6 +92,13 @@ export const ArtifactsStore = artifactsPlugin.local("store", {
 const Share = artifactsPlugin.table("share", {
 	version: 1,
 	columns: { page: PageId, on: bool(), slug: str(), pin: str() },
+	key: ["page"],
+});
+
+/** One row per page: what its source is. A page without one is HTML (made before formats were kept). */
+const Formats = artifactsPlugin.table("formats", {
+	version: 1,
+	columns: { page: PageId, markdown: bool() },
 	key: ["page"],
 });
 
@@ -90,15 +114,28 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve<typeof ArtifactsStore>(ArtifactsStore, (_params, self) => {
 		const revisions = self.table(Revisions);
 		const share = self.table(Share);
+		const formats = self.table(Formats);
 		/** Page `page`'s newest revision as stored, read in `tx` (the key's last row). */
 		const newestIn = async (tx: Tx, page: PageId) => (await tx.page(revisions, newestFirst(page), 1)).items[0];
 		return {
-			read: ({ page }, ctx) =>
+			read: ({ page, version }, ctx) =>
 				self.tx(async (tx) => {
-					const newest = await newestIn(tx, page);
-					if (newest === undefined) throw noVersion(page);
-					return { source: newest.source, version: newest.version };
+					const row =
+						version === undefined ? await newestIn(tx, page) : await tx.get(revisions, { page, version });
+					if (row === undefined) throw version === undefined ? noVersion(page) : noRevision(page, String(version));
+					return { source: row.source, version: row.version };
 				}, ctx),
+			format: ({ page }, ctx) => self.tx(async (tx) => formatOf(await tx.get(formats, { page })), ctx),
+			setFormat: ({ page, format }, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(formats, { page, markdown: format === "markdown" });
+					return null;
+				}, ctx),
+			formats: self.queries(
+				formats,
+				{ map: (row) => ({ format: formatOf(row) }), reads: ["markdown"] },
+				{ ofPage: ({ page }: { page: PageId }) => query(Formats).where((row) => eq(row.page, page)) },
+			),
 			stats: async ({ page }, ctx) => {
 				const newest = await self.tx(async (tx) => (await tx.page(revisions, newestFirst(page), 1)).items[0], ctx);
 				// A transaction holds one table: the share state is read in its own.
@@ -119,31 +156,33 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					checkSize(source);
 					const version = current + 1;
 					tx.put(revisions, { page, version, source, writtenAt: epochNow(), author });
-					// One row at a time: each write adds one, so at most one falls past the bound.
-					const drop = version - REVISIONS_MAX;
-					if (drop >= 1) tx.delete(revisions, { page, version: drop });
 					return { version };
 				}, ctx),
 			revisions: self.queries(
 				revisions,
 				{
-					map: ({ version, writtenAt, author, source }) => ({ version, writtenAt, author, source }),
-					reads: ["version", "writtenAt", "author", "source"],
+					map: ({ version, writtenAt, author }) => ({ version, writtenAt, author }),
+					reads: ["version", "writtenAt", "author"],
 				},
 				{ ofPage: ({ page }: { page: PageId }) => newestFirst(page) },
 			),
+			drop: ({ page, versions }, ctx) =>
+				self.tx(async (tx) => {
+					for (const version of versions) tx.delete(revisions, { page, version });
+					return null;
+				}, ctx),
 			publish: async ({ page, pin }, ctx) => {
 				const pinned = pin ?? "latest";
 				if (pinned !== "latest") {
 					const wanted = Number(pinned);
-					if (!Number.isInteger(wanted) || wanted < 1) throw pinRefused(page, pinned);
+					if (!Number.isInteger(wanted) || wanted < 1) throw noRevision(page, pinned);
 					// A transaction holds one table: the pin is checked in a read-only one over the revisions, then the
 					// share write opens its own.
 					const exists = await self.tx(
 						async (tx) => (await tx.get(revisions, { page, version: wanted })) !== undefined,
 						ctx,
 					);
-					if (!exists) throw pinRefused(page, pinned);
+					if (!exists) throw noRevision(page, pinned);
 				}
 				return self.tx(async (tx) => {
 					const kept = await tx.get(share, { page });
@@ -159,16 +198,24 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					return null;
 				}, ctx),
 			shareState: ({ page }, ctx) => self.tx(async (tx) => shareStateOf(await tx.get(share, { page })), ctx),
+			shares: self.queries(
+				share,
+				{ map: shareStateOf, reads: ["on", "slug", "pin"] },
+				{ ofPage: ({ page }: { page: PageId }) => query(Share).where((row) => eq(row.page, page)) },
+			),
 			bySlug: self.queries(
 				share,
 				{ map: ({ page, slug, pin }) => ({ page, slug, pin }), reads: ["page", "slug", "pin"] },
-				{ one: ({ slug }: { slug: string }) => query(Share).where((row) => eq(row.slug, slug)) },
+				{
+					one: ({ slug }: { slug: string }) =>
+						query(Share).where((row) => and(eq(row.slug, slug), eq(row.on, true))),
+				},
 			),
-			// A transaction holds one table: the two deletes are two of them.
-			restore: ({ page, version }, ctx) =>
+			// Written as the caller's own save: who restored it, not who wrote it first.
+			restore: ({ page, version, author }, ctx) =>
 				self.tx(async (tx) => {
 					const old = await tx.get(revisions, { page, version });
-					if (old === undefined) throw pinRefused(page, String(version));
+					if (old === undefined) throw noRevision(page, String(version));
 					const newest = await newestIn(tx, page);
 					const next = (newest?.version ?? 0) + 1;
 					tx.put(revisions, {
@@ -176,12 +223,11 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						version: next,
 						source: old.source,
 						writtenAt: epochNow(),
-						author: old.author,
+						author,
 					});
-					const drop = next - REVISIONS_MAX;
-					if (drop >= 1) tx.delete(revisions, { page, version: drop });
 					return { version: next };
 				}, ctx),
+			// A transaction holds one table: each delete is one of its own.
 			clear: async ({ page }, ctx) => {
 				await self.tx(async (tx) => {
 					tx.deleteWhere(revisions, (row) => eq(row.page, page));
@@ -191,10 +237,19 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.delete(share, { page });
 					return null;
 				}, ctx);
+				await self.tx(async (tx) => {
+					tx.delete(formats, { page });
+					return null;
+				}, ctx);
 				return null;
 			},
 		};
 	});
+}
+
+/** What a page's format row says; none is HTML. */
+function formatOf(row: { readonly markdown: boolean } | undefined): PageFormat {
+	return row?.markdown === true ? "markdown" : "html";
 }
 
 /** A page's share state as its store row says it: off, or on with its slug and pin. */
@@ -240,7 +295,7 @@ function freshSlug(): string {
 	return slug;
 }
 
-/** The refusal of a pin naming a revision the page does not have. */
-function pinRefused(page: string, pin: string) {
+/** The refusal of a revision the page does not have. */
+function noRevision(page: string, pin: string) {
 	return invalid("args", `artifacts: ${page} has no revision ${pin}`, {});
 }

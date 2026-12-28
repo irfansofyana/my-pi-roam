@@ -1,18 +1,21 @@
 // The Artifacts plugin's web facet: the page's side pane beside a session's chat, opened from the session area's "+"
-// menu, and its texts.
+// menu, the library, the screen a shared page's link opens, and its texts.
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { appView, DescriptionIcon, type RouteShape, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { SessionParts, sidePart, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
-import { ArtifactsApp, PageKind, PageView } from "./contract.ts";
+import { ArtifactsApp, PageKind, PageView, SharedApp } from "./contract.ts";
 import { PagePane, pagePaneRoute } from "./contract.web.ts";
 import { LibraryPage } from "./library.tsx";
 import { messages } from "./messages.ts";
-import { PAGE_READ, PageScreen, PageViewRoute } from "./page-view.tsx";
+import { PAGE_READ } from "./page-body.tsx";
+import { PageScreen, PageViewRoute } from "./page-view.tsx";
 import { ARTIFACTS_RAIL } from "./rail.tsx";
+import { SharedPageRoute } from "./shared-route.ts";
+import { SharedPage } from "./shared-view.tsx";
 import { SidePaneView } from "./side-pane.tsx";
-import { MAKE_CARD, WRITE_CARD } from "./tool-cards.tsx";
+import { MAKE_CARD, RESTORE_CARD, WRITE_CARD } from "./tool-cards.tsx";
 
 /** The library's piece of the address: none; it shows the same list wherever it is opened. */
 const LIBRARY_ROUTE: RouteShape<undefined> = {
@@ -33,6 +36,8 @@ export default defineFacet((_host, self) => {
 				component: PageScreen,
 				read: PAGE_READ,
 				route: PageViewRoute,
+				// Its frame's scripts and an edit's place live only in the page: another tab shown keeps them.
+				keepMounted: true,
 			},
 		],
 	});
@@ -43,6 +48,16 @@ export default defineFacet((_host, self) => {
 		icon: DescriptionIcon,
 		component: LibraryPage,
 		route: LIBRARY_ROUTE,
+	});
+	// What a shared page's link opens: the page alone, on the whole screen.
+	appView(self, {
+		id: SharedApp,
+		title: messages.message("sharedTitle"),
+		icon: DescriptionIcon,
+		component: SharedPage,
+		route: SharedPageRoute,
+		listed: false,
+		chrome: "app",
 	});
 	self.contribute(CodingRailSections, ARTIFACTS_RAIL);
 	self.contribute(SessionParts, [
@@ -57,6 +72,8 @@ export default defineFacet((_host, self) => {
 		}),
 	]);
 	toolCard(self, "artifacts__page__make", MAKE_CARD);
+	toolCard(self, "artifacts__page__edit", WRITE_CARD);
 	toolCard(self, "artifacts__page__write", WRITE_CARD);
+	toolCard(self, "artifacts__page__restore", RESTORE_CARD);
 	self.contribute(Translations, messages.translations);
 });

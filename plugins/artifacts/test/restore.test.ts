@@ -23,13 +23,13 @@ afterEach(async () => {
 describe("page restore", () => {
 	it("makes an earlier revision current as a new one and keeps the history", async () => {
 		const ann = await k.person("Ann");
-		const page = await k.thingIn(k.pi, "Week", { source: "<h1>One</h1>" });
+		const page = await k.thingIn(k.pi, "Week", { source: "<h1>One</h1>", format: "html" });
 		await k.role(k.pi, page, { kind: "person", person: ann.person }, "participant");
 		await k.holding(ann, k.pi, page, async (ref, ctx) => {
 			await ref.writeSource!({ source: "<h1>Two</h1>", expectedVersion: 1 }, ctx);
 			const back = await ref.restore!({ version: 1 }, ctx);
 			assert.equal(back.version, 3);
-			assert.deepEqual(await ref.readSource!({}, ctx), { source: "<h1>One</h1>", version: 3 });
+			assert.deepEqual(await ref.readSource!({}, ctx), { source: "<h1>One</h1>", version: 3, format: "html" });
 			assert.deepEqual(
 				(await ref.revisions!({}, ctx)).map((revision) => revision.version),
 				[3, 2, 1],
@@ -39,7 +39,7 @@ describe("page restore", () => {
 
 	it("refuses a revision the page does not have", async () => {
 		const ann = await k.person("Ann");
-		const page = await k.thingIn(k.pi, "Week", { source: "<h1>One</h1>" });
+		const page = await k.thingIn(k.pi, "Week", { source: "<h1>One</h1>", format: "html" });
 		await k.role(k.pi, page, { kind: "person", person: ann.person }, "participant");
 		await k.holding(ann, k.pi, page, async (ref, ctx) => {
 			await assert.rejects(
