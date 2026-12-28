@@ -11,6 +11,7 @@ So a session blocked on a request appears in both places, on purpose: the reques
 ## What it adds
 
 - **Threads and Projects tabs** in the coding app's rail. **Threads** is the triage list; **Projects** is the coding app's own rail (Search, Pinned, the project tree, and any section other plugins contribute).
+- **Recents** on the Projects tab: the chats that live in no project stand under one heading that folds, the newest five first with **Show more**, instead of loose above the projects. Pinned chats stay under Pinned. With all things shown, a chat's own things don't open below it here; its header still lists them.
 - **Groups**:
   | Group | What is in it |
   | --- | --- |

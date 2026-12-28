@@ -19,6 +19,7 @@ import { useCallback, useMemo, useState } from "react";
 import { MadeSessions } from "./contract.ts";
 import { useMarksForMenus } from "./marks-held.ts";
 import { messages } from "./messages.ts";
+import { PLACES_SECTION, Recents, withoutChats } from "./recents.tsx";
 import { RAIL_SCREEN } from "./screen.ts";
 import { SnoozeHost } from "./snooze-sheet.tsx";
 import styles from "./threads.module.css";
@@ -43,6 +44,7 @@ export function ThreadsRail({ model }: { readonly model: RailModel }) {
 	// The base coding app's Search section is drawn as an icon at the tab strip's end instead (below), not as a row here.
 	const header = sections.filter((section) => section.slot === "header" && section.part !== "pi.coding.search");
 	const body = sections.filter((section) => section.slot === "body");
+	const tree = useMemo(() => withoutChats(model), [model]);
 	return (
 		<nav aria-label={t("rail")} className={styles.rail} data-threads-rail={root}>
 			<Stack align="stretch" className={styles.actions}>
@@ -66,12 +68,16 @@ export function ThreadsRail({ model }: { readonly model: RailModel }) {
 				<Tabs.Panel value="projects" className={styles.panel}>
 					<RailSearch placeholder={t("searchProjects")} />
 					<Stack align="stretch" gap="small">
-						{body.map((section) => (
-							<section className={styles.section} data-coding-section={section.part} key={section.part}>
-								<SectionTitle section={section} />
-								<Section model={model} root={root} section={section} />
-							</section>
-						))}
+						{body.map((section) => {
+							const places = section.part === PLACES_SECTION;
+							return (
+								<section className={styles.section} data-coding-section={section.part} key={section.part}>
+									{places ? <Recents model={model} /> : null}
+									<SectionTitle section={section} />
+									<Section model={places ? tree : model} root={root} section={section} />
+								</section>
+							);
+						})}
 					</Stack>
 				</Tabs.Panel>
 			</Tabs.Root>

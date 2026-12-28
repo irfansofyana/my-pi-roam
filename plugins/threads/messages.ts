@@ -25,6 +25,10 @@ export const messages = threadsPlugin.messages({
 		emptyOpen: "No open sessions.",
 		unavailable: "Not available here.",
 		loadFailed: "Couldn't load sessions.",
+		// The chats in no project, on the Projects tab.
+		recents: "Recents",
+		showMore: (count: number) => `Show ${count} more`,
+		showFewer: "Show fewer",
 		restore: "Restore and open",
 		notPresent: "Not present in this session.",
 		// A session row's status words.

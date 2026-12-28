@@ -6,7 +6,7 @@ A sidebar for Pi Roam's coding rail that groups sessions by what they need from 
 
 ## What it adds
 
-- **A Threads tab in the coding app's rail**, beside the built-in **Projects** tab. Threads is the triage list; Projects keeps the project tree, Pinned, Search and every other section plugins contribute. The tabs sit on a full-bleed divider with their labels at the rail's text inset, a 2px accent indicator under the active one (`--semantic-color-text-link`); both are 14px `ui-secondary` and 40px tall, the active tab weight 500 in primary text, the other secondary. Search is the `CommandMenuButton` icon at the strip's end (the coding plugin's Search header row is not drawn); above the strip, `+ New` and the app rows (Automations) are full-width 14px rows with no gap between them.
+- **A Threads tab in the coding app's rail**, beside the built-in **Projects** tab. Threads is the triage list; Projects keeps the project tree, Pinned, Search and every other section plugins contribute, with the chats in no project grouped under a **Recents** heading that folds. The tabs sit on a full-bleed divider with their labels at the rail's text inset, a 2px accent indicator under the active one (`--semantic-color-text-link`); both are 14px `ui-secondary` and 40px tall, the active tab weight 500 in primary text, the other secondary. Search is the `CommandMenuButton` icon at the strip's end (the coding plugin's Search header row is not drawn); above the strip, `+ New` and the app rows (Automations) are full-width 14px rows with no gap between them.
 - **Groups**, decided on the page from each session's row facts, the person's own marks, the clock and the person's open requests:
   - **Pinned**: sessions you pinned (the coding app's own `pi.coding.pinned` mark), while not snoozed or settled.
   - **Open**: sessions in play that aren't currently working or pinned — finished, failed, idle, or with an open request. Starts open and folds like the other groups.
@@ -58,7 +58,7 @@ A sidebar for Pi Roam's coding rail that groups sessions by what they need from 
 | `use-waiting.ts`, `use-now.ts` | The person's open requests and the ticking clock |
 | `actions.ts` | The row-menu items (`CodingRailActions`) |
 | `session-row.tsx`, `pull-links.tsx` | The two-line row (status, machine · project, quick actions) and the pull request links and their refresh |
-| `rail.tsx`, `threads.tsx`, `screen.ts`, `threads.module.css` | The rail replacement (tabs, New, Projects sections), the Threads tab, Archived and the sheet |
+| `rail.tsx`, `recents.tsx`, `threads.tsx`, `screen.ts`, `threads.module.css` | The rail replacement (tabs, New, Projects sections), the Threads tab, Archived and the sheet |
 | `session-mark.tsx` | The `SessionMark` token replacement (spinner arc / dot / ErrorIcon / slot) |
 | `web.tsx` | The web facet: replaces `RailView` and `SessionMark`, contributes the actions and texts |
 

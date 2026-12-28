@@ -18,6 +18,7 @@ const project = ids.workspace("shop");
 const session = ids.workspace("s1");
 const workingSession = ids.workspace("s2");
 const archivedSession = ids.workspace("old");
+const chats = [1, 2, 3, 4, 5, 6].map((n) => ids.workspace(`chat${n}`));
 const NOW = 1_800_000_000_000 as EpochMs;
 
 const PULL_URL = "https://github.com/acme/shop/pull/42";
@@ -53,6 +54,12 @@ beforeEach(async () => {
 					},
 				],
 				children: [
+					...chats.map((workspace, i) => ({
+						workspace,
+						kind: SessionWorkspace.name,
+						name: `Chat ${i + 1}`,
+						facts: { touchedAt: (NOW - i) as EpochMs, attention: "none" as const },
+					})),
 					{
 						workspace: project,
 						kind: Project.name,
@@ -172,6 +179,28 @@ describe("the Threads rail", () => {
 			assert.ok(treeRow.querySelector('[data-session-mark="working"] [data-working]') !== null);
 		});
 		assert.equal(document.querySelector("[data-threads-more]"), null);
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("groups the chats in no project under Recents, once each, and leaves the projects in the tree", async () => {
+		await page.user.click(await page.screen.findByRole("tab", { name: "Projects" }));
+		const recents = await waitFor(() => {
+			const found = document.querySelector<HTMLElement>("[data-threads-recents]");
+			assert.ok(found !== null);
+			return found;
+		});
+		const listed = () =>
+			[...recents.querySelectorAll<HTMLElement>("[data-threads-recent]")].map((row) => row.textContent);
+		assert.equal(listed().length, 5);
+		assert.ok(listed()[0]?.includes("Chat 1"));
+		const tree = document.querySelector("[data-coding-places]");
+		assert.ok(tree !== null);
+		assert.ok(tree.querySelector(`[data-coding-item="${project}"]`) !== null);
+		for (const chat of chats) assert.equal(tree.querySelector(`[data-coding-item="${chat}"]`), null);
+		await page.user.click(within(recents).getByRole("button", { name: "Show 1 more" }));
+		assert.equal(listed().length, 6);
+		await page.user.click(within(recents).getByRole("button", { name: /Recents/ }));
+		assert.equal(listed().length, 0);
 		assert.deepEqual(page.errors, []);
 	});
 

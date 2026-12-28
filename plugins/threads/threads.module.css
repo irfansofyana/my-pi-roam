@@ -166,6 +166,20 @@
 	flex-direction: column;
 }
 
+/* Set apart from the projects below, which have no heading of their own on their tab. */
+.recents {
+	margin-block-end: var(--semantic-dimension-space-gap-small);
+}
+
+/* A chat's things don't open here, so with things on its fold would do nothing. */
+.recents [data-coding-fold] {
+	display: none;
+}
+
+.recents div:has(> [data-coding-fold]) {
+	grid-template-columns: minmax(0, 1fr) fit-content(40%);
+}
+
 /* SideNavigation's own gaps and group padding make each session far too tall; the rows carry their own rhythm. */
 .threads .groupRoot {
 	gap: 0;

@@ -55,7 +55,7 @@ type ArchivedHold = ReturnType<typeof useArchived>;
 const NO_READ = [] as const;
 
 /** The person's folds, kept on this device; `null`: as the group starts. */
-const Folds = threadsWeb.pageSlot("fold", {
+export const Folds = threadsWeb.pageSlot("fold", {
 	initial: null as boolean | null,
 	stored: { version: 1, schema: nullable(bool()) },
 });
