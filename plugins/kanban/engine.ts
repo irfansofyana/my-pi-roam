@@ -22,7 +22,18 @@ import { makeWorkspace, RequestOutcomeOf, ServerRuntime, Things } from "@earendi
 import { MachineConnections, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { AgentKind, SessionControl, SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { Card } from "./contract.ts";
-import { baseBranch, baseCommitOf, ensureWorktree, type Run, repoOf, runCommands, slug, worktreePath } from "./git.ts";
+import {
+	baseBranch,
+	baseCommitOf,
+	ensureWorktree,
+	landCardWork,
+	type Run,
+	repoOf,
+	runChecks,
+	runCommands,
+	slug,
+	worktreePath,
+} from "./git.ts";
 import { kanbanPlugin } from "./plugin.ts";
 import { orderAtEnd, stageOf, unfinishedBlockers } from "./rules.ts";
 import { KanbanStore, type Store, type StoredBoard, type StoredCard } from "./store.ts";
@@ -310,34 +321,27 @@ async function landCard(
 	if (status.out.trim() !== "")
 		throw new Error("The card worktree still has uncommitted changes; commit them before landing.");
 	const base = await baseBranch(run, repo, board.config.base);
-	const baseCommit = await baseCommitOf(run, repo, base);
-	const tree = await run(["git", "rev-parse", `${card.branch}^{tree}`], { cwd: repo.top });
-	if (tree.code !== 0) throw new Error(tree.err.trim() || "Could not read the card branch.");
-	const commit = await run(
-		[
-			"git",
-			"-c",
-			"user.name=Kanban",
-			"-c",
-			"user.email=kanban@localhost",
-			"commit-tree",
-			tree.out.trim(),
-			"-p",
-			baseCommit,
-			"-m",
-			`Land #${card.number} ${card.title}`,
-		],
-		{ cwd: repo.top },
-	);
-	if (commit.code !== 0) throw new Error(commit.err.trim() || "Could not build the landing commit.");
-	const landed = commit.out.trim();
-	const head = await run(["git", "symbolic-ref", "--short", "-q", "HEAD"], { cwd: location.folder });
-	if (head.code === 0 && head.out.trim() === base) {
-		const merge = await run(["git", "merge", "--ff-only", "--quiet", landed], { cwd: location.folder });
-		if (merge.code !== 0) throw new Error(merge.err.trim() || "The project has edits that overlap this card.");
-	} else {
-		const update = await run(["git", "update-ref", `refs/heads/${base}`, landed, baseCommit], { cwd: repo.top });
-		if (update.code !== 0) throw new Error(update.err.trim() || "Could not move the base branch.");
+	// The board's checks judge the work before anything moves; the first that fails stops the landing with its output.
+	await runChecks(run, card.worktree, board.config.checks);
+	const { landed } = await landCardWork(run, repo, {
+		worktree: card.worktree,
+		branch: card.branch,
+		base,
+		shape: board.config.shape,
+		message: `Land #${card.number} ${card.title}`,
+	});
+	// Pushing is the board's choice; a failed push leaves the card landed and says so rather than pretending it failed.
+	let pushNote = "";
+	if (board.config.publish === "push") {
+		const remotes = await run(["git", "remote"], { cwd: repo.top });
+		if (remotes.out.trim() !== "") {
+			const push = await run(["git", "push", "--quiet", "origin", `refs/heads/${base}:refs/heads/${base}`], {
+				cwd: repo.top,
+			});
+			if (push.code !== 0) {
+				pushNote = ` (push failed: ${(push.err.trim() || push.out.trim()).split("\n")[0]?.slice(0, 200)})`;
+			}
+		}
 	}
 	if (card.session !== null) await moveSession(card.session, location, ctx).catch(() => undefined);
 	const removed = await run(["git", "worktree", "remove", card.worktree], { cwd: repo.top });
@@ -351,7 +355,7 @@ async function landCard(
 		worktree: "",
 		branch: "",
 		baseCommit: landed,
-		progress: `Landed ${landed.slice(0, 8)}`,
+		progress: `Landed ${landed.slice(0, 8)}${pushNote}`,
 		progressAt: Date.now() as never,
 		problem: null,
 		updatedAt: Date.now() as never,

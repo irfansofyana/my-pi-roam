@@ -42,6 +42,15 @@ reads it at its next step.
   row naming its place and what it needs (failed, quiet, to review), computed from that board's own cards, with a link
   to the board. A calm board says "Nothing needs you". Reviews addressed to the person stay in the Inbox.
 
+### Landing settings (partial)
+
+- **Shape, checks and publish:** the board's settings choose how a card joins the base — one squashed commit (default),
+  a merge commit, or its own commits rebased onto it — the checks run in the card's worktree before landing (the first
+  that fails stops it with its output), and whether the base is left local or pushed. A push that fails leaves the card
+  landed with the failure in its progress line rather than pretending the landing failed. Merge and rebase need the
+  base checked out in the project folder; they refuse with that reason instead of half-landing. Store `boards` v2.
+- Landing runs one card at a time per tick and per repository, so two boards sharing a repository never land at once.
+
 ### Changes (partial)
 
 - **A card's changes:** the card panel offers **Show changes**: the board reads the card's worktree against the base

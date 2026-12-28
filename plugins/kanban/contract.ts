@@ -63,6 +63,12 @@ export const FIRST_STATUSES: readonly Status[] = [
 
 /** A board's settings, changed by people who may configure the board. */
 export const Config = obj({
+	/** How a card joins the base: one squashed commit, a merge commit, or its own commits replayed on it. */
+	shape: oneOf("squash", "merge", "rebase"),
+	/** Commands run in the card's worktree before it lands; the first that fails stops the landing. */
+	checks: arr(str({ min: 1, max: 2_000 }), { max: 20 }),
+	/** Land in the local base only, or push the base to its remote after landing. */
+	publish: oneOf("local", "push"),
 	/** The branch work bases on and lands in; empty: the repository's default. */
 	base: str({ max: 200 }),
 	/** Where worktrees go, relative to the repository or a full path. */
@@ -80,6 +86,9 @@ export type Config = Static<typeof Config>;
 
 /** A new board's settings. */
 export const FIRST_CONFIG: Config = {
+	shape: "squash",
+	checks: [],
+	publish: "local",
 	base: "",
 	worktrees: ".worktrees",
 	setup: [],
@@ -87,8 +96,23 @@ export const FIRST_CONFIG: Config = {
 	paused: false,
 };
 
+/**
+ * A board's settings as version 1 of the store's `boards` table wrote them: no `shape`, `checks` or `publish`.
+ * Frozen for the table's history; never edit it, add a version instead.
+ */
+export const ConfigV1 = obj({
+	base: str({ max: 200 }),
+	worktrees: str({ min: 1, max: 1_000 }),
+	setup: arr(str({ min: 1, max: 2_000 }), { max: 20 }),
+	atOnce: int({ min: 1, max: 50 }),
+	paused: bool(),
+});
+
 /** What `configure` changes: fields left out stay. */
 export const ConfigChange = obj({
+	shape: opt(oneOf("squash", "merge", "rebase")),
+	checks: opt(arr(str({ min: 1, max: 2_000 }), { max: 20 })),
+	publish: opt(oneOf("local", "push")),
 	base: opt(str({ max: 200 })),
 	worktrees: opt(str({ min: 1, max: 1_000 })),
 	setup: opt(arr(str({ min: 1, max: 2_000 }), { max: 20 })),

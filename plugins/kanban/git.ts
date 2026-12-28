@@ -226,3 +226,101 @@ export async function changesOf(run: Run, worktree: string, base: string): Promi
 		truncated: patch.out.length > PATCH_MAX,
 	};
 }
+
+/** How a card's work joins the base: one squashed commit, a merge commit, or its own commits replayed on the base. */
+export type LandShape = "squash" | "merge" | "rebase";
+
+/** What a landing needs: where the card's work sits, the base it joins, its shape and the commit's message. */
+export type Landing = {
+	readonly worktree: string;
+	readonly branch: string;
+	readonly base: string;
+	readonly shape: LandShape;
+	readonly message: string;
+};
+
+/**
+ * Lands a card's work on `base`, in the project folder when git needs the branch checked out there and through the
+ * ref otherwise. Refuses before changing anything it cannot finish: a merge or a rebase with the base checked out
+ * nowhere would leave the base unmoved after touching the worktree, so it says so instead. Answers the commit the base
+ * now holds.
+ */
+export async function landCardWork(run: Run, repo: Repo, landing: Landing): Promise<{ landed: string }> {
+	const baseCommit = await baseCommitOf(run, repo, landing.base);
+	const head = await run(["git", "symbolic-ref", "--short", "-q", "HEAD"], { cwd: repo.top });
+	const checkedOut = head.code === 0 && head.out.trim() === landing.base;
+	if (landing.shape === "squash") {
+		const tree = await run(["git", "rev-parse", `${landing.branch}^{tree}`], { cwd: repo.top });
+		if (tree.code !== 0) throw new Error(tree.err.trim() || "Could not read the card branch.");
+		const commit = await run(
+			[
+				"git",
+				"-c",
+				"user.name=Kanban",
+				"-c",
+				"user.email=kanban@localhost",
+				"commit-tree",
+				tree.out.trim(),
+				"-p",
+				baseCommit,
+				"-m",
+				landing.message,
+			],
+			{ cwd: repo.top },
+		);
+		if (commit.code !== 0) throw new Error(commit.err.trim() || "Could not build the landing commit.");
+		const landed = commit.out.trim();
+		if (checkedOut) {
+			const merge = await run(["git", "merge", "--ff-only", "--quiet", landed], { cwd: repo.top });
+			if (merge.code !== 0) throw new Error(merge.err.trim() || "The project has edits that overlap this card.");
+		} else {
+			const update = await run(["git", "update-ref", `refs/heads/${landing.base}`, landed, baseCommit], {
+				cwd: repo.top,
+			});
+			if (update.code !== 0) throw new Error(update.err.trim() || "Could not move the base branch.");
+		}
+		return { landed };
+	}
+	if (!checkedOut) {
+		throw new Error(
+			`A ${landing.shape} landing needs ${landing.base} checked out in the project folder; commit nothing else there and land again, or land squashed.`,
+		);
+	}
+	if (landing.shape === "merge") {
+		const merge = await run(["git", "merge", "--no-ff", "--quiet", "-m", landing.message, landing.branch], {
+			cwd: repo.top,
+		});
+		if (merge.code !== 0) {
+			await run(["git", "merge", "--abort"], { cwd: repo.top });
+			throw new Error(merge.err.trim() || "The card conflicts with the base; land it after fixing the conflict.");
+		}
+		const merged = await run(["git", "rev-parse", "HEAD"], { cwd: repo.top });
+		return { landed: merged.out.trim() };
+	}
+	// Rebase: the card's own commits replay onto the base in its worktree, then the base moves forward to them.
+	const rebase = await run(["git", "rebase", landing.base], { cwd: landing.worktree });
+	if (rebase.code !== 0) {
+		await run(["git", "rebase", "--abort"], { cwd: landing.worktree });
+		throw new Error(
+			rebase.err.trim() || "The card does not rebase onto the base; land it after fixing the conflict.",
+		);
+	}
+	const replay = await run(["git", "rev-parse", landing.branch], { cwd: repo.top });
+	if (replay.code !== 0) throw new Error(replay.err.trim() || "Could not read the rebased branch.");
+	const landed = replay.out.trim();
+	const merge = await run(["git", "merge", "--ff-only", "--quiet", landed], { cwd: repo.top });
+	if (merge.code !== 0) throw new Error(merge.err.trim() || "The project has edits that overlap this card.");
+	return { landed };
+}
+
+/** Runs a board's checks in `cwd`, stopping at the first that fails, and names the command and its output. */
+export async function runChecks(run: Run, cwd: string, checks: readonly string[]): Promise<void> {
+	for (const check of checks) {
+		const command = check.trim();
+		if (command === "") continue;
+		const done = await run(command, { cwd, timeout: 600_000 });
+		if (done.code !== 0) {
+			throw new Error(`Check failed: ${command}\n${`${done.out}\n${done.err}`.trim().slice(-4_000)}`);
+		}
+	}
+}

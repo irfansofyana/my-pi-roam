@@ -20,15 +20,21 @@ export function BoardSettings({ held, readOnly }: ThingSettingsProps<typeof Boar
 	const action = useAction(held);
 	const [draft, setDraft] = useState<Config>(config);
 	const [setupText, setSetupText] = useState(config.setup.join("\n"));
+	const [checksText, setChecksText] = useState(config.checks.join("\n"));
 	const [localError, setLocalError] = useState<string | undefined>();
 	useEffect(() => {
 		setDraft(config);
 		setSetupText(config.setup.join("\n"));
+		setChecksText(config.checks.join("\n"));
 	}, [config]);
 	const set = (patch: Partial<Config>) => setDraft((now) => ({ ...now, ...patch }));
 	const save = async () => {
 		if (settings === undefined) return;
 		const setup = setupText
+			.split("\n")
+			.map((line) => line.trim())
+			.filter((line) => line !== "");
+		const checks = checksText
 			.split("\n")
 			.map((line) => line.trim())
 			.filter((line) => line !== "");
@@ -39,6 +45,9 @@ export function BoardSettings({ held, readOnly }: ThingSettingsProps<typeof Boar
 		}
 		setLocalError(undefined);
 		const change: ConfigChange = {
+			shape: draft.shape,
+			checks,
+			publish: draft.publish,
 			base: draft.base.trim(),
 			worktrees,
 			setup,
@@ -81,6 +90,42 @@ export function BoardSettings({ held, readOnly }: ThingSettingsProps<typeof Boar
 					/>
 				</label>
 			</div>
+			<label className={styles.field}>
+				<span>{t("landingShape")}</span>
+				<select
+					data-kanban-setting="shape"
+					disabled={action.pending}
+					onChange={(event) => set({ shape: event.target.value as Config["shape"] })}
+					value={draft.shape}
+				>
+					<option value="squash">{t("shapeSquash")}</option>
+					<option value="merge">{t("shapeMerge")}</option>
+					<option value="rebase">{t("shapeRebase")}</option>
+				</select>
+			</label>
+			<label className={styles.field}>
+				<span>{t("publish")}</span>
+				<select
+					data-kanban-setting="publish"
+					disabled={action.pending}
+					onChange={(event) => set({ publish: event.target.value as Config["publish"] })}
+					value={draft.publish}
+				>
+					<option value="local">{t("publishLocal")}</option>
+					<option value="push">{t("publishPush")}</option>
+				</select>
+			</label>
+			<label className={styles.field}>
+				<span>{t("checks")}</span>
+				<textarea
+					data-kanban-setting="checks"
+					disabled={action.pending}
+					onChange={(event) => setChecksText(event.target.value)}
+					placeholder={t("checksHint")}
+					rows={2}
+					value={checksText}
+				/>
+			</label>
 			<label className={styles.field}>
 				<span>{t("setupCommands")}</span>
 				<textarea

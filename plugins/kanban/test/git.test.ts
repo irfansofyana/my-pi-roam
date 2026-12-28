@@ -12,6 +12,7 @@ import {
 	baseCommitOf,
 	changesOf,
 	ensureWorktree,
+	landCardWork,
 	type Run,
 	repoOf,
 	runCommands,
@@ -119,5 +120,111 @@ it("reads a card's changes against its base: committed work, edits and untracked
 		assert.match(changes.patch, /\+three/);
 	} finally {
 		await rm(root, { recursive: true, force: true });
+	}
+});
+
+it("lands a card squashed, rebased or merged, and refuses a shape it cannot finish", async () => {
+	const root = await mkdtemp(join(tmpdir(), "kanban-land-"));
+	try {
+		const run = runFor();
+		await run(["git", "init", "-q", "-b", "main"], { cwd: root });
+		await run(["git", "config", "user.email", "test@example.com"], { cwd: root });
+		await run(["git", "config", "user.name", "Test"], { cwd: root });
+		await writeFile(join(root, "README.md"), "hello\n", "utf8");
+		await run(["git", "add", "README.md"], { cwd: root });
+		await run(["git", "commit", "-q", "-m", "first"], { cwd: root });
+		const repo = await repoOf(run, root);
+		assert.ok(repo !== undefined);
+		const path = worktreePath(repo, ".worktrees", "1-land");
+		await ensureWorktree(run, repo, { branch: "card/1-land", path, base: "main" });
+		await writeFile(join(path, "card.txt"), "the card\n", "utf8");
+		await run(["git", "add", "card.txt"], { cwd: path });
+		await run(["git", "commit", "-q", "-m", "card work"], { cwd: path });
+
+		const squashed = await landCardWork(run, repo, {
+			worktree: path,
+			branch: "card/1-land",
+			base: "main",
+			shape: "squash",
+			message: "Land #1",
+		});
+		assert.equal((await run(["git", "rev-parse", "main"], { cwd: root })).out.trim(), squashed.landed);
+		const subject = await run(["git", "log", "-1", "--format=%s", "main"], { cwd: root });
+		assert.equal(subject.out.trim(), "Land #1");
+		const files = await run(["git", "ls-tree", "--name-only", "main"], { cwd: root });
+		assert.match(files.out, /card\.txt/);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+	const rebaseRoot = await mkdtemp(join(tmpdir(), "kanban-rebase-"));
+	try {
+		const run = runFor();
+		await run(["git", "init", "-q", "-b", "main"], { cwd: rebaseRoot });
+		await run(["git", "config", "user.email", "test@example.com"], { cwd: rebaseRoot });
+		await run(["git", "config", "user.name", "Test"], { cwd: rebaseRoot });
+		await writeFile(join(rebaseRoot, "README.md"), "hello\n", "utf8");
+		await run(["git", "add", "README.md"], { cwd: rebaseRoot });
+		await run(["git", "commit", "-q", "-m", "first"], { cwd: rebaseRoot });
+		const repo = await repoOf(run, rebaseRoot);
+		assert.ok(repo !== undefined);
+		const path = worktreePath(repo, ".worktrees", "2-rebase");
+		await ensureWorktree(run, repo, { branch: "card/2-rebase", path, base: "main" });
+		await writeFile(join(path, "card.txt"), "the card\n", "utf8");
+		await run(["git", "add", "card.txt"], { cwd: path });
+		await run(["git", "commit", "-q", "-m", "card work"], { cwd: path });
+		const rebased = await landCardWork(run, repo, {
+			worktree: path,
+			branch: "card/2-rebase",
+			base: "main",
+			shape: "rebase",
+			message: "Land #2",
+		});
+		const subject = await run(["git", "log", "-1", "--format=%s", "main"], { cwd: rebaseRoot });
+		assert.equal(subject.out.trim(), "card work", "the card's own commit lands");
+		assert.equal((await run(["git", "rev-parse", "main"], { cwd: rebaseRoot })).out.trim(), rebased.landed);
+	} finally {
+		await rm(rebaseRoot, { recursive: true, force: true });
+	}
+	const mergeRoot = await mkdtemp(join(tmpdir(), "kanban-merge-"));
+	try {
+		const run = runFor();
+		await run(["git", "init", "-q", "-b", "main"], { cwd: mergeRoot });
+		await run(["git", "config", "user.email", "test@example.com"], { cwd: mergeRoot });
+		await run(["git", "config", "user.name", "Test"], { cwd: mergeRoot });
+		await writeFile(join(mergeRoot, "README.md"), "hello\n", "utf8");
+		await run(["git", "add", "README.md"], { cwd: mergeRoot });
+		await run(["git", "commit", "-q", "-m", "first"], { cwd: mergeRoot });
+		const repo = await repoOf(run, mergeRoot);
+		assert.ok(repo !== undefined);
+		const path = worktreePath(repo, ".worktrees", "3-merge");
+		await ensureWorktree(run, repo, { branch: "card/3-merge", path, base: "main" });
+		await writeFile(join(path, "card.txt"), "the card\n", "utf8");
+		await run(["git", "add", "card.txt"], { cwd: path });
+		await run(["git", "commit", "-q", "-m", "card work"], { cwd: path });
+		const merged = await landCardWork(run, repo, {
+			worktree: path,
+			branch: "card/3-merge",
+			base: "main",
+			shape: "merge",
+			message: "Land #3",
+		});
+		const parents = await run(["git", "log", "-1", "--format=%p", "main"], { cwd: mergeRoot });
+		assert.equal(parents.out.trim().split(" ").length, 2, "a merge commit has two parents");
+		assert.equal((await run(["git", "rev-parse", "main"], { cwd: mergeRoot })).out.trim(), merged.landed);
+
+		// A merge with the base checked out nowhere is refused before anything moves.
+		await run(["git", "checkout", "-q", "--detach"], { cwd: mergeRoot });
+		await assert.rejects(
+			landCardWork(run, repo, {
+				worktree: path,
+				branch: "card/3-merge",
+				base: "main",
+				shape: "merge",
+				message: "Land #3 again",
+			}),
+			/checked out in the project folder/,
+		);
+	} finally {
+		await rm(mergeRoot, { recursive: true, force: true });
 	}
 });

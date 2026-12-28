@@ -23,7 +23,7 @@ import {
 	union,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { BoardId, Card, CardId, CardV1, Config, FIRST_CONFIG, FIRST_STATUSES, Status } from "./contract.ts";
+import { BoardId, Card, CardId, CardV1, Config, ConfigV1, FIRST_CONFIG, FIRST_STATUSES, Status } from "./contract.ts";
 import { kanbanPlugin } from "./plugin.ts";
 
 const BoardColumn = str<BoardId>();
@@ -49,19 +49,26 @@ export const StoredCard = obj({
 });
 export type StoredCard = Static<typeof StoredCard>;
 
-const Boards = kanbanPlugin.table("boards", {
-	version: 1,
-	columns: {
-		board: BoardColumn,
-		workspace: WorkspaceId,
-		owner: PersonId,
-		config: json(Config, { version: 1 }),
-		statuses: json(arr(Status), { version: 1 }),
-		numbered: int(),
-	},
-	key: ["board"],
-	indexes: { by_workspace: ["workspace", "board"] },
-});
+/**
+ * Boards at version 2: the settings grew `shape`, `checks` and `publish`, so the `config` column moved to version 2 and
+ * the table evolves with the old shape kept in its history.
+ */
+const Boards = evolveTable(
+	kanbanPlugin.table("boards", {
+		version: 1,
+		columns: {
+			board: BoardColumn,
+			workspace: WorkspaceId,
+			owner: PersonId,
+			config: json(ConfigV1, { version: 1 }),
+			statuses: json(arr(Status), { version: 1 }),
+			numbered: int(),
+		},
+		key: ["board"],
+		indexes: { by_workspace: ["workspace", "board"] },
+	}),
+	(edit) => edit.json("config", json(Config, { version: 2 })),
+);
 
 const Reviews = kanbanPlugin.table("reviews", {
 	version: 1,
