@@ -144,9 +144,13 @@ describe("the Threads rail", () => {
 		assert.equal(document.querySelector('[data-threads-group="pinned"]'), null);
 		assert.equal(document.querySelector('[data-threads-group="snoozed"]'), null);
 		assert.equal(document.querySelector('[data-threads-group="settled"]'), null);
-		// Working has a session, and the Working group adds no second Working label (the group says it).
-		assert.ok(document.querySelector('[data-threads-group="working"] [data-threads-row]') !== null);
-		assert.equal(document.querySelector('[data-threads-status="working"]'), null);
+		// Both views use the transcript's working comet, not the custom SessionMark ring.
+		const workingRow = document.querySelector(
+			`[data-threads-group="working"] [data-threads-row="${workingSession}"]`,
+		);
+		assert.ok(workingRow !== null);
+		await waitFor(() => assert.ok(workingRow.querySelector("[data-threads-working] [data-working]") !== null));
+		assert.equal(workingRow.querySelector("[data-threads-mark-ring]"), null);
 		// The second line: machine · project name.
 		await waitFor(() => assert.ok(document.querySelector("[data-threads-project]")?.textContent?.includes("Shop")));
 		// Open starts open and folds like every other group.
@@ -159,6 +163,15 @@ describe("the Threads rail", () => {
 		await page.screen.findByText("Fix the header");
 		await page.user.click(page.screen.getByRole("tab", { name: "Projects" }));
 		await waitFor(() => assert.ok(document.querySelector("[data-coding-places]") !== null));
+		const projectFold = document.querySelector<HTMLButtonElement>(`[data-coding-fold="${project}"]`);
+		assert.ok(projectFold !== null);
+		if (projectFold.getAttribute("aria-expanded") !== "true") await page.user.click(projectFold);
+		await waitFor(() => {
+			const treeRow = document.querySelector(`[data-coding-item="${workingSession}"]`);
+			assert.ok(treeRow !== null);
+			assert.ok(treeRow.querySelector('[data-session-mark="working"] [data-working]') !== null);
+		});
+		assert.equal(document.querySelector("[data-threads-more]"), null);
 		assert.deepEqual(page.errors, []);
 	});
 

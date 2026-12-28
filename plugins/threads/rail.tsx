@@ -58,14 +58,13 @@ export function ThreadsRail({ model }: { readonly model: RailModel }) {
 						<Tabs.Tab value="projects">{t("projects")}</Tabs.Tab>
 						<Tabs.Indicator className={styles.tabIndicator} />
 					</Tabs.List>
-					<span className={styles.tabSearch} data-threads-search="">
-						<CommandMenuButton tipSide="bottom" />
-					</span>
 				</div>
 				<Tabs.Panel value="threads" className={styles.panel}>
+					<RailSearch placeholder={t("searchThreads")} />
 					<Threads model={model} />
 				</Tabs.Panel>
 				<Tabs.Panel value="projects" className={styles.panel}>
+					<RailSearch placeholder={t("searchProjects")} />
 					<Stack align="stretch" gap="small">
 						{body.map((section) => (
 							<section className={styles.section} data-coding-section={section.part} key={section.part}>
@@ -78,6 +77,18 @@ export function ThreadsRail({ model }: { readonly model: RailModel }) {
 			</Tabs.Root>
 			<SnoozeHost />
 		</nav>
+	);
+}
+
+/** Search affordance matching the reference; the command menu remains available through ⌘K. */
+function RailSearch({ placeholder }: { readonly placeholder: string }) {
+	return (
+		<div className={styles.searchField} data-threads-search-field="">
+			<CommandMenuButton tipSide="bottom">
+				<span className={styles.searchPlaceholder}>{placeholder}</span>
+				<kbd className={styles.searchShortcut}>⌘K</kbd>
+			</CommandMenuButton>
+		</div>
 	);
 }
 

@@ -17,6 +17,7 @@ import {
 import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
 import { markOf, TimeAgo, useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
+import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { memo, useMemo } from "react";
 import { ask } from "./asking.ts";
 import { ThreadsSessionContext } from "./contract.web.ts";
@@ -26,7 +27,6 @@ import { heldMarks } from "./marks-held.ts";
 import { messages } from "./messages.ts";
 import { wakeLabel } from "./presets.ts";
 import { PullLinks } from "./pull-links.tsx";
-import { ThreadsSessionMark } from "./session-mark.tsx";
 import styles from "./threads.module.css";
 
 type Row = SelectionRow<WorkspaceId>;
@@ -160,11 +160,11 @@ function SessionStatus({
 					{t("done")}
 				</span>
 			);
-		// Working is the mark alone (our SessionMark replacement); the group says it in words.
+		// Use the same coding-app working mark as the Projects tree; its group says Working in words.
 		case "working":
 			return (
-				<span className={styles.status}>
-					<ThreadsSessionMark status="working" />
+				<span className={styles.status} data-threads-working="" role="img" aria-label={t("markWorking")}>
+					<WorkingMark working />
 				</span>
 			);
 		// An idle row ends in how long ago it was last active, as the coding row's own end does.

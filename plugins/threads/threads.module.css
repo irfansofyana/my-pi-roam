@@ -3,10 +3,13 @@
 
 .rail {
 	/* The rows' inset from the sidebar's or the drawer's edges (`--rail-inset`), inside the scroller. */
+	--threads-failed: #ef9c8e;
+	--threads-merged: #8dbfa0;
+	--semantic-color-text-link: var(--semantic-color-text-secondary);
 	padding-inline: var(--rail-inset, 0px);
 	display: flex;
 	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-small);
+	gap: 0;
 }
 
 .controls {
@@ -35,14 +38,6 @@
 	);
 }
 
-.tabSearch {
-	position: absolute;
-	inset-block-start: 50%;
-	inset-inline-end: var(--semantic-dimension-space-padding-small);
-	display: inline-flex;
-	translate: 0 -50%;
-}
-
 /* Tabs share the rail's 14px base: the active tab is weight 500 and primary, the other secondary, both 40px tall. */
 .tabs [role="tab"] {
 	display: inline-flex;
@@ -62,8 +57,17 @@
 	font-weight: var(--semantic-font-weight-ui-selected);
 }
 
+.tabs [role="tab"]:focus-visible {
+	outline: none;
+}
+
+.tabs [role="tab"]:focus-visible::before {
+	border-radius: var(--semantic-dimension-radius-x-small);
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
 .tabIndicator {
-	background: var(--semantic-color-text-link);
+	background: var(--semantic-color-text-primary);
 	block-size: var(--semantic-dimension-border-width-medium);
 }
 
@@ -73,13 +77,52 @@
 	gap: var(--semantic-dimension-space-gap-small);
 }
 
+.searchField {
+	margin: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-x-small) 0;
+}
+
+.searchField > [data-icon-start] {
+	justify-content: flex-start;
+	inline-size: 100%;
+	min-block-size: var(--semantic-dimension-size-large);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-ghost-neutral);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.searchPlaceholder {
+	flex: 1;
+	text-align: start;
+}
+
+.searchShortcut {
+	padding-inline: var(--semantic-dimension-space-padding-xx-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-x-small);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
 .actions {
 	gap: 0;
 }
 
 /* New and the app rows share the rail rows' 14px type, not the taller button scale. */
 .actions :is(button, a) {
+	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
+}
+
+.actions :is(button, a) :where(svg) {
+	color: var(--semantic-color-icon-secondary);
+}
+
+@media (hover: hover) {
+	.actions :is(button, a):hover {
+		color: var(--semantic-color-text-primary);
+	}
 }
 
 /* Rail header controls (Automations, New automation, Search) align with + New on the left. */
@@ -133,6 +176,9 @@
 .groupLabel {
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-tertiary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
 }
 
 .fold {
@@ -143,11 +189,12 @@
 }
 
 .fold {
+	min-block-size: var(--semantic-dimension-size-medium);
 	margin: 0;
 	padding: 0;
 	border: 0;
 	background: none;
-	color: var(--semantic-color-text-secondary);
+	color: inherit;
 	font: inherit;
 	text-align: start;
 	cursor: pointer;
@@ -262,25 +309,26 @@
 }
 
 .markRing {
+	/* Match Pi Roam's built-in loading indicator: a 16px, 2px current-color arc. */
 	box-sizing: border-box;
-	inline-size: var(--semantic-dimension-size-x-small);
-	block-size: var(--semantic-dimension-size-x-small);
-	border: var(--semantic-dimension-border-width-medium) solid var(--semantic-color-border-secondary);
-	border-block-start-color: var(--semantic-color-text-link);
+	inline-size: 1rem;
+	block-size: 1rem;
+	border: 2px solid currentColor;
+	border-inline-end-color: transparent;
 	border-radius: var(--semantic-dimension-radius-full);
-	animation: mark-spin 0.9s linear infinite;
+	color: var(--semantic-color-text-link);
+	animation: mark-spin 2s linear infinite;
 }
 
 @keyframes mark-spin {
 	to {
-		transform: rotate(360deg);
+		transform: rotate(1turn);
 	}
 }
 
 @media (prefers-reduced-motion: reduce) {
 	.markRing {
-		animation: none;
-		border-color: var(--semantic-color-text-link);
+		animation-duration: 6s;
 	}
 }
 
@@ -324,6 +372,7 @@
 
 .sessionRow:has([data-active]) {
 	background: var(--semantic-color-background-fill-ghost-neutral-active);
+	box-shadow: inset var(--semantic-dimension-border-width-medium) 0 0 var(--semantic-color-border-primary);
 }
 
 .sessionRow:has([data-coding-row]:focus-visible) {
@@ -375,11 +424,19 @@
 }
 
 .status[data-threads-status="failed"] {
-	color: var(--semantic-color-text-negative);
+	color: var(--threads-failed);
 }
 
 .status[data-threads-status="needs-you"] {
 	color: var(--semantic-color-text-primary);
+}
+
+.status[data-threads-status="failed"]::before {
+	content: "";
+	inline-size: var(--semantic-dimension-size-xx-small);
+	block-size: var(--semantic-dimension-size-xx-small);
+	border-radius: var(--semantic-dimension-radius-full);
+	background: currentColor;
 }
 
 .status[data-threads-status="working"],
@@ -387,9 +444,19 @@
 	color: var(--semantic-color-text-secondary);
 }
 
+.status[data-threads-status="done"] .markDot {
+	background: var(--threads-merged);
+}
+
+.pullLink[data-pull-state="merged"] {
+	color: var(--threads-merged);
+}
+
 /* A row's name is the loud thing on the line (primary); the group heading and meta line stay secondary. */
 .sessionRow [data-coding-row] {
-	color: var(--semantic-color-text-primary);
+	color: color-mix(in oklab, var(--semantic-color-text-primary) 88%, var(--semantic-color-background-canvas));
+	font-size: var(--semantic-typography-ui-secondary-font-size);
+	font-weight: var(--semantic-typography-ui-secondary-font-weight);
 }
 
 .about {
@@ -399,7 +466,7 @@
 	gap: var(--semantic-dimension-space-control-gap-medium);
 	min-inline-size: 0;
 	min-block-size: var(--semantic-dimension-size-icon);
-	color: var(--semantic-color-text-secondary);
+	color: color-mix(in oklab, var(--semantic-color-text-secondary) 82%, var(--semantic-color-background-canvas));
 	font: var(--semantic-typography-ui-tertiary);
 	font-weight: 400;
 }

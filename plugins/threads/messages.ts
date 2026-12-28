@@ -10,6 +10,8 @@ export const messages = threadsPlugin.messages({
 		views: "Sidebar views",
 		threads: "Threads",
 		projects: "Projects",
+		searchThreads: "Search",
+		searchProjects: "Search projects",
 		new: "New",
 		newAny: "New thing…",
 		// The sidebar's groups.
