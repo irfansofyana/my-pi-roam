@@ -37,6 +37,7 @@ export const BoardRoute: RouteShape<BoardMode> = {
 type BoardScreenProps = ThingViewProps<typeof BoardKind, typeof BOARD_READ, BoardMode>;
 type BoardHeld = BoardScreenProps["held"];
 type WriteAccess = NonNullable<BoardHeld["can"]["write"]>;
+type ReadAccess = NonNullable<BoardHeld["can"]["read"]>;
 type CardDraft = {
 	readonly title: string;
 	readonly description: string;
@@ -50,6 +51,7 @@ export function BoardScreen({ held, route }: BoardScreenProps) {
 	const { t } = useMessages(messages);
 	const { statuses, cards } = held.data;
 	const write = held.can.write;
+	const read = held.can.read;
 	const [creating, setCreating] = useState(false);
 	const selected = route.value.card ?? undefined;
 	const [showArchived, setShowArchived] = useState(false);
@@ -195,6 +197,7 @@ export function BoardScreen({ held, route }: BoardScreenProps) {
 						cards={cards}
 						key={selectedCard.id}
 						onClose={() => route.go({ card: null })}
+						read={read}
 						statuses={statuses}
 						write={write}
 					/>
@@ -455,12 +458,14 @@ function NewCardForm({
 function CardDetail({
 	card,
 	cards,
+	read,
 	statuses,
 	write,
 	onClose,
 }: {
 	readonly card: Card;
 	readonly cards: readonly Card[];
+	readonly read: ReadAccess | undefined;
 	readonly statuses: readonly Status[];
 	readonly write: WriteAccess | undefined;
 	readonly onClose: () => void;
@@ -711,6 +716,7 @@ function CardDetail({
 						</div>
 					)}
 				</div>
+				{read === undefined || card.worktree === "" ? null : <ChangesSection card={card} read={read} />}
 				{stage === "working" && card.progressAt !== null && Date.now() - card.progressAt > QUIET_MS ? (
 					<Text className={styles.meta} data-kanban-card-quiet="">
 						{t("quiet", new Date(card.progressAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}
@@ -801,4 +807,89 @@ function parseBlockedBy(text: string, cards: readonly Card[]): { readonly ids: s
 		if (!ids.includes(found.id)) ids.push(found.id);
 	}
 	return { ids };
+}
+
+/** A card's changes as the board answers them: files with their counts and the patch, bounded. */
+type ChangesView = {
+	readonly branch: string;
+	readonly base: string;
+	readonly files: readonly {
+		readonly path: string;
+		readonly additions: number | null;
+		readonly deletions: number | null;
+		readonly status: string;
+	}[];
+	readonly patch: string;
+	readonly truncated: boolean;
+};
+
+/** What a card changed: its files with counts, and the patch of the file picked. Read on request, not on every open. */
+function ChangesSection({ card, read }: { readonly card: Card; readonly read: ReadAccess }) {
+	const { t } = useMessages(messages);
+	const action = useAction();
+	const [changes, setChanges] = useState<ChangesView | undefined>(undefined);
+	const [picked, setPicked] = useState<string | undefined>(undefined);
+	const load = async () => {
+		const done = await action.overlap((ctx) => read.changes({ card: card.id }, ctx));
+		if (done.kind === "done") {
+			setChanges(done.value);
+			setPicked(done.value.files[0]?.path);
+		}
+	};
+	if (changes === undefined) {
+		return (
+			<section className={styles.changes} data-kanban-changes="">
+				<Button
+					density="compact"
+					data-kanban-changes-load=""
+					disabled={action.pending}
+					hierarchy="secondary"
+					onClick={() => void load()}
+					type="button"
+				>
+					{t("changesShow")}
+				</Button>
+			</section>
+		);
+	}
+	const patch = sectionOf(changes.patch, picked);
+	return (
+		<section className={styles.changes} data-kanban-changes="">
+			<Heading level={4} size={6}>
+				{t("changesHeading", changes.files.length)}
+			</Heading>
+			<ul className={styles.changeFiles}>
+				{changes.files.map((file) => (
+					<li key={file.path}>
+						<button
+							className={file.path === picked ? styles.changeFilePicked : styles.changeFile}
+							data-kanban-change-file={file.path}
+							onClick={() => setPicked(file.path)}
+							type="button"
+						>
+							<span className={styles.changePath}>{file.path}</span>
+							<span className={styles.changeCounts}>
+								{file.additions === null ? t("changesBinary") : `+${file.additions} −${file.deletions ?? 0}`}
+							</span>
+						</button>
+					</li>
+				))}
+			</ul>
+			{changes.truncated ? <Text className={styles.meta}>{t("changesCut")}</Text> : null}
+			<pre className={styles.patch} data-kanban-patch="">
+				{patch === "" ? t("changesNone") : patch}
+			</pre>
+			<button className={styles.linkButton} data-kanban-changes-reload="" onClick={() => void load()} type="button">
+				{t("changesReload")}
+			</button>
+		</section>
+	);
+}
+
+/** One file's part of a unified diff: from its `diff --git` line to the next one. */
+function sectionOf(patch: string, path: string | undefined): string {
+	if (path === undefined || patch === "") return "";
+	const parts = patch.split(/^diff --git /m);
+	const found = parts.find((part) => part.startsWith(`a/${path} `) || part.includes(` b/${path}\n`));
+	return found === undefined ? "" : `diff --git ${found}`.trimEnd();
 }

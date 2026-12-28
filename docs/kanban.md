@@ -42,6 +42,13 @@ reads it at its next step.
   row naming its place and what it needs (failed, quiet, to review), computed from that board's own cards, with a link
   to the board. A calm board says "Nothing needs you". Reviews addressed to the person stay in the Inbox.
 
+### Changes (partial)
+
+- **A card's changes:** the card panel offers **Show changes**: the board reads the card's worktree against the base
+  (committed work, uncommitted edits and untracked files), lists each file with its add/delete counts, and shows the
+  picked file's patch. The patch travels cut at 200 KB; the file list stays whole. Line notes and the agent's `note`
+  tool are still to come.
+
 ### Attention (partial)
 
 - **To do, on the board:** above the columns, computed from the cards it already holds: failed cards, quiet cards and

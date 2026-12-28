@@ -156,6 +156,32 @@ beforeEach(async () => {
 						});
 					},
 					start: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
+					changes: async () => ({
+						branch: "card/7-with-changes",
+						base: "main",
+						files: [
+							{ path: "README.md", additions: 1, deletions: 0, status: " M" },
+							{ path: "src/app.ts", additions: 2, deletions: 1, status: " M" },
+						],
+						patch: [
+							"diff --git a/README.md b/README.md",
+							"index 111..222 100644",
+							"--- a/README.md",
+							"+++ b/README.md",
+							"@@ -1 +1,2 @@",
+							" hello",
+							"+hello",
+							"diff --git a/src/app.ts b/src/app.ts",
+							"index 333..444 100644",
+							"--- a/src/app.ts",
+							"+++ b/src/app.ts",
+							"@@ -1 +1,2 @@",
+							"-old line",
+							"+added line",
+							"",
+						].join("\n"),
+						truncated: false,
+					}),
 					finish: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
 					ready: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
 					progress: async ({ card: id, text }) =>
@@ -211,6 +237,28 @@ describe("the board page", () => {
 		assert.equal(created[0]?.description, "Check the release");
 		await waitFor(() => assert.ok(document.querySelector("[data-kanban-card-panel='c3']") !== null));
 		assert.match(document.querySelector("[data-kanban-card-panel='c3']")?.textContent ?? "", /Ship it/);
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("shows a card's changes on request, a file's patch when picked", async () => {
+		cards.set([
+			card({
+				id: "c7",
+				number: 7,
+				title: "With changes",
+				status: "working",
+				worktree: "/tmp/worktree",
+				branch: "card/7-with-changes",
+			}),
+		]);
+		await page.screen.findByText("With changes");
+		await page.user.click(document.querySelector("[data-kanban-card='c7']")!);
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-changes-load]") !== null));
+		await page.user.click(document.querySelector("[data-kanban-changes-load]")!);
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-change-file='src/app.ts']") !== null));
+		assert.match(document.querySelector("[data-kanban-patch]")?.textContent ?? "", /\+hello/);
+		await page.user.click(document.querySelector("[data-kanban-change-file='src/app.ts']")!);
+		await waitFor(() => assert.match(document.querySelector("[data-kanban-patch]")?.textContent ?? "", /\+added line/));
 		assert.deepEqual(page.errors, []);
 	});
 

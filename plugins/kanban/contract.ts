@@ -303,6 +303,25 @@ export const BoardView = kanbanPlugin.view("board");
 /** The ids of columns a new board starts with. */
 export const FIRST_STATUS_IDS = FIRST_STATUSES.map((status) => status.id);
 
+/** One file a card changed, as its worktree's diff counts it. */
+export const ChangedFile = obj({
+	path: str({ max: 2_000 }),
+	/** `null` for a binary file. */
+	additions: nullable(int()),
+	deletions: nullable(int()),
+	/** Its `git status --porcelain` code, e.g. ` M`, `??`, `A `. */
+	status: str({ max: 2 }),
+});
+
+/** A card's work against its base: the files it touched and the patch, bounded. */
+export const ChangesView = obj({
+	branch: str({ max: 500 }),
+	base: str({ max: 200 }),
+	files: arr(ChangedFile, { max: 500 }),
+	patch: str({ max: 200_000 }),
+	truncated: bool(),
+});
+
 /** The Kanban app's id: every board the person can reach, each with what needs them. */
 export const KanbanApp = kanbanPlugin.app("todo");
 
@@ -348,6 +367,8 @@ export const BoardKind = kanbanPlugin.thing("board", {
 		finish: method(obj({ card: CardId, summary: str({ min: 1, max: 20_000 }) }), Card),
 		/** Changes the board's settings; fields left out stay. */
 		configure: method(ConfigChange, Config),
+		/** What the card's worktree changed against the base: its files and their patch. */
+		changes: method(obj({ card: CardId }), ChangesView),
 	},
 	ticks: {
 		read: { label: messages.message("tickRead"), gives: ["statuses", "cards"], atLeast: viewer },

@@ -30,7 +30,7 @@ import { KanbanStore, type Store, type StoredBoard, type StoredCard } from "./st
 const POLL_MS = (): number => Number(process.env.KANBAN_POLL_MS || 1_500);
 
 /** Runs git/commands on the board's machine without a shell for structured git arguments. */
-async function runOn(
+export async function runOn(
 	things: Reference<typeof Things>,
 	keep: MachineKeep,
 	workspace: WorkspaceId,
@@ -65,7 +65,7 @@ async function runOn(
 }
 
 /** The project's folder and machine from its Session defaults; null when it has none. */
-async function projectLocation(workspace: WorkspaceId, ctx: Ctx<PiRoamPrincipal>): Promise<Location | null> {
+export async function projectLocation(workspace: WorkspaceId, ctx: Ctx<PiRoamPrincipal>): Promise<Location | null> {
 	const list = await ctx.get(ThingsList, { workspace, kind: SessionDefaultsKind.name, from: "here" });
 	const [row] = (await until(list.list, () => true, ctx)).rows;
 	if (row === undefined) return null;

@@ -101,6 +101,7 @@ beforeEach(async () => {
 						progress: async () => one(),
 						block: async () => one(),
 						ready: async () => one(),
+						changes: async () => ({ branch: "", base: "", files: [], patch: "", truncated: false }),
 						finish: async () => one(),
 					};
 				}),

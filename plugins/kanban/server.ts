@@ -10,7 +10,14 @@ import {
 	type PiRoamPrincipal,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
-import { serveRequestTypes, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
+import {
+	ServerRuntime,
+	serveRequestTypes,
+	Things,
+	Things as ThingsContract,
+	thingServer,
+} from "@earendil-works/pi-roam/v1/server";
+import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	type Author,
@@ -27,7 +34,8 @@ import {
 	Review,
 	type Status,
 } from "./contract.ts";
-import { serveEngine } from "./engine.ts";
+import { projectLocation, runOn, serveEngine } from "./engine.ts";
+import { baseBranch, changesOf, repoOf } from "./git.ts";
 import { cleanLabels, dependencyGraph, hasCycle, orderAtEnd, stageOf, unfinishedBlockers } from "./rules.ts";
 import { KanbanStore, type Store, serveStore } from "./store.ts";
 
@@ -403,6 +411,27 @@ Tests: ${tests}`,
 						ctx,
 					);
 					return saved;
+				},
+
+				changes: async ({ card: id }, ctx) => {
+					const runtime = self.registry(ServerRuntime);
+					const keep = self.registry(MachineConnections);
+					const row = await boardRow(ctx);
+					const card = cardOf(await store.cardsNow({ board }, ctx), id);
+					if (card.worktree === "") throw invalid("args", "kanban: this card has no worktree yet");
+					return runtime.value.host.root(async (root) => {
+						const location = await projectLocation(row.workspace, root);
+						if (location === null) {
+							throw invalid("args", "kanban: the project has no folder in its Session defaults");
+						}
+						const things = await root.get(ThingsContract, {});
+						const run = await runOn(things, keep.value, row.workspace, location.machine, root);
+						const repo = await repoOf(run, location.folder);
+						if (repo === undefined) throw invalid("args", "kanban: the project folder is not a Git repository");
+						const base = await baseBranch(run, repo, row.config.base);
+						const changes = await changesOf(run, card.worktree, base);
+						return { ...changes, files: [...changes.files] };
+					}, ctx);
 				},
 
 				configure: async (change: ConfigChange, ctx) => {

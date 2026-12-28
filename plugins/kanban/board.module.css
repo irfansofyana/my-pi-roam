@@ -530,3 +530,78 @@
 	font-size: var(--semantic-typography-size-caption);
 	color: var(--semantic-color-text-secondary);
 }
+
+/* A card's changes: its files with counts, and the patch of the file picked. */
+
+.changes {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin-block-start: var(--semantic-dimension-space-gap-medium);
+}
+
+.changeFiles {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+.changeFile,
+.changeFilePicked {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-small);
+	inline-size: 100%;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	font-size: 12px;
+	padding: 3px 6px;
+	cursor: pointer;
+	text-align: start;
+}
+
+.changeFilePicked {
+	background: var(--semantic-color-background-hover);
+}
+
+.changePath {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.changeCounts {
+	color: var(--semantic-color-text-secondary);
+	white-space: nowrap;
+}
+
+.patch {
+	margin: 0;
+	max-block-size: 22rem;
+	overflow: auto;
+	padding: var(--semantic-dimension-space-padding-small);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-flat);
+	color: var(--semantic-color-text-primary);
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	font-size: 11px;
+	white-space: pre;
+}
+
+.linkButton {
+	border: 0;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: inherit;
+	font-size: var(--semantic-typography-size-caption);
+	padding: 0;
+	cursor: pointer;
+	text-decoration: underline;
+}
