@@ -21,6 +21,8 @@ export const messages = kanbanPlugin.messages({
 		filter: "Filter cards",
 		noMatch: "No card matches.",
 		needsYou: "Needs you",
+		railNeeds: (count: number) => (count === 1 ? "1 needs you" : `${count} need you`),
+		railRunning: (count: number) => `${count} running`,
 		emptyBacklog: "Nothing waiting.",
 		emptyWorking: "No one is working. Start a card from Backlog.",
 		emptyReview: "Finished work shows here for you to land.",

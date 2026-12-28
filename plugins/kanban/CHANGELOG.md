@@ -6,6 +6,7 @@
 - Backlog, stopped and failed cards start from their tile; a queued card can leave the queue; a failed landing can be
   tried again; a card links to its session and its pull request.
 - A review is answered in its card's panel, by the same form the Inbox draws.
+- A board's row in the Projects tree says how many cards need you, or how many run; its tooltip says why.
 - A filter over the columns, and "Add a card" in Backlog that stays open for the next one.
 
 - **Agents may land work**, a board setting, off by default. While it is off, `land` refuses every caller but a person, and
@@ -16,6 +17,7 @@
 - The board, card panel, app and settings are redrawn. Every tile says in one coloured line what its card is doing, and
   the app's lists use the same words. The panel opens over the columns, beside them in a wide pane, and instead of them
   on a phone.
+- A card's session in Threads shows the card's state, linked to the card, instead of repeating its title.
 - An agent's assignment now tells it to report progress, commit, and call `ready` (or `finish`).
 
 ### Fixed

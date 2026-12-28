@@ -3,8 +3,8 @@
 
 .rail {
 	/* The rows' inset from the sidebar's or the drawer's edges (`--rail-inset`), inside the scroller. */
-	--threads-failed: #ef9c8e;
-	--threads-merged: #8dbfa0;
+	--threads-failed: var(--semantic-color-text-negative);
+	--threads-merged: var(--semantic-color-text-positive);
 	--semantic-color-text-link: var(--semantic-color-text-secondary);
 	padding-inline: var(--rail-inset, 0px);
 	display: flex;
@@ -81,11 +81,18 @@
 	margin: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-x-small) 0;
 }
 
-.searchField > [data-icon-start] {
+.searchField > button[data-icon-start] {
 	justify-content: flex-start;
+	gap: var(--semantic-dimension-space-control-gap-large);
 	inline-size: 100%;
 	min-block-size: var(--semantic-dimension-size-large);
-	padding-inline: var(--semantic-dimension-space-padding-small);
+	/* The field's own margin and border count towards the rows' inset, so its icon stands in their icons' column. */
+	padding-inline: calc(
+			var(--rail-row-start, var(--semantic-dimension-space-padding-small)) -
+			var(--semantic-dimension-space-gap-x-small) -
+			var(--semantic-dimension-border-width-default)
+		)
+		var(--semantic-dimension-space-padding-small);
 	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 	border-radius: var(--semantic-dimension-radius-small);
 	background: var(--semantic-color-background-fill-ghost-neutral);
@@ -113,6 +120,12 @@
 .actions :is(button, a) {
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
+}
+
+/* Their icons stand in the column the search field's and the tree's icons stand in. */
+.actions :is(button, a)[data-icon-start] {
+	gap: var(--semantic-dimension-space-control-gap-large);
+	padding-inline-start: var(--rail-row-start, var(--semantic-dimension-space-padding-small));
 }
 
 .actions :is(button, a) :where(svg) {
@@ -398,6 +411,16 @@
 .main > div {
 	position: static;
 	min-block-size: var(--semantic-dimension-size-small);
+}
+
+/* This list is flat: a session's fold would open nothing here, and its empty column pushed every name off the line
+ * its machine and project start on. */
+.main [data-coding-fold] {
+	display: none;
+}
+
+.main > div:has(> [data-coding-fold]) {
+	grid-template-columns: minmax(0, 1fr);
 }
 
 .main > div > span:last-child {

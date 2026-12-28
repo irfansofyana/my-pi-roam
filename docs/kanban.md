@@ -54,7 +54,7 @@ reads it at its next step.
 - `ready` checks ownership and Working stage, records summary/tests, raises `kanban.review`, and moves the card to
   Review. `finish` refuses uncommitted/unlanded work, then cleans the worktree/branch, records the summary and moves
   the card to Done.
-- The board `card/<id>` route and Threads card session context link (`#N Title · Board`) are wired.
+- A card's session in Threads shows the card's state on its second line, linked to the card on its board.
 
 ### A board heals
 
@@ -64,9 +64,10 @@ reads it at its next step.
 ### Where you find it
 
 - **Home:** a **To do** tile beside Coding (`homePart`, slot `tile`), one press from the front page.
-- **Coding rail → Projects → To do:** every board the rail's place can reach, each row saying what needs you, with
-  **All boards** opening the app. This is the everyday entry.
+- **Coding rail → Kanban**, in the top actions, opens the app.
 - **The app** (`?app=kanban.todo`): the same rows full width, by place.
+- **Coding rail → Projects tree:** a board's row ends in how many cards need you (red when one failed), else how many run.
+  The row shows while the rail's things switch, at its foot, is on content or all.
 - **The board itself** is a thing in its project, so any list of the project's things shows it; **+ New** makes one.
 
 ### The app

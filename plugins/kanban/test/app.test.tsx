@@ -9,6 +9,8 @@ import { type PageStandIns, pageStandIns, standIn, standInValue } from "@earendi
 import { waitFor } from "@testing-library/dom";
 import threadsWeb from "../../threads/web.tsx";
 import { BoardKind, type Card, FIRST_CONFIG, FIRST_STATUSES, type Status } from "../contract.ts";
+import { CardSessionContext } from "../card-session-context.tsx";
+import { KANBAN_RAIL_ROWS } from "../rail.tsx";
 import { KanbanAppPage } from "../todo.tsx";
 import kanbanWeb from "../web.tsx";
 
@@ -131,6 +133,44 @@ afterEach(() => standIns.close(context));
 function show(kind: "todo" | "boards" | "running") {
 	standIns.render(<KanbanAppPage root={pi} path={[]} focus={null} route={{ value: { kind } } as never} />);
 }
+
+/** A board's row in the rail's tree, as the coding app hands it to the row's end. */
+const railRow = (thing: typeof busy, letIn = true) =>
+	({ kind: "thing", workspace: pi, thing, thingKind: BoardKind.name, name: "Board", from: null, letIn }) as never;
+
+describe("the coding rail", () => {
+	const End = KANBAN_RAIL_ROWS[0]!.line!;
+
+	it("counts what needs a person at a board's row end, and why in its tooltip", async () => {
+		standIns.render(<End row={railRow(busy)} />);
+		await standIns.screen.findByText("3 need you");
+		const count = document.querySelector("[data-kanban-rail-count]");
+		assert.equal(count?.getAttribute("data-kanban-rail-count"), "negative", "a failure is the loudest");
+		assert.match(count?.getAttribute("title") ?? "", /1 failed · 1 quiet · 1 to review/);
+	});
+
+	it("says nothing for a calm board or one the reader may not open", async () => {
+		standIns.render(
+			<>
+				<End row={railRow(calm)} />
+				<End row={railRow(busy, false)} />
+				<CardSessionContext name="#3 Went silent" session={ids.session("agent")} workspace={pi} />
+			</>,
+		);
+		// The session's card is read from the same boards, so once it shows they have answered.
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-session-card]") !== null));
+		assert.equal(document.querySelector("[data-kanban-rail-count]"), null);
+	});
+
+	it("shows a card's state on its session's row without repeating the title", async () => {
+		standIns.render(<CardSessionContext name="#3 Went silent" session={ids.session("agent")} workspace={pi} />);
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-session-card]") !== null));
+		const link = document.querySelector("[data-kanban-session-card]");
+		assert.match(link?.textContent ?? "", /^Quiet/);
+		assert.doesNotMatch(link?.textContent ?? "", /Went silent/);
+		assert.match(link?.getAttribute("aria-label") ?? "", /#3 Went silent · Busy board: Quiet/);
+	});
+});
 
 describe("the Kanban app", () => {
 	it("lists every board with what needs the person, and says nothing for a calm one", async () => {

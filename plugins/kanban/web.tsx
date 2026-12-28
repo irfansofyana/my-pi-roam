@@ -13,7 +13,7 @@ import {
 	useMessages,
 	ViewColumn2Icon,
 } from "@earendil-works/pi-roam/v1/web";
-import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
+import { CodingRailRows, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { homePart } from "@earendil-works/pi-roam/v1/web/home";
 import { useState } from "react";
 import { ThreadsSessionContext } from "../threads/contract.web.ts";
@@ -24,7 +24,7 @@ import { BoardKind, BoardView, KanbanApp, Review } from "./contract.ts";
 import { KanbanTile } from "./home.tsx";
 import { messages } from "./messages.ts";
 import { kanbanPlugin } from "./plugin.ts";
-import { KANBAN_RAIL } from "./rail.tsx";
+import { KANBAN_RAIL, KANBAN_RAIL_ROWS } from "./rail.tsx";
 import { BoardSettings, SETTINGS_READ } from "./settings.tsx";
 import { appRoute, KanbanAppPage } from "./todo.tsx";
 
@@ -54,6 +54,7 @@ export default defineFacet((_host, self) => {
 	});
 	// A project offers a board among its first things in "+ New".
 	self.contribute(CodingRailSections, KANBAN_RAIL);
+	self.contribute(CodingRailRows, KANBAN_RAIL_ROWS);
 	// Home's tile beside Coding: the app one press from the Pi's front page.
 	homePart(self, { slot: "tile", part: kanbanPlugin.id("app"), component: KanbanTile });
 	self.contribute(Recommended, [{ place: Project, kinds: [BoardKind] }]);

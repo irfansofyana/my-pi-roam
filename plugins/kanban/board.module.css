@@ -661,14 +661,25 @@
 	font: var(--semantic-typography-ui-secondary);
 }
 
+/* In the coding rail: a board's count at its row's end, and a card's state on its session's second line. One line each. */
+.railCount,
 .cardContext {
-	display: inline-block;
-	overflow: hidden;
-	max-inline-size: 100%;
-	color: var(--semantic-color-text-link);
-	font: var(--semantic-typography-ui-tertiary);
-	text-overflow: ellipsis;
+	min-inline-size: 0;
 	white-space: nowrap;
+}
+
+.cardContext {
+	flex: 0 1 auto;
+	text-decoration: none;
+}
+
+.cardContext:is(:hover, :focus-visible) .lineText {
+	text-decoration: underline;
+}
+
+:is(.railCount, .cardContext) .lineText {
+	display: block;
+	text-overflow: ellipsis;
 }
 
 .comments,
