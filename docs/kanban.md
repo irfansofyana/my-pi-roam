@@ -19,7 +19,7 @@ worktree folder, setup commands, agents at once and pause (Editor only).
 - **Archive:** hides a card; **Show archived** reveals it and restores it.
 - **Access:** Read lets a Viewer see the board; Write creates, edits, moves, comments, archives and runs card
   lifecycle actions. Editors configure and make boards. One board per project place.
-- **Page:** columns scroll horizontally; clicking a card opens its panel at the `card/<id>` route, including
+- **Capture:** an empty board explains itself with one field, "What should be done?"; the first line becomes the title and the rest the description, and Enter adds the card. **Page:** columns scroll horizontally; clicking a card opens its panel at the `card/<id>` route, including
   description, labels, dependencies, column picker, edit form, comments, and Start/Retry/Stop controls.
 
 ### Agent lifecycle (Phase 1, partial)

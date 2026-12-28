@@ -44,6 +44,8 @@ export const messages = kanbanPlugin.messages({
 		quiet: (at: string) => `Quiet since ${at}: the agent has not written a progress line`,
 		problem: (text: string) => `Problem: ${text}`,
 		todo: "To do",
+		capturePlaceholder: "What should be done?",
+		captureHint: "First line is the title. Enter adds it; Shift+Enter starts a new line.",
 		todoFailed: (count: number) => `Failed (${count})`,
 		todoQuiet: (count: number) => `Quiet (${count})`,
 		todoReview: (count: number) => `To review (${count})`,

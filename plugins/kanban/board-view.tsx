@@ -143,9 +143,17 @@ export function BoardScreen({ held, route }: BoardScreenProps) {
 				/>
 			) : null}
 			{cards.length === 0 ? (
-				<Text className={styles.empty} data-kanban-empty="">
-					{t("empty")}
-				</Text>
+				<div className={styles.empty} data-kanban-empty="">
+					<Text>{t("empty")}</Text>
+					{write === undefined ? null : (
+						<QuickCapture
+							cards={cards}
+							onCreated={(id) => route.go({ card: id })}
+							statuses={statuses}
+							write={write}
+						/>
+					)}
+				</div>
 			) : null}
 			<div className={styles.layout}>
 				<div className={styles.columns} data-kanban-columns="">
@@ -252,6 +260,61 @@ function CardTile({
 }
 
 /** The form for a new card: a title is required; the other fields have sensible defaults. */
+/** One field for a thought: the first line becomes the title, the rest the description. Enter adds it. */
+function QuickCapture({
+	statuses,
+	cards,
+	write,
+	onCreated,
+}: {
+	readonly statuses: readonly Status[];
+	readonly cards: readonly Card[];
+	readonly write: WriteAccess;
+	readonly onCreated: (id: string) => void;
+}) {
+	const { t } = useMessages(messages);
+	const action = useAction(write);
+	const [text, setText] = useState("");
+	const [localError, setLocalError] = useState<string | undefined>(undefined);
+	const submit = async () => {
+		const trimmed = text.trim();
+		if (trimmed === "") return;
+		const [first, ...rest] = trimmed.split("\n");
+		const title = (first ?? "").trim();
+		if (title === "") return;
+		setLocalError(undefined);
+		const status = statuses.find((each) => each.stage === "backlog")?.id ?? statuses[0]?.id ?? "";
+		const result = await action.run((ctx) =>
+			write.create({ title, description: rest.join("\n").trim(), labels: [], blockedBy: [], status }, ctx),
+		);
+		if (result.kind === "done") {
+			setText("");
+			onCreated(result.value.id);
+		}
+	};
+	return (
+		<div className={styles.capture}>
+			<textarea
+				aria-label={t("capturePlaceholder")}
+				className={styles.captureField}
+				data-kanban-capture=""
+				onChange={(event) => setText(event.target.value)}
+				onKeyDown={(event) => {
+					if (event.key === "Enter" && !event.shiftKey) {
+						event.preventDefault();
+						void submit();
+					}
+				}}
+				placeholder={t("capturePlaceholder")}
+				rows={2}
+				value={text}
+			/>
+			<Text className={styles.meta}>{t("captureHint")}</Text>
+			<ErrorLine text={localError ?? action.error} />
+		</div>
+	);
+}
+
 function NewCardForm({
 	statuses,
 	cards,

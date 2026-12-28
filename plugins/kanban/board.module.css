@@ -449,3 +449,25 @@
 .todoChip:hover {
 	background: var(--semantic-color-background-hover);
 }
+
+/* Quick capture: one field for a thought, the first line its title. */
+
+.capture {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	inline-size: 100%;
+	max-inline-size: 40rem;
+}
+
+.captureField {
+	box-sizing: border-box;
+	inline-size: 100%;
+	padding: var(--semantic-dimension-space-padding-small);
+	border: 1px solid var(--semantic-color-border-subtle);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-flat);
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+	resize: vertical;
+}

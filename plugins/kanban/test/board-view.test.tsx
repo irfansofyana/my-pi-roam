@@ -214,6 +214,22 @@ describe("the board page", () => {
 		assert.deepEqual(page.errors, []);
 	});
 
+	it("captures a thought in one field, first line as the title", async () => {
+		cards.set([]);
+		await waitFor(() =>
+			assert.ok(document.querySelector("[data-kanban-capture]") !== null, "the capture field shows"),
+		);
+		const field = document.querySelector("[data-kanban-capture]")!;
+		await page.user.type(field, "Fix the header");
+		await page.user.type(field, "{Shift>}{Enter}{/Shift}Details for the doer.");
+		await page.user.keyboard("{Enter}");
+		await waitFor(() => assert.equal(created.length, 1));
+		assert.equal(created[0]?.title, "Fix the header");
+		assert.equal(created[0]?.description, "Details for the doer.");
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-card-panel='c3']") !== null));
+		assert.deepEqual(page.errors, []);
+	});
+
 	it("lists what needs a person above the columns and opens a card from it", async () => {
 		cards.set([
 			card({ id: "c1", number: 1, title: "Broke the build", problem: "git worktree add failed", status: "backlog" }),
