@@ -3,6 +3,9 @@
 
 import type { Card, Stage, Status } from "./contract.ts";
 
+/** How long a working card may go without a progress line before a person is told it has gone quiet. */
+export const QUIET_MS = 15 * 60_000;
+
 /** The stage of column `id`, or `undefined` when the board has no such column. */
 export function stageOf(statuses: readonly Status[], id: string): Stage | undefined {
 	return statuses.find((status) => status.id === id)?.stage;

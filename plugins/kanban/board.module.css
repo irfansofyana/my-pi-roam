@@ -471,3 +471,62 @@
 	font: inherit;
 	resize: vertical;
 }
+
+/* The Kanban app: boards by place, each row saying what needs a person. */
+
+.appPage {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	padding: var(--semantic-dimension-space-padding-medium);
+	box-sizing: border-box;
+	inline-size: 100%;
+}
+
+.appHead {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.appList {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+.appRow {
+	display: flex;
+	align-items: baseline;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: 6px 8px;
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.appRow:hover {
+	background: var(--semantic-color-background-hover);
+}
+
+.appRowLink {
+	color: inherit;
+	text-decoration: none;
+}
+
+.appRowName {
+	font-weight: 600;
+}
+
+.appCounts {
+	margin-inline-start: auto;
+	font-size: var(--semantic-typography-size-caption);
+	color: var(--semantic-color-text-primary);
+}
+
+.appQuiet {
+	margin-inline-start: auto;
+	font-size: var(--semantic-typography-size-caption);
+	color: var(--semantic-color-text-secondary);
+}

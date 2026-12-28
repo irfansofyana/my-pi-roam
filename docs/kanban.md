@@ -34,6 +34,12 @@ worktree folder, setup commands, agents at once and pause (Editor only).
   the card to Done.
 - The board `card/<id>` route and Threads card session context link (`#N Title · Board`) are wired.
 
+### The app (partial)
+
+- **Boards by place:** the plugin registers an app (`?app=kanban.todo`) listing every board the reader can reach, each
+  row naming its place and what it needs (failed, quiet, to review), computed from that board's own cards, with a link
+  to the board. A calm board says "Nothing needs you". Reviews addressed to the person stay in the Inbox.
+
 ### Attention (partial)
 
 - **To do, on the board:** above the columns, computed from the cards it already holds: failed cards, quiet cards and

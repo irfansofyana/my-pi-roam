@@ -4,6 +4,7 @@ import { Button } from "@earendil-works/elanor-react";
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import {
+	appView,
 	Recommended,
 	type RequestFormProps,
 	requestForm,
@@ -15,12 +16,20 @@ import { useState } from "react";
 import { ThreadsSessionContext } from "../threads/contract.web.ts";
 import { BOARD_READ, BoardRoute, BoardScreen } from "./board-view.tsx";
 import { CardSessionContext } from "./card-session-context.tsx";
-import { BoardKind, BoardView, Review } from "./contract.ts";
+import { BoardKind, BoardView, KanbanApp, Review } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { kanbanPlugin } from "./plugin.ts";
 import { BoardSettings, SETTINGS_READ } from "./settings.tsx";
+import { KanbanAppPage } from "./todo.tsx";
 
 export default defineFacet((_host, self) => {
+	// The app: every board the person can reach, with what needs them, on a page of its own.
+	appView(self, {
+		id: KanbanApp,
+		title: messages.message("todo"),
+		icon: ViewColumn2Icon,
+		component: KanbanAppPage,
+	});
 	thingPage(self, BoardKind, {
 		title: messages.message("kindTitle"),
 		icon: ViewColumn2Icon,

@@ -303,6 +303,9 @@ export const BoardView = kanbanPlugin.view("board");
 /** The ids of columns a new board starts with. */
 export const FIRST_STATUS_IDS = FIRST_STATUSES.map((status) => status.id);
 
+/** The Kanban app's id: every board the person can reach, each with what needs them. */
+export const KanbanApp = kanbanPlugin.app("todo");
+
 /** A board: columns of cards that people and agents share. */
 export const BoardKind = kanbanPlugin.thing("board", {
 	version: 1,

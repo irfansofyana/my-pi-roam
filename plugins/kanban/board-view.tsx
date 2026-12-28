@@ -14,10 +14,7 @@ import { useState } from "react";
 import styles from "./board.module.css";
 import type { Author, BoardKind, Card, CardChange, NewCard, Status } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { cardNumbers, stageOf, unfinishedBlockers } from "./rules.ts";
-
-/** How long a working card may go without a progress line before it is shown as quiet: long enough for a real run. */
-const QUIET_MS = 15 * 60_000;
+import { cardNumbers, QUIET_MS, stageOf, unfinishedBlockers } from "./rules.ts";
 
 /** What the board view reads: its columns and cards, in the hold's first answer. */
 export const BOARD_READ = ["statuses", "cards"] as const;

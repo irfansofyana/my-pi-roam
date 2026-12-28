@@ -25,7 +25,7 @@ What `mitsuhiko/pi-kanban-orchestrator` (Kanbanestrator, 0.5.0) designs, what `p
 ## Order to close them
 
 1. **Quiet cards** (their §7, adjusted). Highest value per line, and the only honest form of stalled this platform allows: a Working card whose `progress` has not moved for N minutes shows "quiet since 14:05" with Nudge and Stop. Server-visible, no new hook needed.
-2. **To do** (their §8) — **on the board, shipped**. The strip above the columns lists failed cards, quiet cards and cards waiting to be landed, computed from the board's own hold, each chip opening its card. Still open: the same list across boards in its own app, with per-project counts, plus reviews addressed to me (`reviews` rows) and cards whose worker is me.
+2. **To do** (their §8) — **on the board and in its own app, shipped**. The strip above the columns lists failed cards, quiet cards and cards waiting to be landed, computed from the board's own hold, each chip opening its card. The app lists every board by place with failed/quiet/to-review counts (`todo.tsx`, `KanbanApp`). Still open: reviews addressed to me and cards whose worker is me, and ordering boards by how much they need.
 3. **Comments reach the agent + answer across surfaces** (their §7). Sending a person's comment to the card's session as one input, and settling the review request when the card moves or is answered elsewhere.
 4. **Capture** (their §8.1) — **empty board done**: one field, first line the title, Enter adds it and opens the card. Still open: the same field from anywhere in the app on a key, with a pasted screenshot.
 5. **Landing settings and modes** (their §10): shape, checks, publish local/push/PR, queue per repository, `land` tool.
