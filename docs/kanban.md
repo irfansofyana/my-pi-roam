@@ -78,7 +78,8 @@ reads it at its next step.
 
 - **A card's changes:** the card panel offers **Show changes**: the board reads the card's worktree against the base
   (committed work, uncommitted edits and untracked files), lists each file with its add/delete counts, and shows the
-  picked file's patch. The patch travels cut at 200 KB; the file list stays whole. Line notes and the agent's `note`
+  picked file's patch. A **Side by side** switch lays the patch in two columns — removals left, additions right, context on both. The patch
+travels cut at 200 KB; the file list stays whole. Line notes and the agent's `note`
   tool are still to come.
 
 ### Attention (partial)

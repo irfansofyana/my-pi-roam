@@ -263,6 +263,21 @@ describe("the board page", () => {
 		assert.deepEqual(page.errors, []);
 	});
 
+	it("lays a card's patch side by side when asked", async () => {
+		cards.set([card({ id: "c9", number: 9, title: "Side by side", status: "working", worktree: "/tmp/worktree" })]);
+		await page.screen.findByText("Side by side");
+		await page.user.click(document.querySelector("[data-kanban-card='c9']")!);
+		await page.user.click(await page.screen.findByText("Show changes"));
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-change-file]") !== null));
+		await page.user.click(document.querySelector("[data-kanban-change-file='src/app.ts']")!);
+		await page.user.click(document.querySelector("[data-kanban-changes-side]")!);
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-patch-side]") !== null, "side view shows"));
+		const side = document.querySelector("[data-kanban-patch-side]")?.textContent ?? "";
+		assert.match(side, /-old line/);
+		assert.match(side, /\+added line/);
+		assert.deepEqual(page.errors, []);
+	});
+
 	it("lists a card's files and drops one on request", async () => {
 		cards.set([card({ id: "c8", number: 8, title: "Carries a file", status: "backlog" })]);
 		await page.screen.findByText("Carries a file");

@@ -392,8 +392,8 @@ export const ChangesView = obj({
 	truncated: bool(),
 });
 
-/** How big one attachment may be: 8 MiB, enough for screenshots and logs, carried in parts over the board's methods. */
-export const ATTACHMENT_BYTES_MAX = 8 * 1024 * 1024;
+/** How big one attachment may be: 32 MiB, enough for screenshots, logs and a short clip, carried in parts over the board's methods. */
+export const ATTACHMENT_BYTES_MAX = 32 * 1024 * 1024;
 
 /** How many base64 characters one part carries: comfortably under a message's limit. */
 export const ATTACHMENT_PART_CHARS = 256 * 1024;

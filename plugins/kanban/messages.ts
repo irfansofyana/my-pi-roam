@@ -81,6 +81,7 @@ export const messages = kanbanPlugin.messages({
 		changesCut: "The patch is cut short; the file list is whole.",
 		changesNone: "No changes in this file.",
 		changesReload: "Reload changes",
+		changesSide: "Side by side",
 		capturePlaceholder: "What should be done?",
 		captureHint: "First line is the title. Enter adds it; Shift+Enter starts a new line.",
 		todoFailed: (count: number) => `Failed (${count})`,

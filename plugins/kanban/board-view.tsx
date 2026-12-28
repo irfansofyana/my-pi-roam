@@ -848,6 +848,7 @@ function ChangesSection({
 	const [picked, setPicked] = useState<string | undefined>(undefined);
 	const [notes, setNotes] = useState<readonly { path: string; line: number; text: string }[]>([]);
 	const [asking, setAsking] = useState<number | undefined>(undefined);
+	const [side, setSide] = useState(false);
 	const [noteText, setNoteText] = useState("");
 	const load = async () => {
 		const done = await action.overlap((ctx) => read.changes({ card: card.id }, ctx));
@@ -895,7 +896,27 @@ function ChangesSection({
 					</li>
 				))}
 			</ul>
+			<label className={styles.toggleRow}>
+				<input
+					checked={side}
+					data-kanban-changes-side=""
+					onChange={(event) => setSide(event.target.checked)}
+					type="checkbox"
+				/>
+				<span>{t("changesSide")}</span>
+			</label>
 			{changes.truncated ? <Text className={styles.meta}>{t("changesCut")}</Text> : null}
+			{side ? (
+				<div className={styles.sideBySide} data-kanban-patch-side="">
+					{sideBySide(patch).map((row, at) => (
+						// biome-ignore lint/suspicious/noArrayIndexKey: a diff's rows are positional.
+						<div className={styles.sideRow} key={`${picked}-side-${at}`}>
+							<pre className={styles.sideCell}>{row.left ?? ""}</pre>
+							<pre className={styles.sideCell}>{row.right ?? ""}</pre>
+						</div>
+					))}
+				</div>
+			) : null}
 			<div className={styles.patch} data-kanban-patch="">
 				{patch === "" ? (
 					<span>{t("changesNone")}</span>
@@ -970,6 +991,36 @@ function ChangesSection({
 			</button>
 		</section>
 	);
+}
+
+/** A patch laid side by side: context on both, removals left, additions right, paired by order inside a hunk. */
+export function sideBySide(patch: string): readonly { left?: string; right?: string }[] {
+	const rows: { left?: string; right?: string }[] = [];
+	let removals: string[] = [];
+	let additions: string[] = [];
+	const flush = () => {
+		for (let at = 0; at < Math.max(removals.length, additions.length); at += 1) {
+			rows.push({ left: removals[at], right: additions[at] });
+		}
+		removals = [];
+		additions = [];
+	};
+	for (const line of patch.split("\n")) {
+		if (line.startsWith("diff --git ") || line.startsWith("@@") || line.startsWith("index ")) {
+			flush();
+			if (line.startsWith("@@")) rows.push({ left: line, right: line });
+			continue;
+		}
+		if (line.startsWith("--- ") || line.startsWith("+++ ")) continue;
+		if (line.startsWith("-")) removals.push(line);
+		else if (line.startsWith("+")) additions.push(line);
+		else {
+			flush();
+			rows.push({ left: line, right: line });
+		}
+	}
+	flush();
+	return rows;
 }
 
 /** One file's part of a unified diff: from its `diff --git` line to the next one. */
