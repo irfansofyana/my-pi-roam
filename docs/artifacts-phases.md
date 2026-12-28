@@ -2,7 +2,7 @@
 
 **This file is the source of truth for where the build is.** The spec (`docs/artifacts-requirements.md`) says what must be true. The plan (`docs/artifacts-plan.md`) says how each step is done. This file says which phase we are in, which requirements are therefore done, and what proves it.
 
-**Status:** M2 nearly closed (page view, library and rail landed; the app address and the rail are unverified live, a project's own page list and open-in-pane are open) and M3 partly open (source editor without preview or autosave, no inline editing); M4 share and M5 finish not started. Store, tools, stats, pane, page view, restore and download are landed and green. · **Updated:** 2026-12-27 · **Builds on:** Pi Roam 1.10, `my-pi-roam` 0.2.0
+**Status:** M2 landed and verified live on the Pi (library, rail section, page view, phone width), with the pane's own browser test still missing; M3 partly open (source editor without preview or autosave, no inline editing); M4 share and M5 finish not started. · **Updated:** 2026-12-27 · **Builds on:** Pi Roam 1.10, `my-pi-roam` 0.2.0
 
 ## How an agent updates this file
 
@@ -56,7 +56,7 @@ Every requirement has exactly one delivering phase and one test that pins it. A 
 | ✅ R22 | Tools: make, list, read, write, revisions, publish, unpublish | M2 (moved from M1: the tools are a worker facet, not a kind method) | `worker.test.ts` lists the pages a script made, and sees the namespace |
 | ✅ R23 | `write` takes `expectedVersion` | M2 (moved with R22; the kind method already takes it) | `server.test.ts` |
 | R24 | A tool call updates or opens the pane once | M2 | `pane.test.tsx` |
-| ◐ R25 | A project's pages in one list, with title search | M2 | `library.test.tsx` — the list and the search over Global; a project's rows come from the same fold over places |
+| ◐ R25 | A project's pages in one list, with title search | M2 | `library.test.tsx` — the list and the search over Global; checked live with a project in the filter |
 | R26 | Rename, archive, delete, naming what it takes | M2 | `server.test.ts` delete, `library.test.tsx` — delete is tested; rename and archive are the things layer's generic rows |
 | R27 | Prompt section: page-shaped and roughly 15 lines or more | M5 | `prompt.test.ts` |
 | R28 | Prompt says keep it lean (CSS, SVG, summarized data) | M5 | `prompt.test.ts` |
@@ -64,12 +64,12 @@ Every requirement has exactly one delivering phase and one test that pins it. A 
 | R30 | The pane with no page lists the place's pages | M2 | `pane.test.tsx` |
 | ✅ R31 | Any version can be made current, as a new version | M5 (moved earlier, with the pane's picker) | `restore.test.ts` |
 | ✅ R32 | Download one self-contained HTML file | M3a (moved earlier) | Download in the pane's header and on the page |
-| ◐ R33 | Project or Global, listed accordingly | M2 | `library.test.tsx` — Global is pinned; a project's section is unverified |
-| ◐ R34 | Full screen on a phone, shared or not | M2 | `page.test.tsx` pins the page view a phone opens; no 390 px run yet |
-| ◐ R35 | Artifacts rail section across places, with the columns named | M2 | the section is contributed in `rail.tsx`; `library.test.tsx` pins its compact form (place, revision count, who saved it, when, share badge) — a project's own section is unverified |
-| ◐ R36 | Search and place filter; a row opens in main or pane | M2 | `library.test.tsx` pins the search; the place filter and open-in-pane are open |
-| ◐ R37 | The library has its own route, same list | M2 | the app is registered; its `?app=` address drew nothing in the page stand-ins, so it is checked live |
-| ◐ R38 | New page from the rail or library, choosing the place | M2 | the control is in `library.tsx`; no test yet |
+| ✅ R33 | Project or Global, listed accordingly | M2 | checked live: Global carries Pi's real id, projects follow it in the filter |
+| ✅ R34 | Full screen on a phone, shared or not | M2 | `page.test.tsx` pins the page view; checked live at 390 px with no horizontal overflow |
+| ✅ R35 | Artifacts rail section across places, with the columns named | M2 | checked live in the coding rail's Projects tab: `artifacts.library` sits between Pinned and Places with place, `v<n>`, who, when and the badge; `library.test.tsx` pins the columns |
+| ◐ R36 | Search and place filter; a row opens in main or pane | M2 | `library.test.tsx` pins the search; the place filter is live-checked, opening in the pane is open |
+| ✅ R37 | The library has its own route, same list | M2 | checked live at `?app=artifacts.library`: the same list, Global resolved to Pi's id |
+| ◐ R38 | New page from the rail or library, choosing the place | M2 | checked live: New in Global makes a page and lands on its view; no test yet |
 
 ## Phase detail
 
@@ -162,6 +162,9 @@ Named here so nothing is silently dropped. No requirement numbers yet; each gets
 
 - **2026-12-27 — audit against the code on main.** The three docs were behind the code: the table still read "M3 not started" while M3a and M3b had landed, and it read `R22` as done while `list` was never written. Corrected here, with `◐` on the six requirements that are half met (R2 markdown, R3 rendered cap, R9 Share and open in a tab, R13 preview, R14 autosave, R22 `list`). No code changed in this pass.
 
+- **2026-12-27 — applied to the Pi and walked** (commit `eae1d44`). `pi-roam apply` reloaded server and web but left a worker on `PathError: unresolvable path ["artifacts.page","ticks",0,"gives"]`; `pi-roam restart` rebuilt it clean. The walk found three bugs the page stand-ins could not: Global's workspace was `""` (Pi's placeholder), which no address segment takes, so the library threw on its first render — the root row from `useRolePlaces` carries its real id in `path[0]`, and `useLocate` refuses `""` outright; `useThings(place)` also lists pages coming down from above, so a page in Global was listed under every project (filter `row.from === null || row.from === place.workspace`); and a page had no opens-with, so a row opened it inside the library app (fixed by answering `{ view: PageView }` from `making`, and by naming the view on the link). Verified live: the library at `?app=artifacts.library`, its rows with place/version/who/when/badge, a row opening the page view, New making a page in Global and landing on it, the rail section between Pinned and Places in the rail's Projects tab, and the page view at 390 px with no horizontal overflow.
+- Note: `kanban.store` is broken on this Pi independently of artifacts (`table "kanban.cards": version 1 is recorded with another definition`), which the restart log shows at every start.
+
 - **2026-12-27 — R35's columns** (commit `e004279`). A library row now reads place, `v<n>`, who saved it last, when, and the share badge, in R35's order, and the rail's compact form is pinned by its own page test (same rows and search, no New control). `npm run check` clean, `npm test` 103/103, `npm run test:page` 20/20.
 
 - **2026-12-27 — `stats`, the page's own page, and the library** (commits `486b618`, `f166d21`). A kind method `stats` answers a page's revision count, its newest save's time and author, and its share state, granted by the read tick, so a listing costs one call per page; it needed no store schema change, because the newest kept revision's number is the true count (versions keep counting past the 20 kept). The page kind gained a `thingPage` view, `page-view.tsx`: the frame full screen with its version picker, a Restore that writes a new revision, Download and Refresh. `library.tsx` lists every page the reader can reach, newest save first, with place, revision count, when and a share badge, a title search, a place filter and New in a chosen place; `rail.tsx` contributes the same rows as a coding-rail section. Rulings: `action.run` is one call at a time per visit and answers `busy` to a second, so every read goes through `action.overlap` (this also fixed the pane, which had been losing its own revision list); a listed page's name comes live from the things layer while its stats come from the store, so the library joins the two per row instead of copying a title into the store, and a rename never goes stale. `npm run check` clean, `npm test` 103/103, `npm run test:page` 19/19.
@@ -172,13 +175,11 @@ Named here so nothing is silently dropped. No requirement numbers yet; each gets
 
 Everything below was checked against `plugins/artifacts/` on main, not against the older "still open" notes.
 
-**M2 — what a live apply has to settle**
-- The library's app address drew nothing under the page stand-ins (`?app=artifacts.library`), while the component drew fine when mounted directly; the test mounts `LibraryPage`, so **R37's route is unverified** and this is the first thing to check after Apply.
-- The rail section is contributed (`rail.tsx`, body order 45) and never drawn in a test.
-- A project's own section of the library comes from folding `useRolePlaces` and `useThings` per place; only Global is pinned by a test.
-- R38's New-page place picker has no test; R36's place filter and "open in the pane when a session is open" are open.
+**M2 — what the live apply found and what is still open**
+- Applied and walked on the Pi. Three bugs only a live run could show, all fixed in `eae1d44`: Global carried `""` as its workspace, which no address segment takes, so the library's first render threw; `useThings` also lists pages coming down from above, so one page was listed under every project; and a page's own view was not its opens-with, so a row opened it inside the library app.
+- A body rail section draws only in the coding rail's **Projects** tab (the threads rail owns the rail), which is where `artifacts.library` now shows, between Pinned and Places.
+- Still open: the pane's own page test (`pane.test.tsx`: R7, R8, R9, R24, R30) and `frame.test.ts` (R10, the CSP and sandbox attributes); a row opening in the pane when a session is open (R36); a test for New's place picker (R38).
 - R24: a tool call still does not open the pane; the person opens it from the "+" menu.
-- Page tests still missing: `pane.test.tsx` (R7, R8, R9, R24, R30), `frame.test.ts` (R10, the CSP and the sandbox attributes), and a 390 px run (R19, R34).
 
 **M3 — editing**
 - R12 and R16: no inline editing and no path map at all.
