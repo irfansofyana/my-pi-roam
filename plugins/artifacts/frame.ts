@@ -65,7 +65,10 @@ export function looksLikeHtml(source: string): boolean {
 	return /^\s*(<!--[\s\S]*?-->\s*)*<(!doctype\s+html|html|head|body|style|script|main|div|section)\b/i.test(source);
 }
 
-/** The addresses an HTML page would load from outside, which its frame blocks: what a make or a save answers to fix. */
+/**
+ * The addresses an HTML page would load from outside, which its frame blocks: what a make or a save answers to fix.
+ * In a script, those written out where they are opened; one put together as the script runs isn't seen.
+ */
 export function outsideAddresses(source: string): string[] {
 	const found = new Set<string>();
 	const tags =
@@ -73,5 +76,8 @@ export function outsideAddresses(source: string): string[] {
 	for (const match of source.matchAll(tags)) found.add(match[1]!);
 	for (const match of source.matchAll(/(?:@import\s+(?:url\()?|url\()\s*["']?((?:https?:)?\/\/[^\s"')]+)/gi))
 		found.add(match[1]!);
+	const scripts =
+		/\b(?:fetch|import|importScripts|WebSocket|EventSource|sendBeacon|(?:Shared)?Worker|open\s*\(\s*["'`]\w+["'`]\s*,|from(?=\s*["']))\s*\(?\s*["'`]((?:(?:https?|wss?):)?\/\/[^\s"'`<>]+)/g;
+	for (const match of source.matchAll(scripts)) found.add(match[1]!);
 	return [...found].slice(0, 20);
 }
