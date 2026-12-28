@@ -12,6 +12,7 @@ import {
 	useMessages,
 	ViewColumn2Icon,
 } from "@earendil-works/pi-roam/v1/web";
+import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { useState } from "react";
 import { ThreadsSessionContext } from "../threads/contract.web.ts";
 import { BOARD_READ, BoardRoute, BoardScreen } from "./board-view.tsx";
@@ -19,6 +20,7 @@ import { CardSessionContext } from "./card-session-context.tsx";
 import { BoardKind, BoardView, KanbanApp, Review } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { kanbanPlugin } from "./plugin.ts";
+import { KANBAN_RAIL } from "./rail.tsx";
 import { BoardSettings, SETTINGS_READ } from "./settings.tsx";
 import { KanbanAppPage } from "./todo.tsx";
 
@@ -46,6 +48,7 @@ export default defineFacet((_host, self) => {
 		settings: { component: BoardSettings, read: SETTINGS_READ },
 	});
 	// A project offers a board among its first things in "+ New".
+	self.contribute(CodingRailSections, KANBAN_RAIL);
 	self.contribute(Recommended, [{ place: Project, kinds: [BoardKind] }]);
 	requestForm(self, Review, ReviewForm);
 	self.contribute(ThreadsSessionContext, [

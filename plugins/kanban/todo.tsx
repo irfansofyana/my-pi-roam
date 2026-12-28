@@ -13,7 +13,7 @@ import {
 	ViewColumn2Icon,
 } from "@earendil-works/pi-roam/v1/web";
 import styles from "./board.module.css";
-import { type BoardId, BoardKind, type Card, type Status } from "./contract.ts";
+import { type BoardId, BoardKind, type Card, KanbanApp, type Status } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { QUIET_MS, stageOf } from "./rules.ts";
 
@@ -51,7 +51,7 @@ export function KanbanAppPage({ root }: AppProps) {
 }
 
 /** One place's boards, each row asking its own board for its cards. */
-function PlaceBoards({ place }: { readonly place: Place }) {
+export function PlaceBoards({ place }: { readonly place: Place }) {
 	const { t } = useMessages(messages);
 	const boards = useThings(place.workspace, { kind: BoardKind });
 	// A place's list also carries boards coming down to it from above; each row belongs to the place it lives in.
@@ -132,4 +132,29 @@ export function needsOf(cards: readonly Card[], statuses: readonly Status[]): Ne
 		).length,
 		review: active.filter((card) => card.problem === null && stageOf(statuses, card.status) === "review").length,
 	};
+}
+
+/** The coding rail's To do section: the same board rows as the app, drawn compactly from the rail's place. */
+export function BoardsRail({ root }: { readonly root: WorkspaceId }) {
+	const { t } = useMessages(messages);
+	const places = useRolePlaces(root, { containers: true, makes: { name: BoardKind.name } });
+	const known = places.kind === "ready" ? places.rows : [];
+	const listed: readonly Place[] = [
+		{ workspace: root, name: t("global") },
+		...known.filter((row) => row.workspace !== root).map((row) => ({ workspace: row.workspace, name: row.name })),
+	];
+	const links = useLinks();
+	return (
+		<div data-kanban-rail="">
+			{listed.map((place) => (
+				<PlaceBoards key={place.workspace} place={place} />
+			))}
+			<a
+				className={styles.meta}
+				href={links.href({ kind: "workspace", workspace: root }, { kind: "app", app: KanbanApp })}
+			>
+				{t("allBoards")}
+			</a>
+		</div>
+	);
 }
