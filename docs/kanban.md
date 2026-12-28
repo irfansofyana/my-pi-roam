@@ -51,8 +51,11 @@ reads it at its next step.
 - **The app** (`?app=kanban.todo`): the same rows full width, by place.
 - **The board itself** is a thing in its project, so any list of the project's things shows it; **+ New** makes one.
 
-### The app (partial)
+### The app
 
+- **A rail of sections:** **To do** (cards that need a person — a failure, an agent gone quiet, work to land — grouped
+  by board, each linking to its card), **Boards** (every board with its counts) and **Running** (cards an agent is on
+  now, with their last progress line). The address carries the section: nothing for To do, `~boards`, `~running`.
 - **Boards by place:** the plugin registers an app (`?app=kanban.todo`) listing every board the reader can reach, each
   row naming its place and what it needs (failed, quiet, to review), computed from that board's own cards, with a link
   to the board. A calm board says "Nothing needs you". Reviews addressed to the person stay in the Inbox.

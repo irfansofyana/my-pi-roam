@@ -745,3 +745,63 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+
+/* The app's own rail: sections down the left, the section's list beside it. */
+
+.appPage {
+	flex-direction: row;
+	align-items: flex-start;
+	gap: var(--semantic-dimension-space-gap-medium);
+}
+
+.appRail {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-inline-size: 9rem;
+	padding: var(--semantic-dimension-space-padding-small);
+}
+
+.appRailRow,
+.appRailHere {
+	display: block;
+	padding: 4px 8px;
+	border-radius: var(--semantic-dimension-radius-small);
+	color: var(--semantic-color-text-secondary);
+	text-decoration: none;
+	font-size: 13px;
+}
+
+.appRailHere {
+	background: var(--semantic-color-background-hover);
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
+.appBody {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	flex: 1 1 auto;
+	min-inline-size: 0;
+}
+
+.appGroup {
+	margin-block-start: var(--semantic-dimension-space-gap-small);
+	font-size: var(--semantic-typography-size-caption);
+	color: var(--semantic-color-text-secondary);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+/* A section's hint: drawn under an empty list, out of the way once a card is there. */
+
+.appHint {
+	font-size: var(--semantic-typography-size-caption);
+	color: var(--semantic-color-text-secondary);
+	padding: 6px 8px;
+}
+
+.appList:has([data-kanban-app-card]) .appHint {
+	display: none;
+}

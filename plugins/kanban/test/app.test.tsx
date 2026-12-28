@@ -121,13 +121,18 @@ beforeEach(async () => {
 		},
 		context,
 	);
-	standIns.render(<KanbanAppPage root={pi} path={[]} focus={null} route={undefined as never} />);
 });
 
 afterEach(() => standIns.close(context));
 
+/** Draws one section of the app. */
+function show(kind: "todo" | "boards" | "running") {
+	standIns.render(<KanbanAppPage root={pi} path={[]} focus={null} route={{ value: { kind } } as never} />);
+}
+
 describe("the Kanban app", () => {
 	it("lists every board with what needs the person, and says nothing for a calm one", async () => {
+		show("boards");
 		await standIns.screen.findByText("Busy board");
 		await standIns.screen.findByText("Calm board");
 		await waitFor(() => assert.ok(document.querySelector("[data-kanban-app-counts]") !== null, "counts show"));
@@ -136,6 +141,22 @@ describe("the Kanban app", () => {
 		assert.match(counts, /1 quiet/);
 		assert.match(counts, /1 to review/);
 		assert.match(document.querySelector("[data-kanban-app-nothing]")?.textContent ?? "", /Nothing needs you/);
+		assert.equal(standIns.errors.length, 0);
+	});
+
+	it("draws the three sections and puts each needing card under its board", async () => {
+		show("todo");
+		await standIns.screen.findByText("in Busy board");
+		const rows = [...document.querySelectorAll("[data-kanban-app-card]")].map((row) => row.textContent ?? "");
+		assert.equal(rows.length, 3, "one failed, one quiet, one to review");
+		assert.match(rows.join(" | "), /#1 Broke the build.*Failed/);
+		assert.match(rows.join(" | "), /#2 Ready to land.*To review/);
+		assert.match(rows.join(" | "), /#3 Went silent.*Quiet/);
+		assert.doesNotMatch(document.body.textContent ?? "", /All good/, "a calm card is not in the list");
+		assert.deepEqual(
+			[...document.querySelectorAll("[data-kanban-section]")].map((row) => row.textContent),
+			["To do", "Boards", "Running"],
+		);
 		assert.equal(standIns.errors.length, 0);
 	});
 });

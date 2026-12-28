@@ -24,7 +24,7 @@ import { messages } from "./messages.ts";
 import { kanbanPlugin } from "./plugin.ts";
 import { KANBAN_RAIL } from "./rail.tsx";
 import { BoardSettings, SETTINGS_READ } from "./settings.tsx";
-import { KanbanAppPage } from "./todo.tsx";
+import { appRoute, KanbanAppPage } from "./todo.tsx";
 
 export default defineFacet((_host, self) => {
 	// The app: every board the person can reach, with what needs them, on a page of its own.
@@ -33,6 +33,7 @@ export default defineFacet((_host, self) => {
 		title: messages.message("todo"),
 		icon: ViewColumn2Icon,
 		component: KanbanAppPage,
+		route: appRoute,
 	});
 	thingPage(self, BoardKind, {
 		title: messages.message("kindTitle"),
