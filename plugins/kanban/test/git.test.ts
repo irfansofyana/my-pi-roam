@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -13,6 +13,7 @@ import {
 	changesOf,
 	ensureWorktree,
 	landCardWork,
+	openPullRequest,
 	type Run,
 	repoOf,
 	runCommands,
@@ -226,5 +227,55 @@ it("lands a card squashed, rebased or merged, and refuses a shape it cannot fini
 		);
 	} finally {
 		await rm(mergeRoot, { recursive: true, force: true });
+	}
+});
+
+it("opens a pull request for a card's branch with gh, answering its address", async () => {
+	const root = await mkdtemp(join(tmpdir(), "kanban-pr-"));
+	const bin = await mkdtemp(join(tmpdir(), "kanban-gh-"));
+	const before = process.env.PATH;
+	try {
+		// A stand-in gh: prints the address a real one would, and records what it was asked.
+		const asked = join(bin, "asked.txt");
+		await writeFile(
+			join(bin, "gh"),
+			`#!/bin/sh\nprintf '%s' "$*" > ${asked}\necho https://github.com/owner/repo/pull/7\n`,
+			"utf8",
+		);
+		await chmod(join(bin, "gh"), 0o755);
+		process.env.PATH = `${bin}:${before ?? ""}`;
+		const run = runFor();
+		await run(["git", "init", "-q", "-b", "main"], { cwd: root });
+		await run(["git", "config", "user.email", "test@example.com"], { cwd: root });
+		await run(["git", "config", "user.name", "Test"], { cwd: root });
+		await writeFile(join(root, "README.md"), "hello\n", "utf8");
+		await run(["git", "add", "README.md"], { cwd: root });
+		await run(["git", "commit", "-q", "-m", "first"], { cwd: root });
+		const repo = await repoOf(run, root);
+		assert.ok(repo !== undefined);
+		// A remote to push to, so the push half is real.
+		const remote = await mkdtemp(join(tmpdir(), "kanban-remote-"));
+		await run(["git", "init", "-q", "--bare", "-b", "main"], { cwd: remote });
+		await run(["git", "remote", "add", "origin", remote], { cwd: root });
+		const path = worktreePath(repo, ".worktrees", "4-pr");
+		await ensureWorktree(run, repo, { branch: "card/4-pr", path, base: "main" });
+		await writeFile(join(path, "card.txt"), "the card\n", "utf8");
+		await run(["git", "add", "card.txt"], { cwd: path });
+		await run(["git", "commit", "-q", "-m", "card work"], { cwd: path });
+
+		const url = await openPullRequest(run, repo, {
+			branch: "card/4-pr",
+			base: "main",
+			title: "Land #4",
+			body: "The card's work.",
+		});
+		assert.equal(url, "https://github.com/owner/repo/pull/7");
+		const recorded = await readFile(asked, "utf8");
+		assert.match(recorded, /pr create --head card\/4-pr --base main --title Land #4 --body The card's work\./);
+		await rm(remote, { recursive: true, force: true });
+	} finally {
+		process.env.PATH = before;
+		await rm(bin, { recursive: true, force: true });
+		await rm(root, { recursive: true, force: true });
 	}
 });

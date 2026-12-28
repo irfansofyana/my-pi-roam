@@ -114,6 +114,7 @@ export function BoardSettings({ held, readOnly }: ThingSettingsProps<typeof Boar
 				>
 					<option value="local">{t("publishLocal")}</option>
 					<option value="push">{t("publishPush")}</option>
+					<option value="pr">{t("publishPr")}</option>
 				</select>
 			</label>
 			<label className={styles.field}>

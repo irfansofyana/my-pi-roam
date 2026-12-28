@@ -15,6 +15,8 @@ worktree folder, setup commands, agents at once and pause (Editor only).
 - **Cards:** numbered (`#1`, `#2`, …), with title, description, labels, `blockedBy` dependencies, author/times,
   comments and an archive flag. Numbers are never reused.
 - **Moving:** a card moves to the end of another column; it is refused past Backlog while any blocker is not Done.
+- **Settling:** a review row goes when the card leaves Review — answered, moved or archived — so a request stops asking
+  once the card no longer does.
 - **Comments:** every card keeps who wrote each comment and when. A person's comment on a started card is
 delivered to that card's agent as one input (the card keeps it even when the agent cannot be reached), so the doer
 reads it at its next step.
@@ -62,6 +64,9 @@ reads it at its next step.
 
 ### Landing settings (partial)
 
+- **Publish a pull request:** with publishing set to *Open a pull request*, answering a card's review with land
+  pushes the card's branch and opens the PR with `gh` instead of moving the base; the card goes to Done with the
+  address in its progress line. The branch and base are left to the review to merge.
 - **Shape, checks and publish:** the board's settings choose how a card joins the base — one squashed commit (default),
   a merge commit, or its own commits rebased onto it — the checks run in the card's worktree before landing (the first
   that fails stops it with its output), and whether the base is left local or pushed. A push that fails leaves the card

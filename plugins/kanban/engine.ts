@@ -27,6 +27,7 @@ import {
 	baseCommitOf,
 	ensureWorktree,
 	landCardWork,
+	openPullRequest,
 	type Run,
 	repoOf,
 	runChecks,
@@ -503,6 +504,18 @@ async function followReviews(
 ): Promise<void> {
 	const reviews = await store.reviews({}, ctx);
 	for (const review of reviews) {
+		// A card that left Review was settled by moving it: the request no longer asks anything, so its row goes.
+		const moved = await store.card({ board: review.board, card: review.card }, ctx);
+		const boardNow = await store.board({ board: review.board }, ctx);
+		if (
+			moved === null ||
+			boardNow === null ||
+			stageOf(boardNow.statuses, moved.body.status) !== "review" ||
+			moved.body.archived
+		) {
+			await store.removeReview({ board: review.board, card: review.card }, ctx);
+			continue;
+		}
 		const ref = await ctx.get(RequestOutcomeOf, { request: review.request as never });
 		const outcome = await until(ref.outcome, () => true, ctx);
 		if (outcome.kind === "open" || outcome.kind === "gone") continue;
@@ -514,6 +527,38 @@ async function followReviews(
 			const answer = outcome.result as { land: true } | { land: false; text: string };
 			if (answer.land) {
 				try {
+					// A board that publishes pull requests pushes the branch and opens one instead of moving the base; the
+					// card goes to Done with the address, because the card's work has left its hands.
+					if (board.config.publish === "pr") {
+						const location = await projectLocation(board.workspace, ctx);
+						if (location === null) throw new Error("The project has no folder in its Session defaults.");
+						const run = await runOn(things, keep, board.workspace, location.machine, ctx);
+						const repo = await repoOf(run, location.folder);
+						if (repo === undefined) throw new Error("The project folder is not in a Git repository.");
+						const base = await baseBranch(run, repo, board.config.base);
+						const url = await openPullRequest(run, repo, {
+							branch: row.body.branch,
+							base,
+							title: `Land #${row.body.number} ${row.body.title}`,
+							body: `Landed from the board's Review: card #${row.body.number}.`,
+						});
+						const done = board.statuses.find((status) => status.stage === "done");
+						await store.putCard(
+							{
+								board: review.board,
+								card: review.card,
+								body: {
+									...row.body,
+									status: done?.id ?? row.body.status,
+									progress: `PR ${url}`,
+									problem: null,
+									updatedAt: Date.now() as never,
+								},
+							},
+							ctx,
+						);
+						continue;
+					}
 					const landed = await landCard(things, keep, board, row, ctx);
 					await store.putCard({ board: review.board, card: review.card, body: landed }, ctx);
 				} catch (error) {

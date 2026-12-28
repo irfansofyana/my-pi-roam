@@ -324,3 +324,29 @@ export async function runChecks(run: Run, cwd: string, checks: readonly string[]
 		}
 	}
 }
+
+/**
+ * Opens a pull request for the card's branch with `gh`, answering its address. Used instead of landing when the board
+ * publishes pull requests: the branch is pushed and the base is left for the review to merge.
+ */
+export async function openPullRequest(
+	run: Run,
+	repo: Repo,
+	pr: { branch: string; base: string; title: string; body: string },
+): Promise<string> {
+	const pushed = await run(["git", "push", "--quiet", "-u", "origin", pr.branch], { cwd: repo.top, timeout: 120_000 });
+	if (pushed.code !== 0) throw new Error(resultText(pushed) || `Could not push ${pr.branch}.`);
+	const created = await run(
+		["gh", "pr", "create", "--head", pr.branch, "--base", pr.base, "--title", pr.title, "--body", pr.body],
+		{ cwd: repo.top, timeout: 120_000 },
+	);
+	if (created.code !== 0) throw new Error(resultText(created) || "Could not open the pull request.");
+	const url = created.out
+		.trim()
+		.split("\n")
+		.map((line) => line.trim())
+		.reverse()
+		.find((line) => line.startsWith("http"));
+	if (url === undefined) throw new Error("The pull request opened, but its address was not printed.");
+	return url;
+}

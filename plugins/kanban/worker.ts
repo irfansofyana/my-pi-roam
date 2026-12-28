@@ -207,6 +207,33 @@ function comment() {
 	});
 }
 
+/** `note`: a note on one line of the card's diff, kept with the card's comments. */
+function note() {
+	return defineTool({
+		name: "note",
+		description: `Puts a note on a file's line for a person reviewing the card, kept with its comments as \`path:line — text\` (${BOARD_FROM}). Answers \`{}\`.`,
+		parameters: obj({
+			...BOARD_ARG,
+			card: CardId,
+			path: str({ min: 1, max: 2_000 }),
+			line: int({ min: 1 }),
+			text: str({ min: 1, max: 4_000 }),
+		}),
+		structuredOutputSchema: obj({}),
+		execute: async ({ board, card, path, line, text }, _api, context) => {
+			await chord(
+				async (ctx) =>
+					(await getThingWith(BoardKind, board, "write", ctx)).comment(
+						{ card, text: `${path}:${line} — ${text}` },
+						ctx,
+					),
+				context,
+			);
+			return answered({});
+		},
+	});
+}
+
 /** `progress`: one short line from the card's own agent. */
 function progress() {
 	return defineTool({
@@ -347,6 +374,7 @@ export default defineFacet((_host, self) => {
 			edit(),
 			move(),
 			comment(),
+			note(),
 			progress(),
 			block(),
 			start(),

@@ -108,3 +108,25 @@ it("installs progress/block but refuses them when the session does not own the c
 	assert.equal(result.status, "done");
 	assert.match(resultsText(), /own agent/);
 });
+
+it("puts a note on a file's line as a comment a person reads", async () => {
+	h.respond([
+		fauxAssistantMessage(
+			[
+				fauxToolCall("codemode", {
+					code:
+						'const { board } = await tools.kanban__board__make({ name: "Notes" }); ' +
+						'const card = await tools.kanban__board__create({ board, title: "With notes" }); ' +
+						'await tools.kanban__board__note({ board, card: card.id, path: "src/app.ts", line: 12, text: "this leaks the key" }); ' +
+						"const read = await tools.kanban__board__card({ board, card: card.id }); " +
+						"return { text: read.comments[0].text };",
+				}),
+			],
+			{ stopReason: "toolUse" },
+		),
+		fauxAssistantMessage([fauxText("Noted.")]),
+	]);
+	const result = await h.ask("Note what is wrong on line 12.", context);
+	assert.equal(result.status, "done");
+	assert.match(resultsText(), /src\/app\.ts:12 — this leaks the key/);
+});

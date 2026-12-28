@@ -61,6 +61,7 @@ export const messages = kanbanPlugin.messages({
 		publish: "After landing",
 		publishLocal: "Keep it local",
 		publishPush: "Push the base",
+		publishPr: "Open a pull request",
 		checks: "Checks before landing",
 		checksHint: "One command per line; the first that fails stops the landing.",
 		changesShow: "Show changes",
