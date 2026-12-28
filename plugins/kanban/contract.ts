@@ -236,6 +236,8 @@ export const CARD_COMMENT_MAX = 8_000;
 
 /** The most labels a card may carry. */
 export const CARD_LABELS_MAX = 20;
+/** How many sessions a card keeps to archive; past it the oldest are left where they are. */
+export const OLD_SESSIONS_MAX = 20;
 
 /** The most comments a card may hold. */
 export const CARD_COMMENTS_MAX = 200;
@@ -266,6 +268,49 @@ export type Comment = Static<typeof Comment>;
 
 /** A card as the board and its tools read it. */
 export const Card = obj({
+	id: CardId,
+	/** Its number on the board: how people name it. */
+	number: int({ min: 1 }),
+	title: str({ min: 1, max: CARD_TITLE_MAX }),
+	description: str({ max: CARD_DESCRIPTION_MAX }),
+	/** The id of its column. */
+	status: StatusId,
+	/** Its place in the column, ascending. */
+	order: int({ min: 0 }),
+	labels: arr(Label, { max: CARD_LABELS_MAX }),
+	/** Cards on this board that must reach Done first. */
+	blockedBy: arr(CardId, { max: 50 }),
+	archived: bool(),
+	author: Author,
+	createdAt: EpochMs,
+	updatedAt: EpochMs,
+	/** Who works the card: an agent in its own session/worktree, or the responsible person. */
+	worker: oneOf("agent", "person"),
+	/** The person who answers for the card; null when none was resolved. */
+	responsible: nullable(Someone),
+	/** Its agent's session once started. */
+	session: nullable(SessionId),
+	/** Sessions it let go of (stopped, or out of reach): archived once a new one has its work. */
+	oldSessions: opt(arr(SessionId, { max: OLD_SESSIONS_MAX })),
+	branch: str({ max: 500 }),
+	worktree: str({ max: 2_000 }),
+	baseCommit: str({ max: 80 }),
+	/** The unfinished server job, if any. */
+	job: nullable(Job),
+	/** What failed, in words a person can act on. */
+	problem: nullable(str({ max: 4_000 })),
+	/** One short line from the working agent. */
+	progress: str({ max: 200 }),
+	/** When `progress` last moved: what tells a quiet card from a busy one. */
+	progressAt: nullable(EpochMs),
+	/** Automatically start this card once room exists and its blockers are Done. */
+	autoStart: bool(),
+	comments: arr(Comment, { max: CARD_COMMENTS_MAX }),
+	finishSummary: opt(str({ max: 20_000 })),
+});
+
+/** A card as version 2 of the store's `cards` table wrote it: no `oldSessions`. Frozen for the table's history. */
+export const CardV2 = obj({
 	id: CardId,
 	/** Its number on the board: how people name it. */
 	number: int({ min: 1 }),

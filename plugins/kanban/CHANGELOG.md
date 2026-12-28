@@ -18,6 +18,7 @@
   the app's lists use the same words. The panel opens over the columns, beside them in a wide pane, and instead of them
   on a phone.
 - A card's session in Threads shows the card's state, linked to the card, instead of repeating its title.
+- Starting a stopped card again archives the session it had, once the new one has the work.
 - An agent's assignment now tells it to report progress, commit, and call `ready` (or `finish`).
 
 ### Fixed

@@ -8,11 +8,13 @@ import {
 	idOf,
 	type PiRoamPrincipal,
 	type Reference,
+	type SessionId,
 	sessionOf,
 	sleep,
 	ThingsList,
 	until,
 	uuidv7,
+	Workspace,
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -36,7 +38,15 @@ import {
 	worktreePath,
 } from "./git.ts";
 import { kanbanPlugin } from "./plugin.ts";
-import { orderAtEnd, roomForComments, stageOf, stewardBrief, stewardNeeds, unfinishedBlockers } from "./rules.ts";
+import {
+	letGo,
+	orderAtEnd,
+	roomForComments,
+	stageOf,
+	stewardBrief,
+	stewardNeeds,
+	unfinishedBlockers,
+} from "./rules.ts";
 import { KanbanStore, type Store, type StoredBoard, type StoredCard } from "./store.ts";
 
 const POLL_MS = (): number => Number(process.env.KANBAN_POLL_MS || 1_500);
@@ -216,8 +226,14 @@ async function advanceStart(
 					ctx,
 				);
 				session = sessionOf(made.workspace);
-			}
-			await next({ session }, "assigning");
+				try {
+					await next({ session }, "assigning");
+				} catch (error) {
+					// Stopped while the session was being made: no card has it, so it is put away rather than left behind.
+					await archiveSession(session, ctx);
+					throw error;
+				}
+			} else await next({ session }, "assigning");
 		}
 		if (card.job?.step === "assigning" && card.session !== null) {
 			const control = await ctx.get(SessionControl, { session: card.session });
@@ -236,12 +252,14 @@ async function advanceStart(
 			} catch (error) {
 				// A session that cannot be reached (it ended, it was deleted) is let go, so the next Retry makes a new
 				// one instead of failing at the same place forever.
-				await next({ session: null }, "session");
+				await next({ session: null, oldSessions: letGo(card) }, "session");
 				throw error;
 			} finally {
 				control.release();
 			}
-			await next({ progress: "Running", progressAt: Date.now() as never, problem: null }, null);
+			// The new session has the work: the ones before it leave the lists of open sessions, and stay in Archive.
+			for (const old of card.oldSessions ?? []) if (old !== card.session) await archiveSession(old, ctx);
+			await next({ progress: "Running", progressAt: Date.now() as never, problem: null, oldSessions: [] }, null);
 		}
 	} catch (error) {
 		if (error instanceof JobEnded) return;
@@ -315,6 +333,27 @@ async function advanceFinish(
 		);
 	} catch (error) {
 		await fail(store, row, error, ctx);
+	}
+}
+
+/** Archives `session` where it lives. One that is gone already, or can't be archived, never holds its card up. */
+async function archiveSession(session: SessionId, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+	try {
+		const own = await ctx.get(Workspace, { workspace: session });
+		try {
+			const { parent } = own.info.value;
+			if (parent === null) return;
+			const above = await ctx.get(Workspace, { workspace: parent });
+			try {
+				await withTicks(above, "move")?.archiveWorkspace({ workspace: session, archived: true }, ctx);
+			} finally {
+				above.release();
+			}
+		} finally {
+			own.release();
+		}
+	} catch {
+		// Tidying only: the card's own work goes on.
 	}
 }
 

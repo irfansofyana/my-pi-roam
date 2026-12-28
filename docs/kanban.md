@@ -50,6 +50,9 @@ reads it at its next step.
   runs setup commands, creates an ordinary card session in a `SessionWorkspace`, and sends the assignment to it.
 - Start jobs are persisted step by step (`queued → worktree → setup → session → assigning`) so the engine can resume
   after restart. Capacity is bounded by `atOnce`; Backlog cards with `autoStart` queue in column/card order.
+- **Restarts:** a card remembers the sessions it let go of (`oldSessions`). When a new session has taken the assignment,
+  they are archived, so one card shows one open session; they stay readable under Archive. Stop alone archives nothing,
+  and Retry keeps using the session a failed card still has.
 - Worker tools for the card's own session: `progress`, `block`, `ready`, `finish`.
 - `ready` checks ownership and Working stage, records summary/tests, raises `kanban.review`, and moves the card to
   Review. `finish` refuses uncommitted/unlanded work, then cleans the worktree/branch, records the summary and moves

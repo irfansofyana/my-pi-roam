@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
+import { ArchivedList, BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { person, type TestServer, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { BoardKind, type Card } from "../contract.ts";
@@ -97,4 +97,53 @@ it("starts a card in a worktree and session of its own, shows its changes and la
 	assert.equal(landed.status, "done");
 	assert.equal(landed.worktree, "");
 	assert.equal(await readFile(join(repo, "limiter.txt"), "utf8"), "sixty a minute\n");
+});
+
+// A session takes its assignment only once its worker runs, and Pi Roam starts workers with flags of its own Node.
+const NO_WORKERS =
+	Number(process.versions.node.split(".")[0]) < 26 ? "agent workers need Node 26, as Pi Roam installs it" : false;
+
+it("archives a stopped card's session once a new one has its work", { skip: NO_WORKERS }, async () => {
+	const store = await thingsStore(t.host, context);
+	const ann = await person(t, { name: "Bea", in: [store.pi], role: "editor" }, context);
+	const client = await t.client(ann, context);
+	const by = { kind: "person", person: ann.person } as const;
+	const project = await store.makeWorkspace(
+		{ kind: Project.name, name: "Restarts", workspace: store.pi, input: { folder: repo }, by },
+		context,
+	);
+	const board = await store.make({ kind: BoardKind.name, name: "Board", workspace: project, input: {}, by }, context);
+	const ref = await client.get(BoardKind.contract, { workspace: project, thing: board }, context);
+	const { id } = await ref.create!({ title: "Restarted" }, context);
+	/** The card once its start job is through, its session one of `not`'s none. */
+	const running = async (not?: string): Promise<Card> => {
+		let found: Card | undefined;
+		await until(
+			ref.cards!,
+			(cards) => {
+				found = cards.find((card) => card.id === id);
+				return found !== undefined && found.session !== null && found.session !== not && found.job === null;
+			},
+			context,
+		);
+		return found!;
+	};
+	/** The sessions in the project's archive, once `count` are there. */
+	const archived = async (screen: string, count: number): Promise<readonly string[]> => {
+		const list = await client.get(ArchivedList, { workspace: project, screen }, context);
+		try {
+			return (await until(list.list, ({ rows }) => rows.length >= count, context)).rows.map((row) => row.workspace);
+		} finally {
+			list.release();
+		}
+	};
+	await ref.start!({ card: id }, context);
+	const first = (await running()).session!;
+	const stopped = await ref.stop!({ card: id }, context);
+	assert.deepEqual(stopped.oldSessions, [first]);
+	assert.deepEqual(await archived("stopped", 0), [], "a stopped card's session stays readable until it restarts");
+	await ref.start!({ card: id }, context);
+	const again = await running(first);
+	assert.deepEqual(again.oldSessions, []);
+	assert.deepEqual(await archived("restarted", 1), [first], "the old session alone, not the new one");
 });

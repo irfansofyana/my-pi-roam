@@ -36,6 +36,7 @@ import {
 	cleanLabels,
 	dependencyGraph,
 	hasCycle,
+	letGo,
 	orderAtEnd,
 	roomForComments,
 	stageOf,
@@ -364,6 +365,7 @@ export default defineFacet((host, self) => {
 							// The session is let go with the stop: a stopped card must not hold a place in the board's
 							// capacity forever. Starting again makes or assigns one as usual.
 							session: null,
+							oldSessions: letGo(before),
 							autoStart: false,
 							problem: null,
 							progress: "Stopped",

@@ -1,7 +1,14 @@
 // Pure rules shared by the Kanban plugin's server, worker and page: reading a card's stage, finding unfinished
 // blockers, detecting dependency cycles and normalising labels.
 
-import { CARD_COMMENT_MAX, CARD_COMMENTS_MAX, type Card, type Stage, type Status } from "./contract.ts";
+import {
+	CARD_COMMENT_MAX,
+	CARD_COMMENTS_MAX,
+	type Card,
+	OLD_SESSIONS_MAX,
+	type Stage,
+	type Status,
+} from "./contract.ts";
 
 /** How long a working card may go without a progress line before a person is told it has gone quiet. */
 export const QUIET_MS = 15 * 60_000;
@@ -103,6 +110,14 @@ export function orderAtEnd(cards: readonly Card[], status: string): number {
 	return (
 		cards.filter((card) => card.status === status).reduce((highest, card) => Math.max(highest, card.order), 0) + 1024
 	);
+}
+
+/** The sessions `card` has let go of once it lets go of the one it has too. */
+export function letGo(card: Card): NonNullable<Card["oldSessions"]> {
+	const old = card.oldSessions ?? [];
+	return card.session === null || old.includes(card.session)
+		? [...old]
+		: [...old, card.session].slice(-OLD_SESSIONS_MAX);
 }
 
 /** Card number text for a list of cards: `#4, #7`. */
