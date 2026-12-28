@@ -18,7 +18,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import styles from "./artifacts.module.css";
-import { type PageId, PageKind } from "./contract.ts";
+import { type PageId, PageKind, PageView } from "./contract.ts";
 import { messages } from "./messages.ts";
 
 /** One page as the library lists it. */
@@ -46,22 +46,28 @@ export function LibraryRows({ under, compact = false }: { readonly under: Worksp
 	const [entries, setEntries] = useState<ReadonlyMap<string, Entry>>(new Map());
 	const [query, setQuery] = useState("");
 	const [filter, setFilter] = useState("all");
-	const [target, setTarget] = useState<WorkspaceId>(under);
 	const make = useMakeIn();
 	const action = useAction();
 	const links = useLinks();
 
-	// Global first, then every project the reader is in, by name.
+	// Global is Pi itself, the place whose path holds only itself: its real id (never `""`, which no address segment
+	// takes), then every project the reader is in. Until that id is known, no place and no row is drawn.
+	const known = places.kind === "ready" ? places.rows : [];
+	const root = known.find((row) => row.path.length === 1 && row.path[0]?.workspace === row.workspace);
+	const globalWorkspace: WorkspaceId | undefined = root?.workspace ?? (under === "" ? undefined : under);
 	const listed: readonly Place[] = useMemo(() => {
-		const global: Place = { workspace: under, name: t("globalPlace"), mayMake: true };
-		const rest = places.kind === "ready" ? places.rows : [];
-		return [
-			global,
-			...rest
-				.filter((row) => row.workspace !== under)
-				.map((row) => ({ workspace: row.workspace, name: row.name, mayMake: row.role !== "viewer" })),
-		];
-	}, [places, under, t]);
+		if (globalWorkspace === undefined) return [];
+		const global: Place = { workspace: globalWorkspace, name: t("globalPlace"), mayMake: root?.role !== "viewer" };
+		const rest = known
+			.filter((row) => row.workspace !== globalWorkspace)
+			.map((row) => ({ workspace: row.workspace, name: row.name, mayMake: row.role !== "viewer" }));
+		return [global, ...rest];
+	}, [known, globalWorkspace, root, t]);
+	// New asks for a place; it starts at Global and falls back there when the choice is gone.
+	const [asked, setAsked] = useState<WorkspaceId | undefined>(undefined);
+	const target: WorkspaceId | undefined = listed.some((place) => place.workspace === asked)
+		? (asked as WorkspaceId)
+		: globalWorkspace;
 
 	const report = useCallback((entry: Entry) => {
 		setEntries((now) => {
@@ -113,21 +119,22 @@ export function LibraryRows({ under, compact = false }: { readonly under: Worksp
 				>
 					<option value="all">{t("everyPlace")}</option>
 					<option value="shared">{t("sharedOnly")}</option>
+					<option value={t("globalPlace")}>{t("globalPlace")}</option>
 					{listed
-						.filter((place) => place.workspace !== under)
+						.filter((place) => place.workspace !== globalWorkspace && place.workspace !== under)
 						.map((place) => (
 							<option key={place.workspace} value={place.name}>
 								{place.name}
 							</option>
 						))}
 				</select>
-				{compact ? null : (
+				{compact || target === undefined ? null : (
 					<>
 						<select
 							className={styles.placeFilter}
 							aria-label={t("newIn")}
 							value={target}
-							onChange={(event) => setTarget(event.target.value as WorkspaceId)}
+							onChange={(event) => setAsked(event.target.value as WorkspaceId)}
 							data-artifacts-new-in=""
 						>
 							{listed
@@ -148,7 +155,10 @@ export function LibraryRows({ under, compact = false }: { readonly under: Worksp
 									make(target, PageKind, { name: t("newPageName"), input: { source: "" } }, ctx),
 								);
 								if (done.kind === "done")
-									links.open({ kind: "thing", workspace: target, thing: done.value.thing as PageId });
+									links.open(
+										{ kind: "thing", workspace: target, thing: done.value.thing as PageId },
+										{ kind: "view", view: PageView },
+									);
 							}}
 						>
 							{t("newPage")}
@@ -167,7 +177,10 @@ export function LibraryRows({ under, compact = false }: { readonly under: Worksp
 							<a
 								className={styles.row}
 								data-artifacts-library-row=""
-								href={links.href({ kind: "thing", workspace: entry.workspace, thing: entry.page })}
+								href={links.href(
+									{ kind: "thing", workspace: entry.workspace, thing: entry.page },
+									{ kind: "view", view: PageView },
+								)}
 							>
 								<DescriptionIcon />
 								<span className={styles.rowName}>{entry.name}</span>
@@ -207,9 +220,11 @@ function PlacePages({
 }) {
 	const things = useThings(place.workspace, { kind: PageKind });
 	if (things.kind !== "ready") return null;
+	// A place's list also carries the pages coming down to it from above; each row belongs to the place it lives in.
+	const here = things.rows.filter((row) => row.from === null || row.from === place.workspace);
 	return (
 		<>
-			{things.rows.map((row) => (
+			{here.map((row) => (
 				<PageStats
 					key={row.thing}
 					page={row.thing as PageId}

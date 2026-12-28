@@ -4,7 +4,7 @@
 
 import { type Caller, callerKeyOf, defineFacet } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
-import { PageKind, REVISIONS_MAX } from "./contract.ts";
+import { PageKind, PageView, REVISIONS_MAX } from "./contract.ts";
 import { ArtifactsStore, serveStore } from "./store.ts";
 
 export default defineFacet((host) => {
@@ -35,12 +35,13 @@ export default defineFacet((host) => {
 				shareState: (_args, ctx) => store.shareState({ page: thing }, ctx),
 			};
 		},
-		/** A new page: its first revision, before the commit that makes the thing. */
+		/** A new page: its first revision, before the commit that makes the thing, and its own view as its opens-with. */
 		making: async ({ thing, input }, ctx) => {
 			await (await ctx.get(ArtifactsStore, {})).write(
 				{ page: thing, source: input.source ?? "", author: authorOf(ctx.principal) },
 				ctx,
 			);
+			return { view: PageView };
 		},
 		/** Its revisions go with it. The things layer may run this again; `clear` is safe to repeat. */
 		deleted: async (thing, ctx) => {
