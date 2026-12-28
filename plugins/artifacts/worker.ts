@@ -48,13 +48,14 @@ export const PAGE_GUIDE = [
 	`Make one with \`artifacts__page__make\`, then show it beside the chat with \`${OPEN}({ thing: page })\`: the ` +
 		"person sees nothing until you do.",
 	"A Markdown page is one live text: headings, lists, tables, links, code blocks, TeX formulas and ```mermaid diagrams " +
-		"are drawn; raw HTML shows as text. Change it with `edit` (exact replacements), which merges with what the person " +
+		"are drawn, and of raw HTML only plain formatting such as `<b>`, `<kbd>` or `<details>`. Change it with `edit` (exact replacements), which merges with what the person " +
 		"types meanwhile. `write` replaces the whole source: pass `expectedVersion` from your last `read`, so only what you " +
-		"changed is applied.",
+		"changed is applied. You are not told when the person edits a page: `read` it before you build on what it says.",
 	"An HTML page is one self-contained document in a sandboxed frame with no network: inline every style and script, " +
 		"draw charts with SVG or canvas, embed images as `data:`. A CDN script, web font, remote image or fetch is blocked. " +
 		"When an answer lists `blocked` addresses, inline or remove them. A form runs your own submit handler and " +
-		"sends nothing, a link opens once the person agrees, and `localStorage` throws. A stale `expectedVersion` is refused: read again.",
+		"sends nothing, a link opens once the person agrees, a download the page starts is blocked, and `localStorage` " +
+		"throws. A stale `expectedVersion` is refused: read again.",
 	"Keep a page lean: CSS and SVG before images, no embedded photos, data summarized rather than inlined, because a " +
 		"styled page costs output tokens like any other answer. Update the page you made rather than making another.",
 ].join("\n");
@@ -63,6 +64,12 @@ export const PAGE_GUIDE = [
 function blockedIn(source: string, format: PageFormat): { blocked?: string[] } {
 	const blocked = format === "html" ? outsideAddresses(source) : [];
 	return blocked.length === 0 ? {} : { blocked };
+}
+
+/** The page a make answered, for its card in the chat. */
+function pageOf(answer: unknown): { page?: string } {
+	const page = (answer as { page?: unknown } | undefined)?.page;
+	return typeof page === "string" ? { page } : {};
 }
 
 /** What a save answers: its version, and the outside addresses its frame will block. */
@@ -97,6 +104,7 @@ function make(here: SessionObjects["here"]) {
 			source: opt(PageSource),
 		}),
 		structuredOutputSchema: obj({ page: PageId, blocked: opt(arr(str())) }),
+		subject: ({ name }, outcome) => ({ ...pageOf(outcome?.structuredOutput), name }),
 		execute: async ({ workspace, name, source = "", format: asked }, _api, context) => {
 			const format = asked ?? (looksLikeHtml(source) ? "html" : "markdown");
 			const input = { source, format };
@@ -167,6 +175,7 @@ function edit() {
 			"when an HTML page asks for outside addresses.",
 		parameters: obj({ page: PageId, edits: PageEdits }),
 		structuredOutputSchema: Saved,
+		subject: ({ page }) => ({ page }),
 		execute: async ({ page, edits }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
@@ -189,6 +198,7 @@ function write() {
 			"refuses a stale save. Answers `{ version }`, with `blocked` when an HTML page asks for outside addresses.",
 		parameters: obj({ page: PageId, source: PageSource, expectedVersion: opt(int({ min: 1 })) }),
 		structuredOutputSchema: Saved,
+		subject: ({ page }) => ({ page }),
 		execute: async ({ page, source, expectedVersion }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
@@ -226,6 +236,7 @@ function restore() {
 		description: `Makes one of a page's earlier revisions current again, written as a new one (${PAGE_FROM}). Answers \`{ version }\`.`,
 		parameters: obj({ page: PageId, version: int({ min: 1 }) }),
 		structuredOutputSchema: obj({ version: int({ min: 1 }) }),
+		subject: ({ page }) => ({ page }),
 		execute: async ({ page, version }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {

@@ -1,9 +1,11 @@
 // The Artifacts store on the server (`ArtifactsStore`): each page's revisions, keyed by its thing id, the newest kept
-// last. A revision is written once and never changed; the oldest is dropped past `REVISIONS_MAX`. All of it lives as
+// last. A revision is written once and never changed; the server says which go (`drop`). All of it lives as
 // long as the thing (the kind's `deleted` clears it). It checks no caller: the things layer admits them.
 
 import { randomBytes } from "node:crypto";
 import {
+	and,
+	arr,
 	bool,
 	EpochMs,
 	epochNow,
@@ -25,7 +27,6 @@ import {
 	PageId,
 	PageSource,
 	PageStats,
-	REVISIONS_MAX,
 	RevisionRow,
 	SharePin,
 	SharePublished,
@@ -65,6 +66,8 @@ export const ArtifactsStore = artifactsPlugin.local("store", {
 		),
 		/** Page `page`'s revisions, the newest first. */
 		revisions: queries(RevisionRow, { ofPage: obj({ page: PageId }) }),
+		/** Drops revisions `versions` of page `page`. Safe to repeat. */
+		drop: method(obj({ page: PageId, versions: arr(int({ min: 1 })) })),
 		/** Makes revision `version` of page `page` current, written as a new revision. */
 		restore: method(
 			obj({ page: PageId, version: int({ min: 1 }), author: str() }),
@@ -78,7 +81,7 @@ export const ArtifactsStore = artifactsPlugin.local("store", {
 		unpublish: method(obj({ page: PageId })),
 		/** Page `page`'s share state. */
 		shareState: method(obj({ page: PageId }), ShareState),
-		/** The page a slug names, if any: what the shared route resolves. */
+		/** The page a slug names while it is shared: what the shared route resolves. */
 		bySlug: queries(ShareRow, { one: obj({ slug: str() }) }),
 	},
 });
@@ -151,9 +154,6 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					checkSize(source);
 					const version = current + 1;
 					tx.put(revisions, { page, version, source, writtenAt: epochNow(), author });
-					// One row at a time: each write adds one, so at most one falls past the bound.
-					const drop = version - REVISIONS_MAX;
-					if (drop >= 1) tx.delete(revisions, { page, version: drop });
 					return { version };
 				}, ctx),
 			revisions: self.queries(
@@ -164,6 +164,11 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				},
 				{ ofPage: ({ page }: { page: PageId }) => newestFirst(page) },
 			),
+			drop: ({ page, versions }, ctx) =>
+				self.tx(async (tx) => {
+					for (const version of versions) tx.delete(revisions, { page, version });
+					return null;
+				}, ctx),
 			publish: async ({ page, pin }, ctx) => {
 				const pinned = pin ?? "latest";
 				if (pinned !== "latest") {
@@ -194,7 +199,10 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			bySlug: self.queries(
 				share,
 				{ map: ({ page, slug, pin }) => ({ page, slug, pin }), reads: ["page", "slug", "pin"] },
-				{ one: ({ slug }: { slug: string }) => query(Share).where((row) => eq(row.slug, slug)) },
+				{
+					one: ({ slug }: { slug: string }) =>
+						query(Share).where((row) => and(eq(row.slug, slug), eq(row.on, true))),
+				},
 			),
 			// Written as the caller's own save: who restored it, not who wrote it first.
 			restore: ({ page, version, author }, ctx) =>
@@ -210,8 +218,6 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						writtenAt: epochNow(),
 						author,
 					});
-					const drop = next - REVISIONS_MAX;
-					if (drop >= 1) tx.delete(revisions, { page, version: drop });
 					return { version: next };
 				}, ctx),
 			// A transaction holds one table: each delete is one of its own.

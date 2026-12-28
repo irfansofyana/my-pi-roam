@@ -1,8 +1,9 @@
 // The page kind on the server: its source starts from the make's input, each save writes a revision, a stale save is
-// refused with the current version named, a source over the cap is refused, and only the newest 20 revisions stay.
+// refused with the current version named, a source over the cap is refused, and 20 revisions stay.
 
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { type KindServer, kindServer } from "@earendil-works/pi-roam/v1/testing";
@@ -84,16 +85,17 @@ describe("page source", () => {
 		});
 	});
 
-	it("keeps the newest revisions only", async () => {
+	it("keeps 20 revisions: the first, the newest, and steps between", async () => {
 		const ann = await k.person("Ann");
 		const page = await k.thingIn(k.pi, "Week", { source: "<h1>0</h1>", format: "html" });
 		await k.role(k.pi, page, { kind: "person", person: ann.person }, "participant");
 		await k.holding(ann, k.pi, page, async (ref, ctx) => {
-			for (let n = 1; n <= REVISIONS_MAX; n += 1) await ref.writeSource!({ source: `<h1>${n}</h1>` }, ctx);
-			const list = await ref.revisions!({}, ctx);
-			assert.equal(list.length, REVISIONS_MAX);
-			assert.equal(list[0]?.version, REVISIONS_MAX + 1);
-			assert.equal(list.at(-1)?.version, 2);
+			for (let n = 1; n <= REVISIONS_MAX + 5; n += 1) await ref.writeSource!({ source: `<h1>${n}</h1>` }, ctx);
+			const versions = (await ref.revisions!({}, ctx)).map((row) => row.version);
+			assert.equal(versions.length, REVISIONS_MAX);
+			assert.deepEqual(versions.slice(0, 5), [26, 25, 24, 23, 22]);
+			assert.equal(versions.at(-1), 1);
+			assert.equal((await ref.readSource!({ version: 1 }, ctx)).source, "<h1>0</h1>");
 		});
 	});
 });
@@ -131,6 +133,42 @@ describe("a Markdown page", () => {
 			await assert.rejects(ref.tick!({ line: 0, text: "- [ ] three", done: true }, ctx), /no such task/);
 			assert.deepEqual(await ref.keep!({}, ctx), { version: 2 });
 			assert.equal((await ref.readSource!({}, ctx)).source, "- [x] one\n- [x] two");
+		});
+	});
+
+	it("keeps every one of many edits made at once, no version twice", async () => {
+		const ann = await k.person("Ann");
+		const words = ["a", "b", "c", "d", "e", "f"];
+		for (const format of ["markdown", "html"] as const) {
+			const page = await k.thingIn(k.pi, "Plan", { source: words.map((w) => `<${w}>`).join("\n"), format });
+			await k.holding(ann, k.pi, page, async (ref, ctx) => {
+				await Promise.all(words.map((w) => ref.edit!({ edits: [{ old: `<${w}>`, new: `${w} done` }] }, ctx)));
+				const now = await ref.readSource!({}, ctx);
+				assert.equal(now.source, words.map((w) => `${w} done`).join("\n"));
+				const sources = new Set<string>();
+				for (const { version } of await ref.revisions!({}, ctx))
+					sources.add((await ref.readSource!({ version }, ctx)).source);
+				assert.equal(sources.size, now.version);
+			});
+		}
+	});
+
+	it("keeps a version once the person is gone without a word, as theirs", async () => {
+		const ann = await k.person("Ann");
+		const bob = await k.person("Bob");
+		const page = await k.thingIn(k.pi, "Plan", { source: "- [ ] one" });
+		for (const one of [ann, bob]) await k.role(k.pi, page, { kind: "person", person: one.person }, "participant");
+		await k.holding(bob, k.pi, page, async (watching, watchingCtx) => {
+			await k.holding(ann, k.pi, page, async (ref, ctx) => {
+				await ref.tick!({ line: 0, text: "- [ ] one", done: true }, ctx);
+			});
+			let rows = await watching.revisions!({}, watchingCtx);
+			for (let tries = 0; tries < 50 && rows.length < 2; tries += 1) {
+				await wait(20);
+				rows = await watching.revisions!({}, watchingCtx);
+			}
+			assert.equal(rows[0]?.version, 2);
+			assert.match(rows[0]!.author, new RegExp(ann.person));
 		});
 	});
 

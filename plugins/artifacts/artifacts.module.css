@@ -293,3 +293,11 @@
 	text-decoration: none;
 	color: inherit;
 }
+
+/* A tool call's page in the chat's steps: its name and Open. */
+.cardPage {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}

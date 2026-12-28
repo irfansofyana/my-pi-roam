@@ -159,6 +159,28 @@ describe("artifacts in a browser", { skip, timeout: 60_000 }, () => {
 		assert.deepEqual(p.browser.errors, []);
 	});
 
+	it("has a version of what was typed when the page is loaded again without Done", async () => {
+		const page = await made("Reloaded", "# Reloaded\n\nStart\n");
+		await p.open(pane(page));
+		await p.browser.wait(`(${text("[data-artifacts-markdown]")}).includes("Start")`);
+		await p.browser.click("[data-artifacts-markdown] p");
+		await typed("Typed. ");
+		await wait(500);
+		await p.open(`/w/${pi}?app=artifacts.library`);
+		const row = `[...document.querySelectorAll('[data-artifacts-library-row]')].find((one) => one.textContent.startsWith("Reloaded"))`;
+		await p.browser.wait(`${row}?.textContent.includes("v2")`);
+		assert.deepEqual(p.browser.errors, []);
+	});
+
+	it("makes a page beside the chat in that session, where the agent finds it", async () => {
+		await p.open(`${session}/-/~side/artifacts.pane?app=pi.coding.app`);
+		await p.browser.wait("document.querySelector('[data-artifacts-picker-new]') !== null");
+		await p.browser.click("[data-artifacts-picker-new]");
+		await p.browser.wait("document.querySelector('[data-artifacts-side-page]') !== null");
+		assert.match(await agent("return await tools.artifacts__page__list({});"), /Untitled page/);
+		assert.deepEqual(p.browser.errors, []);
+	});
+
 	it("opens the editor where a long page is pressed, ready to type", async () => {
 		const paragraphs = Array.from(
 			{ length: 80 },

@@ -4,19 +4,19 @@ Pages an agent and a person write together: opened beside the chat, edited in pl
 
 ## Two kinds of page
 
-- **Markdown**, the default: a live document. Press on its text, or Edit, and type from there; there is no Save. A task's checkbox ticks it in the source. The agent and everyone who has the page open work on the same text at once, so neither overwrites the other. In a wide view the rendered page stands beside the editor. Leaving the editor (Done, or another view), or the page after ticking a task, keeps a version.
-- **HTML**, for what Markdown can't do (a chart, a small tool): one self-contained document drawn in a sandboxed frame. Edit shows its source; Save writes a version, refused when the page moved on meanwhile. The frame reaches no network: styles, scripts, images and fonts must be in the document. The agent is told which addresses its page asks for that the frame blocks. A form runs the page's own handler and sends nothing. A link shows its whole address over the page, and opens in a new tab once the reader presses Open.
+- **Markdown**, the default: a live document. Press on its text, or Edit, and type from there; there is no Save. A task's checkbox ticks it in the source. The agent and everyone who has the page open work on the same text at once, so neither overwrites the other. In a wide view the rendered page stands beside the editor. Leaving the editor (Done, another view, a closed or reloaded tab), or the page after ticking a task, keeps a version.
+- **HTML**, for what Markdown can't do (a chart, a small tool): one self-contained document drawn in a sandboxed frame. Edit shows its source; Save writes a version, refused when the page moved on meanwhile. The frame reaches no network: styles, scripts, images and fonts must be in the document. The agent is told which addresses its page asks for that the frame blocks. A form runs the page's own handler and sends nothing. A link shows its whole address over the page, and opens in a new tab once the reader presses Open. A download the page itself starts is blocked, because one could carry data out unseen; Download in the header saves the page.
 
 A page made without a format is HTML when its source is a whole HTML document, or a piece of one with no Markdown in it, else Markdown. Pages from before Markdown pages stay HTML.
 
 ## Where pages are
 
-- **Beside the chat:** the pane's `+` menu, Artifact.
+- **Beside the chat:** the pane's `+` menu, Artifact. New page there makes one in the session, where its agent's pages are. An agent's call in the chat's steps names its page, with Open.
 - **The library** (`?app=artifacts.library`, and the coding rail's Projects tab): every page in Global, in projects and in sessions, the newest save first. An agent's page lives in its session unless it is told another place. A page last saved before the library read its rows from the page shows no version until its next save.
 
 ## Versions
 
-The newest 20 are kept. Picking one in the header shows it and changes nothing; "Restore this version" makes it current as a new version. Around an agent's change to a Markdown page, what was there before is kept as a version too.
+20 are kept: the first, the newest few, and past the bound a step inside one author's run of saves goes before anything else, so many small agent edits don't push out what a person wrote. Picking one in the header shows it and changes nothing; "Restore this version" makes it current as a new version. Around an agent's change to a Markdown page, what was there before is kept as a version too, under the name of whoever typed last. One page's saves run one at a time, so edits made at once give no version twice.
 
 ## The agent's tools
 

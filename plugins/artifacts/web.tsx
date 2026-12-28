@@ -13,7 +13,7 @@ import { PAGE_READ } from "./page-body.tsx";
 import { PageScreen, PageViewRoute } from "./page-view.tsx";
 import { ARTIFACTS_RAIL } from "./rail.tsx";
 import { SidePaneView } from "./side-pane.tsx";
-import { MAKE_CARD, WRITE_CARD } from "./tool-cards.tsx";
+import { MAKE_CARD, RESTORE_CARD, WRITE_CARD } from "./tool-cards.tsx";
 
 /** The library's piece of the address: none; it shows the same list wherever it is opened. */
 const LIBRARY_ROUTE: RouteShape<undefined> = {
@@ -60,6 +60,8 @@ export default defineFacet((_host, self) => {
 		}),
 	]);
 	toolCard(self, "artifacts__page__make", MAKE_CARD);
+	toolCard(self, "artifacts__page__edit", WRITE_CARD);
 	toolCard(self, "artifacts__page__write", WRITE_CARD);
+	toolCard(self, "artifacts__page__restore", RESTORE_CARD);
 	self.contribute(Translations, messages.translations);
 });

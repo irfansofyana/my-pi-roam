@@ -7,9 +7,10 @@ Pages an agent and a person write together: Markdown edited live beside the chat
 ## Files
 
 - `contract.ts`, `messages.ts`, `plugin.ts`: the page kind, its methods and ticks, the library's selection, the words.
-- `server.ts`, `store.ts`: the kind served; its revisions, format and share state.
+- `server.ts`, `store.ts`, `thinning.ts`: the kind served; its revisions, format and share state; which revisions go past the bound.
 - `frame.ts`: the route and content policy an HTML page's frame loads from.
 - `worker.ts`: the agent's tools and prompt section.
 - `page-body.tsx`, `markdown-page.tsx`, `page-frame.tsx`: a page's header and body, in the pane (`side-pane.tsx`) and on its own page (`page-view.tsx`).
 - `caret.ts`, `markdown-source.ts`, `task-line.ts`: where a press on the rendered page is in its source, and a task's tick.
+- `tool-cards.tsx`: the agent's calls in the chat, each naming its page.
 - `library.tsx`: the library page and rail section.

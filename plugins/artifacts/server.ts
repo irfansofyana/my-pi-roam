@@ -4,7 +4,8 @@
 // (`making`); its revisions go when the thing goes (`deleted`), its text with the thing.
 //
 // A Markdown page's text is kept as it is typed, and becomes a revision when a person is done, when it is read whole,
-// and on both sides of a save, so what a person typed is in the history before an agent's change lands on it.
+// on both sides of a save, so what a person typed is in the history before an agent's change lands on it, and when the
+// person is gone without a word (a tab closed or loaded again). A page's saves run one at a time (`inTurn`).
 
 import {
 	type Caller,
@@ -28,6 +29,7 @@ import {
 	Http,
 	type HttpRequest,
 	type HttpResponse,
+	ServerRuntime,
 	serveSelections,
 	setRowFacts,
 	Things,
@@ -40,6 +42,7 @@ import { messages } from "./messages.ts";
 import { artifactsPlugin } from "./plugin.ts";
 import { ArtifactsStore, serveStore } from "./store.ts";
 import { ticked } from "./task-line.ts";
+import { thinned } from "./thinning.ts";
 
 /** Every Markdown page's live text, bounded for a person's typing and for a server edit alike. */
 const Text = artifactsPlugin.textServer(PageKind, PageText, { maxLength: MARKDOWN_BYTES_MAX, check: checkMarkdown });
@@ -48,6 +51,26 @@ export default defineFacet((host) => {
 	serveStore(host);
 	serveSelections(host, [AllPages]);
 	serveFrames(host);
+	const inTurn = turns();
+	/** Who typed last in each page whose text has moved since its newest revision. */
+	const typists = new Map<PageId, string>();
+	/** Keeps `page`'s text as a revision, by `by` or whoever typed last, unless it is the newest already. In its turn. */
+	const keepText = async (
+		store: Reference<typeof ArtifactsStore>,
+		text: { read(ctx: Ctx<PiRoamPrincipal>): Promise<{ readonly text: string }> },
+		page: PageId,
+		by: string | undefined,
+		ctx: Ctx<PiRoamPrincipal>,
+	) => {
+		const author = by ?? typists.get(page) ?? UNKNOWN;
+		// Whoever types while this runs is noted anew.
+		typists.delete(page);
+		const { text: source } = await text.read(ctx);
+		const last = await store.read({ page }, ctx);
+		if (last.source === source) return { version: last.version, source, wrote: false };
+		const { version } = await store.write({ page, source, author }, ctx);
+		return { version, source, wrote: true };
+	};
 	thingServer(host, PageKind, {
 		texts: [Text],
 		implement: ({ thing, workspace, caller, self }) => {
@@ -55,30 +78,52 @@ export default defineFacet((host) => {
 			const things = self.get(Things, {});
 			const text = Text.at(self, thing, caller);
 			const author = authorOf(caller);
+			const runtime = self.registry(ServerRuntime);
 			const newest = self.liveQuery(store.revisions.ofPage, { page: thing }, { first: 1 });
 			const formats = self.liveQuery(store.formats.ofPage, { page: thing }, { first: 1 });
-			/** Tells the lists what the page is now. Its own commit after the save, so a failure never undoes one. */
+			/** After a save: drops the revisions past the bound and tells the lists. A failure never undoes the save. */
 			const told = async <T>(done: T, ctx: Ctx<PiRoamPrincipal>): Promise<T> => {
-				await publishFacts(store, things, thing, ctx);
+				await afterSave(store, things, thing, ctx);
 				return done;
 			};
-			/** Keeps the text now as a revision by `by`, if it isn't the newest already. */
-			const kept = async (by: string, ctx: Ctx<PiRoamPrincipal>) => {
-				const { text: source } = await text.read(ctx);
-				const last = await store.read({ page: thing }, ctx);
-				if (last.source === source) return { version: last.version, source, wrote: false };
-				const { version } = await store.write({ page: thing, source, author: by }, ctx);
-				return { version, source, wrote: true };
-			};
+			/** Keeps the text now as a revision, by `by` or whoever typed last, if it isn't the newest already. */
+			const kept = (by: string | undefined, ctx: Ctx<PiRoamPrincipal>) => keepText(store, text, thing, by, ctx);
 			/** Changes a Markdown page's text by `change`, with a revision of the text on both sides of it. */
-			const changed = async (change: () => Promise<unknown>, ctx: Ctx<PiRoamPrincipal>) => {
-				await kept(UNKNOWN, ctx);
-				await change();
-				const { version } = await kept(author, ctx);
-				return told({ version }, ctx);
-			};
+			const changed = (change: () => Promise<unknown>, ctx: Ctx<PiRoamPrincipal>) =>
+				inTurn(thing, async () => {
+					await kept(undefined, ctx);
+					await change();
+					const { version } = await kept(author, ctx);
+					return told({ version }, ctx);
+				});
+			/** Notes that this caller typed: the revision to come is theirs. */
+			const typed = () => typists.set(thing, author);
+			// The caller is gone, by whichever way: what they typed and nobody kept becomes a version.
+			self.open(
+				async () => null,
+				async (_opened, _reason, ctx) => {
+					if (typists.get(thing) !== author) return;
+					try {
+						await runtime.value.host.root(async (root) => {
+							const [kept, lists] = [await root.get(ArtifactsStore, {}), await root.get(Things, {})];
+							await inTurn(thing, () =>
+								Text.writing(thing, "", caller, root, (now) => keepText(kept, now, thing, undefined, root)),
+							);
+							await afterSave(kept, lists, thing, root);
+						}, ctx);
+					} catch (error) {
+						// The text itself is safe: the next read or save makes the version.
+						if (!isChordError(error, "released")) reportError(`artifacts: ${thing} was not kept`, error, ctx);
+					}
+				},
+			);
 			return {
 				...text.members,
+				textEdit: async (batch, ctx) => {
+					const taken = await text.members.textEdit(batch, ctx);
+					typed();
+					return taken;
+				},
 				now: () =>
 					self.derive([newest, formats], ([{ rows }, { rows: format }]) => ({
 						version: rows[0]?.version ?? 1,
@@ -88,8 +133,11 @@ export default defineFacet((host) => {
 					const format = await store.format({ page: thing }, ctx);
 					if (version !== undefined || format === "html")
 						return { ...(await store.read({ page: thing, version }, ctx)), format };
-					const now = await kept(UNKNOWN, ctx);
-					return told({ source: now.source, version: now.version, format }, ctx);
+					return inTurn(thing, async () => {
+						const { source, version, wrote } = await kept(undefined, ctx);
+						const answer = { source, version, format };
+						return wrote ? told(answer, ctx) : answer;
+					});
 				},
 				frame: async ({ version }, ctx) => {
 					if ((await store.format({ page: thing }, ctx)) !== "html")
@@ -101,7 +149,9 @@ export default defineFacet((host) => {
 				stats: (_args, ctx) => store.stats({ page: thing }, ctx),
 				writeSource: async ({ source, expectedVersion }, ctx) => {
 					if ((await store.format({ page: thing }, ctx)) === "html")
-						return told(await store.write({ page: thing, source, author, expectedVersion }, ctx), ctx);
+						return inTurn(thing, async () =>
+							told(await store.write({ page: thing, source, author, expectedVersion }, ctx), ctx),
+						);
 					const base =
 						expectedVersion === undefined
 							? undefined
@@ -111,31 +161,32 @@ export default defineFacet((host) => {
 				edit: async ({ edits }, ctx) => {
 					if ((await store.format({ page: thing }, ctx)) === "markdown")
 						return changed(() => text.replace(edits, ctx), ctx);
-					const { source, version } = await store.read({ page: thing }, ctx);
-					return told(
-						await store.write(
-							{ page: thing, source: replaced(source, edits), author, expectedVersion: version },
-							ctx,
-						),
-						ctx,
-					);
+					return inTurn(thing, async () => {
+						const { source } = await store.read({ page: thing }, ctx);
+						return told(await store.write({ page: thing, source: replaced(source, edits), author }, ctx), ctx);
+					});
 				},
 				tick: async ({ line, text: words, done }, ctx) => {
 					const { text: source } = await text.read(ctx);
 					const now = ticked(source, { line, text: words }, done);
 					if (now === undefined) throw invalid("args", `artifacts: ${thing} has no such task any more`, {});
 					await text.setText(now, ctx, { base: source });
+					typed();
 					return null;
 				},
 				keep: async (_args, ctx) => {
 					if ((await store.format({ page: thing }, ctx)) === "html")
 						return { version: (await store.read({ page: thing }, ctx)).version };
-					const { version, wrote } = await kept(author, ctx);
-					return wrote ? told({ version }, ctx) : { version };
+					return inTurn(thing, async () => {
+						const { version, wrote } = await kept(author, ctx);
+						return wrote ? told({ version }, ctx) : { version };
+					});
 				},
 				restore: async ({ version }, ctx) => {
 					if ((await store.format({ page: thing }, ctx)) === "html")
-						return told(await store.restore({ page: thing, version, author }, ctx), ctx);
+						return inTurn(thing, async () =>
+							told(await store.restore({ page: thing, version, author }, ctx), ctx),
+						);
 					const { source } = await store.read({ page: thing, version }, ctx);
 					return changed(() => text.setText(source, ctx), ctx);
 				},
@@ -161,7 +212,7 @@ export default defineFacet((host) => {
 		},
 		/** What the lists show of it, once it is made. */
 		made: async ({ thing }, ctx) => {
-			await publishFacts(await ctx.get(ArtifactsStore, {}), await ctx.get(Things, {}), thing, ctx);
+			await afterSave(await ctx.get(ArtifactsStore, {}), await ctx.get(Things, {}), thing, ctx);
 		},
 		/** Its revisions go with it. The things layer may run this again; `clear` is safe to repeat. */
 		deleted: async (thing, ctx) => {
@@ -170,17 +221,38 @@ export default defineFacet((host) => {
 	});
 });
 
+/** Runs what is given for one page one at a time, in the order asked: a save reads, compares and writes in steps. */
+function turns() {
+	const last = new Map<PageId, Promise<unknown>>();
+	return <T>(page: PageId, run: () => Promise<T>): Promise<T> => {
+		const turn = (last.get(page) ?? Promise.resolve()).then(run);
+		const over = turn.then(
+			() => undefined,
+			() => undefined,
+		);
+		last.set(page, over);
+		void over.then(() => {
+			if (last.get(page) === over) last.delete(page);
+		});
+		return turn;
+	};
+}
+
 /** The author of a revision whose words were typed by whoever had the page open: no one caller's. */
 const UNKNOWN = "unknown";
 
-/** Publishes what the lists show of `page`. A failure is reported: the save it follows stands. */
-async function publishFacts(
+/** After a save of `page`: drops its revisions past the bound and publishes what the lists show. A failure is reported: the save it follows stands. */
+async function afterSave(
 	store: Reference<typeof ArtifactsStore>,
 	things: Reference<typeof Things>,
 	page: PageId,
 	ctx: Ctx<PiRoamPrincipal>,
 ): Promise<void> {
 	try {
+		// Read past the bound: a drop that failed is made up for here.
+		const { items } = await store.revisions.ofPage.page({ page }, REVISIONS_MAX * 2, ctx);
+		const gone = thinned(items, REVISIONS_MAX);
+		if (gone.length > 0) await store.drop({ page, versions: gone }, ctx);
 		const { versions, savedAt, savedBy, share } = await store.stats({ page }, ctx);
 		if (versions < 1 || savedAt === undefined) return;
 		const summary = { version: versions, savedBy: savedBy ?? UNKNOWN, shared: share.on };

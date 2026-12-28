@@ -1,8 +1,8 @@
 // The page's side pane in a session: one page beside the chat (`page-body.tsx`), or without a page, the
-// pages the reader sees from here, each opening in place, and New page making one in the root place (Global).
+// pages the reader sees from here, each opening in place, and New page making one in this session, where its agent's pages go.
 
 import { Button, IconButton } from "@earendil-works/elanor-react";
-import { compareNames, mayMake, PI_WORKSPACE, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { compareNames, mayMake, type SessionId } from "@earendil-works/pi-roam/v1";
 import {
 	AddIcon,
 	ArrowBackIcon,
@@ -35,9 +35,8 @@ export function SidePaneView({ session, route }: SidePartProps<PageId | undefine
 function PagePicker({ session, onPick }: { readonly session: SessionId; readonly onPick: (page: PageId) => void }) {
 	const { t } = useMessages(messages);
 	const pages = useThings(session, { kind: PageKind });
-	const pi = useWorkspace(PI_WORKSPACE, ["info", "makes"]);
-	const rootId = pi.kind === "ready" ? pi.held.data.info.workspace : undefined;
-	const canMake = pi.kind === "ready" && mayMake(pi.held.data.makes, PageKind);
+	const here = useWorkspace(session, ["makes"]);
+	const canMake = here.kind === "ready" && mayMake(here.held.data.makes, PageKind);
 	const make = useMakeIn();
 	const action = useAction();
 	const rows = pages.kind === "ready" ? [...pages.rows].sort(compareNames) : undefined;
@@ -50,7 +49,7 @@ function PagePicker({ session, onPick }: { readonly session: SessionId; readonly
 					</span>
 					<span className={styles.title}>{t("pickTitle")}</span>
 					<span className={styles.spacer} />
-					{canMake && rootId !== undefined ? (
+					{canMake ? (
 						<Button
 							density="compact"
 							iconStart={<AddIcon />}
@@ -58,12 +57,7 @@ function PagePicker({ session, onPick }: { readonly session: SessionId; readonly
 							data-artifacts-picker-new=""
 							onClick={async () => {
 								const done = await action.run((ctx) =>
-									make(
-										rootId as WorkspaceId,
-										PageKind,
-										{ name: t("newPageName"), input: { format: "markdown" } },
-										ctx,
-									),
+									make(session, PageKind, { name: t("newPageName"), input: { format: "markdown" } }, ctx),
 								);
 								if (done.kind === "done") onPick(done.value.thing as PageId);
 							}}

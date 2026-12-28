@@ -81,7 +81,7 @@ Sources: `claude.com/features/artifacts`, `support.claude.com` (share artifacts,
 - **R1.** A page is one thing of the kind `artifacts__page`, made in a project place or in Global, with a title and a source.
 - **R2.** Source is either `html` (one self-contained document) or `markdown` (a live text, rendered as it is read). Default `markdown`; a whole HTML document is `html` unless said otherwise.
 - **R3.** Source is capped at **4 MiB**. A rendered page must also be **23 MiB or smaller**, the same guard Claude Code applies. A write above either limit is refused with the limit named, not truncated.
-- **R4.** Every save writes a revision with a number, a time and who saved it (a person or a session's agent). **20 revisions** are kept per page, oldest dropped, the same number Claude Code retains.
+- **R4.** Every save writes a revision with a number, a time and who saved it (a person or a session's agent). **20 revisions** are kept per page, the same number Claude Code retains; past them, a step inside one author's run of saves goes first, never the first revision or the newest five.
 - **R5.** A save may name `expectedVersion`. If the page has moved past it, the save is refused and the refusal names the current version, the same way Claude Code refuses a stale publish. A Markdown page merges it with what was written since instead.
 - **R6.** Share state lives on the page: off, or on with a slug and a pin (`latest` or a version number). The slug is generated once and never changes.
 

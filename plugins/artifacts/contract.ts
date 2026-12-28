@@ -26,7 +26,7 @@ export { messages } from "./messages.ts";
 /** The largest page source, in UTF-16 code units. */
 export const SOURCE_BYTES_MAX = 4 * 1024 * 1024;
 
-/** How many revisions one page keeps; the oldest are dropped past this. */
+/** How many revisions one page keeps; past this, steps inside a run of saves go first (`thinning.ts`). */
 export const REVISIONS_MAX = 20;
 
 /**
