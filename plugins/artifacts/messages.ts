@@ -25,6 +25,8 @@ export const messages = artifactsPlugin.messages({
 		version: "Version",
 		newest: "Newest",
 		restore: "Restore this version",
+		openLink: "This page wants to open",
+		open: "Open",
 		noSignIn: "Sign in as a person to see this page.",
 		cardMade: "Made an artifact page",
 		cardMaking: "Making an artifact page",

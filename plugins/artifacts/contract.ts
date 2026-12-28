@@ -138,6 +138,8 @@ export const PageKind = artifactsPlugin.thing("page", {
 		writeSource: method(obj({ source: PageSource, expectedVersion: opt(int({ min: 1 })) }), PageWritten),
 		/** Applies exact replacements to the source now, all or none, as the next revision. */
 		edit: method(obj({ edits: PageEdits }), PageWritten),
+		/** Sets the task on line `line` (from 0), reading `text`, of a Markdown page to `done`. Its version comes with `keep`. */
+		tick: method(obj({ line: int({ min: 0 }), text: str({ min: 1 }), done: bool() })),
 		/** Keeps a Markdown page's text now as a revision, if it changed since the newest. */
 		keep: method(obj({}), PageWritten),
 		/** The page's revisions, the newest first. */
@@ -161,7 +163,7 @@ export const PageKind = artifactsPlugin.thing("page", {
 		},
 		write: {
 			label: messages.message("tickWrite"),
-			gives: ["read", "writeSource", "edit", "keep", "restore", ...PageText.writes],
+			gives: ["read", "writeSource", "edit", "tick", "keep", "restore", ...PageText.writes],
 			atLeast: participant,
 		},
 	},

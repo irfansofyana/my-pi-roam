@@ -11,10 +11,11 @@ import {
 	useErrorText,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import styles from "./artifacts.module.css";
+import { sourceShown } from "./caret.ts";
 import { type PageKind, PageText } from "./contract.ts";
-import { MarkdownPage, Rendered } from "./markdown-page.tsx";
+import { MarkdownPage, Rendered, type Tick } from "./markdown-page.tsx";
 import { messages } from "./messages.ts";
 import { downloadSource, type PageAccess, PageFrame } from "./page-frame.tsx";
 
@@ -48,12 +49,14 @@ export function PageBody({
 	const markdown = format === "markdown";
 	const text = useCollabText(PageText, markdown ? read : undefined, markdown ? write : undefined);
 	const action = useAction();
-	const [typing, setTyping] = useState(false);
+	// Where in the source the Markdown editor's caret starts, while it is open.
+	const [typing, setTyping] = useState<number>();
+	const body = useRef<HTMLDivElement>(null);
 	const [draft, setDraft] = useState<Draft>();
 	const older = shown !== undefined && shown !== newest ? shown : undefined;
 	const versions = useVersions(read, newest);
 	const writable = markdown ? text.kind === "open" && text.writable && write !== undefined : write !== undefined;
-	const editing = older === undefined && writable && (markdown ? typing : draft !== undefined);
+	const editing = older === undefined && writable && (markdown ? typing !== undefined : draft !== undefined);
 
 	// Leaving the editor any way, Done or another view, keeps what was typed as a version.
 	const keep = useEffectEvent(() => {
@@ -65,8 +68,29 @@ export function PageBody({
 		return () => keep();
 	}, [typed]);
 
+	// So does leaving the page after ticking its tasks.
+	const ticked = useRef(false);
+	useEffect(
+		() => () => {
+			if (ticked.current) keep();
+		},
+		[],
+	);
+	const tick: Tick = async (at, done) => {
+		if (write === undefined || text.kind !== "open") return false;
+		const taken = await action.overlap(async (ctx) => {
+			await text.session.flush();
+			await write.tick({ ...at, done }, ctx);
+		});
+		if (taken.kind === "done") ticked.current = true;
+		return taken.kind === "done";
+	};
+
 	const edit = async () => {
-		if (markdown) return setTyping(true);
+		if (markdown) {
+			const page = body.current?.querySelector<HTMLElement>("[data-artifacts-markdown]");
+			return setTyping(page && text.kind === "open" ? sourceShown(page, text.session.text.toString()) : 0);
+		}
 		if (read === undefined) return;
 		const done = await action.run((ctx) => read.readSource({}, ctx));
 		if (done.kind === "done") setDraft({ source: done.value.source, from: done.value.version });
@@ -75,7 +99,7 @@ export function PageBody({
 		if (markdown) {
 			// Every edit is the owner's first; one refused for good says why under the editor, and Done stays.
 			if (text.kind !== "open") return;
-			if ((await action.run(() => text.session.flush())).kind === "done") setTyping(false);
+			if ((await action.run(() => text.session.flush())).kind === "done") setTyping(undefined);
 			return;
 		}
 		if (write === undefined || draft === undefined) return;
@@ -172,7 +196,7 @@ export function PageBody({
 					</>
 				)}
 			</header>
-			<div className={styles.body}>
+			<div className={styles.body} ref={body}>
 				{read === undefined ? null : !markdown ? (
 					editing && draft !== undefined ? (
 						<textarea
@@ -190,7 +214,12 @@ export function PageBody({
 				) : text.kind === "failed" ? (
 					<ErrorLine text={errorText(text.error)} />
 				) : text.kind === "open" ? (
-					<MarkdownPage text={text} editing={editing} onEdit={writable ? () => setTyping(true) : undefined} />
+					<MarkdownPage
+						text={text}
+						editing={editing ? typing : undefined}
+						onEdit={writable ? setTyping : undefined}
+						onTick={writable ? tick : undefined}
+					/>
 				) : (
 					<div className={styles.paneEmpty}>{t("loading")}</div>
 				)}
@@ -215,7 +244,7 @@ function OldText({ read, version }: { readonly read: PageAccess; readonly versio
 			current = false;
 		};
 	}, [read, version]);
-	if (source !== undefined) return <Rendered markdown={source} onEdit={undefined} />;
+	if (source !== undefined) return <Rendered markdown={source} onEdit={undefined} onTick={undefined} />;
 	return action.error === undefined ? (
 		<div className={styles.paneEmpty}>{t("loading")}</div>
 	) : (

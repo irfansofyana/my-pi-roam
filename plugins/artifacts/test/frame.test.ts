@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { looksLikeHtml, outsideAddresses } from "../frame.ts";
+import { framed, frameHeaders, linkAsked, looksLikeHtml, outsideAddresses, standalone } from "../frame.ts";
 
 it("names the outside addresses a page loads or opens, in its tags, styles and scripts", () => {
 	const loads: Record<string, string> = {
@@ -32,8 +32,45 @@ it("names no address a page only links to, says or holds itself", () => {
 	for (const source of quiet) assert.deepEqual(outsideAddresses(source), [], source);
 });
 
-it("takes a whole document as HTML, and text or a fragment as Markdown", () => {
-	for (const source of ["<!doctype html><p>x", " \n<html>", "<!-- x --><head>"])
-		assert.ok(looksLikeHtml(source), source);
-	for (const source of ["# Title", "a < b", "<b>x</b>", ""]) assert.ok(!looksLikeHtml(source), source);
+it("takes a document or a piece of a page as HTML, and text as Markdown, though it holds some HTML", () => {
+	const html = [
+		"<!doctype html><p>x",
+		" \n<html>",
+		"<!-- x --><head>",
+		'<svg viewBox="0 0 1 1"></svg>',
+		"<h1>Counter</h1>\n<button onclick=go()>+</button>\n<script>\n// # not a heading\nconst a = [1](2);\n</script>",
+		"<div>\n  <p>One</p>\n\n  <p>Two</p>\n</div>",
+	];
+	const markdown = [
+		"# Title",
+		"a < b",
+		"<b>x</b>",
+		"",
+		"<https://a.example>",
+		'<div align="center">\n\n# Tool\n\n</div>\n\nWhat it does.',
+		'<p align="center"><img src="x.png"></p>\n\n- one\n- two',
+		"<details>\n<summary>More</summary>\n\nSome words.\n\n</details>",
+	];
+	for (const source of html) assert.ok(looksLikeHtml(source), source);
+	for (const source of markdown) assert.ok(!looksLikeHtml(source), source);
+});
+
+it("lets a frame run its forms, and neither open, leave nor send by itself", () => {
+	const policy = frameHeaders(undefined)["Content-Security-Policy"]!;
+	assert.match(policy, /sandbox allow-scripts allow-modals allow-forms;/);
+	assert.match(policy, /form-action 'none'/);
+	assert.match(policy, /default-src 'none'/);
+	assert.match(framed("<p>x"), /artifactsOpen/);
+	assert.doesNotMatch(standalone("<p>x"), /artifactsOpen/, "a downloaded page has its links as they are");
+});
+
+it("hears from a frame only web and mail addresses outside the Pi", () => {
+	const pi = "https://pi.example";
+	const asked = (artifactsOpen: unknown) => linkAsked({ artifactsOpen }, pi);
+	assert.equal(asked("https://a.example/x?y=1"), "https://a.example/x?y=1");
+	assert.equal(asked("mailto:a@a.example"), "mailto:a@a.example");
+	for (const no of ["https://pi.example/w/1", "javascript:alert(1)", "data:text/html,x", "file:///etc", "/x", 3, null])
+		assert.equal(asked(no), undefined, String(no));
+	assert.equal(linkAsked(null, pi), undefined);
+	assert.equal(linkAsked("https://a.example", pi), undefined);
 });

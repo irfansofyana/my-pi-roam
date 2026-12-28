@@ -13,7 +13,13 @@ export function framePath(workspace: WorkspaceId, page: PageId, version: number)
 	return `${FRAME_PATH}/${encodeURIComponent(workspace)}/${encodeURIComponent(page)}/${version}`;
 }
 
-/** What a page may do: inline styles and scripts, nothing fetched, no frames, no forms. */
+/**
+ * The frame's sandbox. A form runs the page's own submit handler (`form-action` keeps it from sending anything). No
+ * popups and no navigation out: a page's link is asked for by `LINKS` and opened by the reader.
+ */
+export const FRAME_SANDBOX = "allow-scripts allow-modals allow-forms";
+
+/** What a page may do: inline styles and scripts; nothing fetched, no frames, no form sent. */
 const PAGE_POLICY = [
 	"default-src 'none'",
 	"style-src 'unsafe-inline'",
@@ -32,15 +38,45 @@ const PAGE_POLICY = [
  * none of the Pi's sign-in, storage or data), framed by the Pi's own page and the request's framer alone.
  */
 export function frameHeaders(framer: string | undefined): Readonly<Record<string, string>> {
-	const policy = `${PAGE_POLICY}; sandbox allow-scripts allow-modals; frame-ancestors 'self'`;
+	const policy = `${PAGE_POLICY}; sandbox ${FRAME_SANDBOX}; frame-ancestors 'self'`;
 	return framer === undefined
 		? { "Content-Security-Policy": policy, "X-Frame-Options": "SAMEORIGIN" }
 		: { "Content-Security-Policy": `${policy} ${framer}` };
 }
 
-/** `source` as a whole document with a viewport, so a page behaves on a phone. */
+/** What a framed page posts to the Pi's page when a link of it is pressed: the address, for the reader to open. */
+export type LinkAsked = { readonly artifactsOpen: string };
+
+/**
+ * The script before a framed page's own. The sandbox opens nothing, and a link followed in the frame would only load
+ * the page again, so a link's address is posted out instead. The page's own handlers go first.
+ */
+const LINKS = `<script>(() => {
+	const ask = (to) => {
+		try { parent.postMessage({ artifactsOpen: new URL(to, document.baseURI).href }, "*"); } catch {}
+	};
+	addEventListener("click", (event) => {
+		if (event.defaultPrevented) return;
+		const link = event.composedPath().find((at) => at.localName === "a" && at.hasAttribute("href"));
+		const to = link?.getAttribute("href") ?? "#";
+		if (to.startsWith("#") || /^(javascript|blob|data):/i.test(to)) return;
+		event.preventDefault();
+		ask(to);
+	});
+	window.open = (to) => { if (to) ask(String(to)); return null; };
+})()</script>`;
+
+/** The address `data`, posted by a frame, asks to open: a web or mail one outside the Pi at `origin`, else nothing. */
+export function linkAsked(data: unknown, origin: string): string | undefined {
+	const asked = (data as Partial<LinkAsked> | null)?.artifactsOpen;
+	if (typeof asked !== "string" || !URL.canParse(asked)) return undefined;
+	const url = new URL(asked);
+	return /^(https?|mailto):$/.test(url.protocol) && url.origin !== origin ? url.href : undefined;
+}
+
+/** `source` as a whole document with a viewport, so a page behaves on a phone, and its links asked for. */
 export function framed(source: string): string {
-	return withHead(source, '<meta name="viewport" content="width=device-width, initial-scale=1">');
+	return withHead(source, `<meta name="viewport" content="width=device-width, initial-scale=1">${LINKS}`);
 }
 
 /** `source` as a file of its own: its policy goes with it, as no route adds it there. */
@@ -60,9 +96,26 @@ function withHead(source: string, head: string): string {
 	return `<!doctype html><html><head>${head}</head><body>${source}</body></html>`;
 }
 
-/** Whether `source`, given with no format, is HTML: it starts as a whole document does. Anything else is Markdown. */
+/** How a whole document starts, or a piece that is nothing but a page's own. */
+const DOCUMENT = /^<(!doctype\s+html|html|head|body|style|script|svg|canvas|main)\b/i;
+
+/** How a piece of a page may start; a Markdown text may too (a centred title). */
+const BLOCK =
+	/^<(div|section|article|header|footer|nav|aside|h[1-6]|p|ul|ol|dl|table|form|fieldset|button|input|label|select|textarea|details|figure|pre|template)\b/i;
+
+/** What only Markdown writes: a heading, a list, a quote, a fence, a table, a link, bold, a paragraph under a blank line. */
+const MARKDOWN =
+	/^ {0,3}(#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>|```|~~~|\|.*\|\s*$)|!?\[[^\]\n]*\]\([^)\n]*\)|\*\*\S|\n[ \t]*\n[^\s<]/m;
+
+/**
+ * Whether `source`, given with no format, is HTML: a whole document, or a piece of one with no Markdown in it (its
+ * scripts, styles and preformatted text aside). Anything else is Markdown.
+ */
 export function looksLikeHtml(source: string): boolean {
-	return /^\s*(<!--[\s\S]*?-->\s*)*<(!doctype\s+html|html|head|body|style|script|main|div|section)\b/i.test(source);
+	const start = source.replace(/^\s*(<!--[\s\S]*?-->\s*)*/, "");
+	if (DOCUMENT.test(start)) return true;
+	if (!BLOCK.test(start)) return false;
+	return !MARKDOWN.test(start.replace(/<(script|style|pre|textarea)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi, ""));
 }
 
 /**

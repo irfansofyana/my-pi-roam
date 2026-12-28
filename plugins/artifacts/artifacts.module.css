@@ -99,6 +99,30 @@
 	background: transparent;
 }
 
+/* A frame's link, asked for: the whole address, however long, over the page. */
+
+.ask {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--semantic-color-border-secondary);
+	font-size: 13px;
+}
+
+.askWords {
+	flex: 1 1 auto;
+	min-width: 0;
+	max-height: 96px;
+	overflow: auto;
+	overflow-wrap: anywhere;
+}
+
+.askOpen {
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
 .editor {
 	flex: 1 1 auto;
 	min-height: 240px;

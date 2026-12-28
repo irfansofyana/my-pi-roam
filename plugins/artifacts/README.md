@@ -11,4 +11,5 @@ Pages an agent and a person write together: Markdown edited live beside the chat
 - `frame.ts`: the route and content policy an HTML page's frame loads from.
 - `worker.ts`: the agent's tools and prompt section.
 - `page-body.tsx`, `markdown-page.tsx`, `page-frame.tsx`: a page's header and body, in the pane (`side-pane.tsx`) and on its own page (`page-view.tsx`).
+- `caret.ts`, `markdown-source.ts`, `task-line.ts`: where a press on the rendered page is in its source, and a task's tick.
 - `library.tsx`: the library page and rail section.

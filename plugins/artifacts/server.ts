@@ -39,6 +39,7 @@ import { FRAME_PATH, framed, frameHeaders, framePath, looksLikeHtml } from "./fr
 import { messages } from "./messages.ts";
 import { artifactsPlugin } from "./plugin.ts";
 import { ArtifactsStore, serveStore } from "./store.ts";
+import { ticked } from "./task-line.ts";
 
 /** Every Markdown page's live text, bounded for a person's typing and for a server edit alike. */
 const Text = artifactsPlugin.textServer(PageKind, PageText, { maxLength: MARKDOWN_BYTES_MAX, check: checkMarkdown });
@@ -118,6 +119,13 @@ export default defineFacet((host) => {
 						),
 						ctx,
 					);
+				},
+				tick: async ({ line, text: words, done }, ctx) => {
+					const { text: source } = await text.read(ctx);
+					const now = ticked(source, { line, text: words }, done);
+					if (now === undefined) throw invalid("args", `artifacts: ${thing} has no such task any more`, {});
+					await text.setText(now, ctx, { base: source });
+					return null;
 				},
 				keep: async (_args, ctx) => {
 					if ((await store.format({ page: thing }, ctx)) === "html")

@@ -141,6 +141,91 @@ describe("artifacts in a browser", { skip, timeout: 60_000 }, () => {
 		assert.deepEqual(p.browser.errors, []);
 	});
 
+	it("keeps a ticked task in the page, with a version once the reader leaves", async () => {
+		const page = await made("Todo", "# Todo\n\n- [ ] one\n- [ ] two\n");
+		const row = `[...document.querySelectorAll('[data-artifacts-library-row]')].find((one) => one.textContent.startsWith("Todo"))`;
+		const boxes = "[...document.querySelectorAll('[data-artifacts-markdown] input')]";
+		await p.open(`/w/${pi}?app=artifacts.library`);
+		await p.browser.wait(`${row}?.textContent.includes("v1")`);
+		await p.browser.evaluate(`${row}.click()`);
+		await p.browser.wait(`${boxes}.length === 2`);
+		await p.browser.evaluate(`${boxes}[1].click()`);
+		await p.browser.wait(`${boxes}[1].checked`);
+		assert.equal(await p.browser.evaluate("document.querySelector('[data-artifacts-editing]') === null"), true);
+		await wait(500);
+		await p.browser.back();
+		await p.browser.wait(`${row}?.textContent.includes("v2")`);
+		await reads(page, /- \[ \] one\\n- \[x\] two/);
+		assert.deepEqual(p.browser.errors, []);
+	});
+
+	it("opens the editor where a long page is pressed, ready to type", async () => {
+		const paragraphs = Array.from(
+			{ length: 80 },
+			(_, i) => `Paragraph ${i + 1} says **much** the same as the others.`,
+		);
+		const page = await made("Long", paragraphs.join("\n\n"));
+		await p.open(pane(page));
+		await p.browser.wait(`document.querySelectorAll('[data-artifacts-markdown] p').length === 80`);
+		await p.browser.evaluate(`document.querySelectorAll('[data-artifacts-markdown] p')[59].id = "sixty"`);
+		await p.browser.click("#sixty");
+		await p.browser.wait("document.querySelector('[data-artifacts-editing]') !== null");
+		await p.browser.call("Input.insertText", { text: "HERE" });
+		// Within the pressed paragraph, and in view.
+		await reads(page, /Paragraph 60 [^\\]*HERE/);
+		await p.browser.wait(`(() => { const e = document.querySelector("[data-text-editor]"); const c = e.shadowRoot.querySelector(".cm-content");
+			const line = [...c.querySelectorAll(".cm-line")].find((l) => l.textContent.includes("HERE")); if (!line) return false;
+			const l = line.getBoundingClientRect(), b = e.getBoundingClientRect(); return l.top >= b.top && l.bottom <= b.bottom; })()`);
+		assert.deepEqual(p.browser.errors, []);
+	});
+
+	it("runs an HTML page's form, and asks before a link of it opens, the page left as it was", async () => {
+		const page = await made(
+			"Form",
+			"<!doctype html><style>*{margin:0}button,a{display:block;width:100%;height:100px}</style>" +
+				'<form><button>Send</button></form><a href="https://a.example/docs?q=1">Docs</a><h1>0</h1><script>' +
+				'const say = (seen) => parent.postMessage({ seen }, "*"); let n = 0;' +
+				'document.querySelector("form").onsubmit = (e) => { e.preventDefault(); say("sent " + ++n); }; say("loaded");</script>',
+		);
+		await p.open(pane(page));
+		await p.browser.wait('document.documentElement.dataset.seen === "loaded"');
+		const press = async (down: number) => {
+			const { x, y } = await p.browser.box("[data-artifacts-frame]");
+			for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
+				await p.browser.call("Input.dispatchMouseEvent", {
+					type,
+					x: x + 60,
+					y: y + down,
+					button: "left",
+					clickCount: 1,
+				});
+		};
+		// A frame just drawn or moved takes presses where it was, until the browser knows better.
+		await wait(500);
+		await press(50);
+		await p.browser.wait('document.documentElement.dataset.seen === "sent 1"');
+		await press(150);
+		await p.browser.wait("document.querySelector('[data-artifacts-link] a')?.href === 'https://a.example/docs?q=1'");
+		assert.match(await p.browser.text("[data-artifacts-link]"), /https:\/\/a\.example\/docs\?q=1/);
+		await wait(500);
+		await p.browser.click("[data-artifacts-link] button");
+		await p.browser.wait("document.querySelector('[data-artifacts-link]') === null");
+		await wait(500);
+		await press(50);
+		await p.browser.wait('document.documentElement.dataset.seen === "sent 2"');
+		assert.deepEqual(p.browser.errors, []);
+	});
+
+	/** Waits until the agent reads `page` as `expected`. */
+	async function reads(page: ThingId, expected: RegExp): Promise<void> {
+		let read = "";
+		for (let tries = 0; tries < 30 && !expected.test(read); tries += 1) {
+			await wait(100);
+			read = await agent(`return await tools.artifacts__page__read({ page: "${page}" });`);
+		}
+		assert.match(read, expected);
+	}
+
 	/** Types `words` into the live editor, which draws in a shadow root of its own. */
 	async function typed(words: string): Promise<void> {
 		const editor = `(() => { const all = (root) => [...root.querySelectorAll("*")].flatMap((e) => [e, ...(e.shadowRoot ? all(e.shadowRoot) : [])]);

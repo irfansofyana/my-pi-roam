@@ -122,6 +122,18 @@ describe("a Markdown page", () => {
 		});
 	});
 
+	it("ticks a task without a version of its own, and refuses one that is gone", async () => {
+		const ann = await k.person("Ann");
+		const page = await k.thingIn(k.pi, "Plan", { source: "- [ ] one\n- [ ] two" });
+		await k.holding(ann, k.pi, page, async (ref, ctx) => {
+			await ref.tick!({ line: 0, text: "- [ ] one", done: true }, ctx);
+			await ref.tick!({ line: 1, text: "- [ ] two", done: true }, ctx);
+			await assert.rejects(ref.tick!({ line: 0, text: "- [ ] three", done: true }, ctx), /no such task/);
+			assert.deepEqual(await ref.keep!({}, ctx), { version: 2 });
+			assert.equal((await ref.readSource!({}, ctx)).source, "- [x] one\n- [x] two");
+		});
+	});
+
 	it("restores an older version as a new one, and keeps nothing twice", async () => {
 		const ann = await k.person("Ann");
 		const page = await k.thingIn(k.pi, "Plan", { source: "first" });

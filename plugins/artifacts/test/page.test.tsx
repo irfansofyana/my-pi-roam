@@ -88,6 +88,7 @@ beforeEach(async () => {
 						return { version, url: "about:blank" };
 					},
 					edit: async () => ({ version: rows[0]!.version }),
+					tick: async () => null,
 					keep: async () => ({ version: rows[0]!.version }),
 					// An HTML page's shared text is never opened.
 					text: () => constant(undefined as never),

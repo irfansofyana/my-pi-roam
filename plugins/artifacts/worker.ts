@@ -53,7 +53,8 @@ export const PAGE_GUIDE = [
 		"changed is applied.",
 	"An HTML page is one self-contained document in a sandboxed frame with no network: inline every style and script, " +
 		"draw charts with SVG or canvas, embed images as `data:`. A CDN script, web font, remote image or fetch is blocked. " +
-		"When an answer lists `blocked` addresses, inline or remove them. A stale `expectedVersion` is refused: read again.",
+		"When an answer lists `blocked` addresses, inline or remove them. A form runs your own submit handler and " +
+		"sends nothing, a link opens once the person agrees, and `localStorage` throws. A stale `expectedVersion` is refused: read again.",
 	"Keep a page lean: CSS and SVG before images, no embedded photos, data summarized rather than inlined, because a " +
 		"styled page costs output tokens like any other answer. Update the page you made rather than making another.",
 ].join("\n");

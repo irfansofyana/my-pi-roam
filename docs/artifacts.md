@@ -4,10 +4,10 @@ Pages an agent and a person write together: opened beside the chat, edited in pl
 
 ## Two kinds of page
 
-- **Markdown**, the default: a live document. Press on its text, or Edit, and type; there is no Save. The agent and everyone who has the page open work on the same text at once, so neither overwrites the other. In a wide view the rendered page stands beside the editor. Leaving the editor (Done, or another view) keeps a version.
-- **HTML**, for what Markdown can't do (a chart, a small tool): one self-contained document drawn in a sandboxed frame. Edit shows its source; Save writes a version, refused when the page moved on meanwhile. The frame reaches no network: styles, scripts, images and fonts must be in the document. The agent is told which addresses its page asks for that the frame blocks.
+- **Markdown**, the default: a live document. Press on its text, or Edit, and type from there; there is no Save. A task's checkbox ticks it in the source. The agent and everyone who has the page open work on the same text at once, so neither overwrites the other. In a wide view the rendered page stands beside the editor. Leaving the editor (Done, or another view), or the page after ticking a task, keeps a version.
+- **HTML**, for what Markdown can't do (a chart, a small tool): one self-contained document drawn in a sandboxed frame. Edit shows its source; Save writes a version, refused when the page moved on meanwhile. The frame reaches no network: styles, scripts, images and fonts must be in the document. The agent is told which addresses its page asks for that the frame blocks. A form runs the page's own handler and sends nothing. A link shows its whole address over the page, and opens in a new tab once the reader presses Open.
 
-A page made without a format is HTML when its source is a whole HTML document, else Markdown. Pages from before Markdown pages stay HTML.
+A page made without a format is HTML when its source is a whole HTML document, or a piece of one with no Markdown in it, else Markdown. Pages from before Markdown pages stay HTML.
 
 ## Where pages are
 
