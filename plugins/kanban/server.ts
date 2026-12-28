@@ -32,6 +32,7 @@ import {
 	type CardChange,
 	type ConfigChange,
 	FIRST_CONFIG,
+	FIRST_STATUSES,
 	type NewCard,
 	Review,
 	type Status,
@@ -102,7 +103,7 @@ export default defineFacet((host, self) => {
 	serveRequestTypes(self, [Review]);
 	serveEngine(host);
 	thingServer(host, BoardKind, {
-		implement: ({ thing, caller, self }) => {
+		implement: ({ thing, workspace, caller, self }) => {
 			const board = thing as BoardId;
 			const store: Store = self.get(KanbanStore, {});
 			const boardLive = self.liveQuery(store.boards.one, { board }, { first: 1 });
@@ -110,8 +111,14 @@ export default defineFacet((host, self) => {
 
 			const boardRow = async (ctx: Ctx<PiRoamPrincipal>) => {
 				const row = await store.board({ board }, ctx);
-				if (row === null) throw invalid("args", `kanban: no board ${board}`);
-				return row;
+				if (row !== null) return row;
+				// A board thing can outlive its stored row (a reset removes rows and keeps things): the first person to
+				// open it gives it its columns again, rather than a board that can never hold a card.
+				if (caller.kind !== "person") throw invalid("args", `kanban: no board ${board}`);
+				return store.seedBoard(
+					{ board, workspace, owner: caller.person, config: FIRST_CONFIG, statuses: [...FIRST_STATUSES] },
+					ctx,
+				);
 			};
 
 			const authorOf = (ctx: Ctx<PiRoamPrincipal>): Author => {
@@ -132,7 +139,9 @@ export default defineFacet((host, self) => {
 
 			return {
 				config: () => self.derive([boardLive], ([{ rows }]) => rows[0]?.config ?? FIRST_CONFIG),
-				statuses: () => self.derive([boardLive], ([{ rows }]) => rows[0]?.statuses ?? []),
+				// A board whose row is gone (a reset removes rows and keeps things) still shows its columns; the first
+				// card made on it seeds the row again.
+				statuses: () => self.derive([boardLive], ([{ rows }]) => rows[0]?.statuses ?? [...FIRST_STATUSES]),
 				cards: () => self.derive([cardsLive], ([{ rows }]) => rows.map((row) => row.body)),
 
 				create: async (input: NewCard, ctx) => {

@@ -38,6 +38,11 @@ reads it at its next step.
   the card to Done.
 - The board `card/<id>` route and Threads card session context link (`#N Title · Board`) are wired.
 
+### A board heals
+
+- A board thing that outlives its stored row (a reset removes rows and keeps things) still shows its four columns, and
+  the first card made on it gives it its row again — no board that can never hold a card.
+
 ### The app (partial)
 
 - **Boards by place:** the plugin registers an app (`?app=kanban.todo`) listing every board the reader can reach, each

@@ -181,6 +181,10 @@ export const KanbanStore = kanbanPlugin.local("store", {
 			bool(),
 		),
 		putBoard: method(obj({ board: BoardId, config: Config, statuses: arr(Status) }), StoredBoard),
+		seedBoard: method(
+			obj({ board: BoardId, workspace: WorkspaceId, owner: PersonId, config: Config, statuses: arr(Status) }),
+			StoredBoard,
+		),
 		removeBoard: method(obj({ board: BoardId }), nul()),
 		setSteward: method(obj({ board: BoardId, session: opt(str()), at: opt(int()) }), nul()),
 		board: method(obj({ board: BoardId }), union([StoredBoard, nul()])),
@@ -263,6 +267,15 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						numbered: 0,
 					});
 					return true;
+				}, ctx),
+			seedBoard: ({ board, workspace, owner, config, statuses }, ctx) =>
+				self.tx(async (tx) => {
+					// A thing may outlive its row (a reset removes rows, not things); the first reader heals it.
+					const kept = await tx.get(boards, { board });
+					if (kept !== undefined) return { ...kept };
+					const row = { board, workspace, owner, config, statuses, numbered: 0 };
+					tx.put(boards, row);
+					return { ...row };
 				}, ctx),
 			putBoard: ({ board, config, statuses }, ctx) =>
 				self.tx(async (tx) => {

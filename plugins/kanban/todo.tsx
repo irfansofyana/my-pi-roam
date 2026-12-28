@@ -92,7 +92,10 @@ function BoardRow({
 	const total = needs === undefined ? 0 : needs.failed + needs.quiet + needs.review;
 	return (
 		<li className={styles.appRow} data-kanban-app-board={board as string}>
-			<a className={styles.appRowLink} href={links.href({ kind: "thing", workspace, thing: board })}>
+			<a
+				className={styles.appRowLink}
+				href={links.href({ kind: "thing", workspace, thing: board }, { kind: "default" })}
+			>
 				<span className={styles.appRowName}>{name}</span>
 			</a>
 			<span className={styles.meta}>{where}</span>
