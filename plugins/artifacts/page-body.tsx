@@ -3,6 +3,7 @@
 // older version only shows it; Restore makes it the newest, as a new version.
 
 import { Button } from "@earendil-works/elanor-react";
+import type { Static } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
 	type Held,
@@ -13,9 +14,9 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import styles from "./artifacts.module.css";
-import { sourceShown } from "./caret.ts";
-import { type PageKind, PageText } from "./contract.ts";
-import { MarkdownPage, Rendered, type Tick } from "./markdown-page.tsx";
+import { editorCaret, sourceShown } from "./caret.ts";
+import { type PageKind, PageText, type RevisionRow } from "./contract.ts";
+import { MarkdownPage, Rendered, type Tick, type Typing } from "./markdown-page.tsx";
 import { messages } from "./messages.ts";
 import { downloadSource, type PageAccess, PageFrame } from "./page-frame.tsx";
 
@@ -49,8 +50,10 @@ export function PageBody({
 	const markdown = format === "markdown";
 	const text = useCollabText(PageText, markdown ? read : undefined, markdown ? write : undefined);
 	const action = useAction();
-	// Where in the source the Markdown editor's caret starts, while it is open.
-	const [typing, setTyping] = useState<number>();
+	const [typing, setTyping] = useState<Typing>();
+	// Typing as the page looks is what a press gives, unless this page can't be typed in so.
+	const [plain, setPlain] = useState(false);
+	const type = (at: number) => setTyping({ at, as: plain ? "source" : "page" });
 	const body = useRef<HTMLDivElement>(null);
 	const [draft, setDraft] = useState<Draft>();
 	const older = shown !== undefined && shown !== newest ? shown : undefined;
@@ -89,7 +92,7 @@ export function PageBody({
 	const edit = async () => {
 		if (markdown) {
 			const page = body.current?.querySelector<HTMLElement>("[data-artifacts-markdown]");
-			return setTyping(page && text.kind === "open" ? sourceShown(page, text.session.text.toString()) : 0);
+			return type(page && text.kind === "open" ? sourceShown(page, text.session.text.toString()) : 0);
 		}
 		if (read === undefined) return;
 		const done = await action.run((ctx) => read.readSource({}, ctx));
@@ -136,9 +139,9 @@ export function PageBody({
 							onShow(picked === newest ? undefined : picked);
 						}}
 					>
-						{versions.map((version) => (
+						{versions.map(({ version, writtenAt }) => (
 							<option key={version} value={version}>
-								{version === newest ? `v${version} · ${t("newest")}` : `v${version}`}
+								{`v${version} · ${version === newest ? t("newest") : WHEN.format(writtenAt)}`}
 							</option>
 						))}
 					</select>
@@ -147,7 +150,23 @@ export function PageBody({
 				)}
 				{editing ? (
 					<>
-						{markdown ? null : (
+						{markdown ? (
+							plain || typing === undefined ? null : (
+								<Button
+									density="compact"
+									hierarchy="tertiary"
+									data-artifacts-as={typing.as === "page" ? "source" : "page"}
+									onClick={() =>
+										setTyping({
+											at: body.current === null ? 0 : (editorCaret(body.current) ?? 0),
+											as: typing.as === "page" ? "source" : "page",
+										})
+									}
+								>
+									{typing.as === "page" ? t("asSource") : t("asPage")}
+								</Button>
+							)
+						) : (
 							<Button
 								density="compact"
 								hierarchy="tertiary"
@@ -217,8 +236,12 @@ export function PageBody({
 					<MarkdownPage
 						text={text}
 						editing={editing ? typing : undefined}
-						onEdit={writable ? setTyping : undefined}
+						onEdit={writable ? type : undefined}
 						onTick={writable ? tick : undefined}
+						onPlain={() => {
+							setPlain(true);
+							setTyping((was) => was && { ...was, as: "source" });
+						}}
 					/>
 				) : (
 					<div className={styles.paneEmpty}>{t("loading")}</div>
@@ -252,16 +275,22 @@ function OldText({ read, version }: { readonly read: PageAccess; readonly versio
 	);
 }
 
+/** One version as the picker names it. */
+type Revision = Static<typeof RevisionRow>;
+
+/** When a version was kept, short, in the reader's own way. */
+const WHEN = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
 /** The page's kept versions, the newest first: read again at each new one. */
-function useVersions(read: PageAccess | undefined, newest: number): readonly number[] {
+function useVersions(read: PageAccess | undefined, newest: number): readonly Revision[] {
 	const run = useEffectEvent(useAction(read).overlap);
-	const [versions, setVersions] = useState<readonly number[]>([]);
+	const [versions, setVersions] = useState<readonly Revision[]>([]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `newest` moving is what makes the list stale.
 	useEffect(() => {
 		if (read === undefined) return;
 		let current = true;
 		void run((ctx) => read.revisions({}, ctx)).then((done) => {
-			if (current && done.kind === "done") setVersions(done.value.map((row) => row.version));
+			if (current && done.kind === "done") setVersions(done.value);
 		});
 		return () => {
 			current = false;

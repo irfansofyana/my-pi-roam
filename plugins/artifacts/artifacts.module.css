@@ -185,6 +185,30 @@
 	margin: 0 auto;
 }
 
+/* The editor drawn as the page looks: it scrolls itself, its text at the reading measure. */
+
+.formatted {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+}
+
+.whole {
+	flex: 1 1 auto;
+	min-width: 0;
+	min-height: 0;
+}
+
+.sample {
+	position: absolute;
+	inset: 0 0 auto;
+	visibility: hidden;
+	pointer-events: none;
+	height: 0;
+	overflow: hidden;
+}
+
 .split {
 	flex: 1 1 auto;
 	min-height: 0;

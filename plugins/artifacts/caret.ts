@@ -1,5 +1,6 @@
 // From a press on a rendered page to the caret in its editor: the words before the press, and the editor put there.
 
+import { contentOf, editorView } from "./editor-view.ts";
 import { placeOf } from "./markdown-source.ts";
 
 /** What a rendered page draws beside its source's words: a code block's buttons, a diagram, a formula. */
@@ -40,24 +41,21 @@ function caretAt(x: number, y: number): { readonly node: Node; readonly offset: 
 	return range ? { node: range.startContainer, offset: range.startOffset } : undefined;
 }
 
-/** What is used of the editor's view (CodeMirror's `EditorView`). */
-type View = {
-	readonly state: { readonly doc: { readonly length: number } };
-	readonly constructor: { scrollIntoView?(at: number, options: { y: "center" }): unknown };
-	dispatch(change: { selection: { anchor: number }; effects?: unknown }): void;
-};
-
 /**
- * Focuses the editor in `root` with the caret at `at`, in view. `TextEditor` takes no place to start at, so its view is
- * read off its element, as `EditorView.findFromDOM` does (a copy of CodeMirror of our own would not be the page's).
- * Without one, the editor is focused where it stands.
+ * Focuses the editor in `root` with the caret at `at`, in view. Without the editor's own view (`editorView`), the editor
+ * is focused where it stands.
  */
 export function focusEditor(root: HTMLElement, at: number): void {
-	const content = root.querySelector("[data-text-editor]")?.shadowRoot?.querySelector<HTMLElement>(".cm-content");
-	if (!content) return;
-	const view = (content as { cmTile?: { root?: { view?: View } } }).cmTile?.root?.view;
+	const content = contentOf(root);
+	if (content === undefined) return;
+	const view = editorView(root);
 	content.focus({ preventScroll: true });
 	if (view === undefined) return;
 	const anchor = Math.min(at, view.state.doc.length);
-	view.dispatch({ selection: { anchor }, effects: view.constructor.scrollIntoView?.(anchor, { y: "center" }) ?? [] });
+	view.dispatch({ selection: { anchor }, effects: view.constructor.scrollIntoView(anchor, { y: "center" }) });
+}
+
+/** Where in its source the caret of the editor in `root` is. */
+export function editorCaret(root: HTMLElement): number | undefined {
+	return editorView(root)?.state.selection.main.head;
 }

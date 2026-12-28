@@ -27,7 +27,13 @@ const HTML =
 	'parent.postMessage({ seen: getComputedStyle(document.body).backgroundColor + " " + document.querySelector("h1").textContent }, "*");' +
 	"</script></body></html>";
 
-describe("artifacts in a browser", { skip, timeout: 60_000 }, () => {
+/** The live editor's shadow root, on the page. */
+const EDITOR = "document.querySelector('[data-text-editor]').shadowRoot";
+
+/** How long the chat's own field takes to come and take the focus, once, as a page opens. */
+const COMPOSED = 1500;
+
+describe("artifacts in a browser", { skip, timeout: 90_000 }, () => {
 	let p: OpenedPage;
 	let h: TestHarness;
 	let session: string;
@@ -201,6 +207,68 @@ describe("artifacts in a browser", { skip, timeout: 60_000 }, () => {
 		assert.deepEqual(p.browser.errors, []);
 	});
 
+	it("is typed in as it looks, nothing untouched written anew, live with the agent", async () => {
+		// What a formatted editor that wrote its own Markdown would change.
+		const rest =
+			"Setext\n===\n\n* star\n+ plus\n   1) odd\n\n- [ ] call\n\n|a|b|\n|:-|-:|\n|1|2|\n\n```mermaid\ngraph LR\nA-->B\n```\n\n" +
+			"$$\nx^2\n$$\n\nWith $y$, <b>raw</b> &amp; \\*kept\\*, [ref][r] and __bold__.  \nbreak\n\n***\n\n[r]: https://a.example 'T'\n";
+		const page = await made("Formatted", `# Plan\n\nA **bold** start\n\nTheirs\n\n${rest}`);
+		await p.open(pane(page));
+		await p.browser.wait(`(${text("[data-artifacts-markdown]")}).includes("start")`);
+		await wait(COMPOSED);
+		await p.browser.click("[data-artifacts-markdown] p");
+		await p.browser.wait("document.querySelector('[data-artifacts-editing=page]') !== null");
+		// Marks are hidden, and a table and a diagram are drawn, in the page's own look.
+		await p.browser.wait(`${EDITOR}.querySelector(".cm-content").innerText.includes("A bold start")`);
+		await p.browser.wait("document.querySelector('[data-artifacts-block] td') !== null");
+		// Drawn once: what is typed elsewhere leaves it.
+		await p.browser.evaluate(`document.querySelector('[data-artifacts-block]').dataset.kept = "yes"`);
+		await key("End", 35);
+		await key("b", 66, 2);
+		await p.browser.call("Input.insertText", { text: "strong" });
+		await agent(
+			`return await tools.artifacts__page__edit({ page: "${page}", edits: [{ old: "Theirs", new: "Theirs, changed" }] });`,
+		);
+		await p.browser.call("Input.insertText", { text: " words" });
+		assert.equal(await p.browser.evaluate(`document.querySelector('[data-artifacts-block]').dataset.kept`), "yes");
+		await p.browser.evaluate(`${EDITOR}.querySelector("input[type=checkbox]").click()`);
+		const now = `# Plan\n\nA **bold** start**strong words**\n\nTheirs, changed\n\n${rest.replace("[ ] call", "[x] call")}`;
+		const said = JSON.stringify(now).slice(1, -1);
+		let read = "";
+		for (let tries = 0; tries < 30 && !read.includes(said); tries += 1) {
+			await wait(100);
+			read = await agent(`return JSON.stringify((await tools.artifacts__page__read({ page: "${page}" })).source);`);
+		}
+		assert.ok(read.includes(said), `${read}\nis not\n${said}`);
+		assert.deepEqual(p.browser.errors, []);
+	});
+
+	it("shows a table's source while the caret is in it, and the whole page's when asked", async () => {
+		const page = await made("Table", "Above\n\n| a | b |\n|---|---|\n| one | two |\n\nBelow\n");
+		await p.open(pane(page));
+		await p.browser.wait(`document.querySelector('[data-artifacts-markdown] p') !== null`);
+		await wait(COMPOSED);
+		await p.browser.click("[data-artifacts-markdown] p");
+		await p.browser.wait("document.querySelector('[data-artifacts-block] td') !== null");
+		const shown = `${EDITOR}.querySelector(".cm-content").innerText`;
+		await wait(300);
+		// Down past the blank line, and in.
+		await key("ArrowDown", 40);
+		await key("ArrowDown", 40);
+		await p.browser.wait(`${shown}.includes("| one | two |")`);
+		await key("ArrowUp", 38);
+		await p.browser.wait("document.querySelector('[data-artifacts-block] td') !== null");
+		await wait(300);
+		await p.browser.click("[data-artifacts-block] tbody td");
+		await p.browser.wait(`${shown}.includes("| one | two |")`);
+		await p.browser.call("Input.insertText", { text: "HERE" });
+		await reads(page, /\| (?:o|on|one)?HERE(?:one|ne|e)? \| two/);
+		await p.browser.click("[data-artifacts-as=source]");
+		await p.browser.wait("document.querySelector('[data-artifacts-editing=source]') !== null");
+		await p.browser.wait(`${shown}.includes("|---|---|")`);
+		assert.deepEqual(p.browser.errors, []);
+	});
+
 	it("runs an HTML page's form, and asks before a link of it opens, the page left as it was", async () => {
 		const page = await made(
 			"Form",
@@ -237,6 +305,13 @@ describe("artifacts in a browser", { skip, timeout: 60_000 }, () => {
 		await p.browser.wait('document.documentElement.dataset.seen === "sent 2"');
 		assert.deepEqual(p.browser.errors, []);
 	});
+
+	/** Presses `name`, with `modifiers` held (2: Control). */
+	async function key(name: string, code: number, modifiers = 0): Promise<void> {
+		for (const type of ["keyDown", "keyUp"])
+			await p.browser.call("Input.dispatchKeyEvent", { type, key: name, windowsVirtualKeyCode: code, modifiers });
+		await wait(50);
+	}
 
 	/** Waits until the agent reads `page` as `expected`. */
 	async function reads(page: ThingId, expected: RegExp): Promise<void> {

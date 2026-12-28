@@ -4,10 +4,20 @@ Pages an agent and a person write together: opened beside the chat, edited in pl
 
 ## Two kinds of page
 
-- **Markdown**, the default: a live document. Press on its text, or Edit, and type from there; there is no Save. A task's checkbox ticks it in the source. The agent and everyone who has the page open work on the same text at once, so neither overwrites the other. In a wide view the rendered page stands beside the editor. Leaving the editor (Done, another view, a closed or reloaded tab), or the page after ticking a task, keeps a version.
+- **Markdown**, the default: a live document. Press on its text, or Edit, and type from there; there is no Save. A task's checkbox ticks it in the source. The agent and everyone who has the page open work on the same text at once, so neither overwrites the other. Leaving the editor (Done, another view, a closed or reloaded tab), or the page after ticking a task, keeps a version.
 - **HTML**, for what Markdown can't do (a chart, a small tool): one self-contained document drawn in a sandboxed frame. Edit shows its source; Save writes a version, refused when the page moved on meanwhile. The frame reaches no network: styles, scripts, images and fonts must be in the document. The agent is told which addresses its page asks for that the frame blocks. A form runs the page's own handler and sends nothing. A link shows its whole address over the page, and opens in a new tab once the reader presses Open. A download the page itself starts is blocked, because one could carry data out unseen; Download in the header saves the page.
 
 A page made without a format is HTML when its source is a whole HTML document, or a piece of one with no Markdown in it, else Markdown. Pages from before Markdown pages stay HTML.
+
+## Typing in a Markdown page
+
+A page is typed in as it looks: headings, bold, links, lists and checkboxes are drawn while you type. The marks that make them (`**`, `#`, a link's address) show only where the caret is. A table, diagram, formula, code block, or a paragraph with raw HTML or a formula in it is drawn whole; put the caret in it, by a press or an arrow key, and that block alone shows its Markdown. Ctrl or Cmd with B, I or E makes the words selected bold, italic or code. **Markdown** in the header switches to the whole source, with the rendered page beside it in a wide view, and **Formatted** back.
+
+What is typed in is the Markdown itself, drawn formatted, so nothing you don't touch is ever rewritten, and edits made at once merge as they do in the source.
+
+How: `formatted.ts` adds decorations to Pi Roam's own live editor, whose CodeMirror it reaches through the editor's element (`editor-view.ts`), because `TextEditor` takes no extensions. If a Pi Roam update moves that, or the page is longer than 150,000 characters, the source view opens instead; `npm run test:browser` says so after an update.
+
+Not alike yet: a paragraph broken over several source lines keeps those breaks while typed in, and a table is typed in as Markdown, not cell by cell.
 
 ## Where pages are
 
@@ -16,7 +26,7 @@ A page made without a format is HTML when its source is a whole HTML document, o
 
 ## Versions
 
-20 are kept: the first, the newest few, and past the bound a step inside one author's run of saves goes before anything else, so many small agent edits don't push out what a person wrote. Picking one in the header shows it and changes nothing; "Restore this version" makes it current as a new version. Around an agent's change to a Markdown page, what was there before is kept as a version too, under the name of whoever typed last. One page's saves run one at a time, so edits made at once give no version twice.
+20 are kept: the first, the newest few, and past the bound a step inside one author's run of saves goes before anything else, so many small agent edits don't push out what a person wrote. Picking one in the header, by its number and time, shows it and changes nothing; "Restore this version" makes it current as a new version. Around an agent's change to a Markdown page, what was there before is kept as a version too, under the name of whoever typed last. One page's saves run one at a time, so edits made at once give no version twice.
 
 ## The agent's tools
 

@@ -2,7 +2,7 @@
 
 **This file is the source of truth for where the build is.** The spec (`docs/artifacts-requirements.md`) says what must be true. The plan (`docs/artifacts-plan.md`) says how each step is done. This file says which phase we are in, which requirements are therefore done, and what proves it.
 
-**Status:** M2 landed, its pane, frame and library now checked in a real browser by `browser.test.ts`; Markdown pages are edited live (M3), inline HTML editing is not built; M4 share and the rest of M5 not started. · **Updated:** 2026-12-28 · **Builds on:** Pi Roam 1.11 and 1.12, `my-pi-roam` 0.2.0
+**Status:** M2 landed, its pane, frame and library now checked in a real browser by `browser.test.ts`; Markdown pages are typed in live as they look, or as source (M3), inline HTML editing is not built; M4 share and the rest of M5 not started. · **Updated:** 2026-12-28 · **Builds on:** Pi Roam 1.11 and 1.12, `my-pi-roam` 0.2.0
 
 ## How an agent updates this file
 
