@@ -23,7 +23,7 @@ afterEach(async () => {
 describe("page share", () => {
 	it("publishes once with a stable slug and keeps it across unpublish", async () => {
 		const ann = await k.person("Ann");
-		const page = await k.thingIn(k.pi, "Week", { source: "<h1>Week</h1>" });
+		const page = await k.thingIn(k.pi, "Week", { source: "<h1>Week</h1>", format: "html" });
 		await k.role(k.pi, page, { kind: "person", person: ann.person }, "participant");
 		await k.holding(ann, k.pi, page, async (ref, ctx) => {
 			const empty = await ref.shareState!({}, ctx);
@@ -41,7 +41,7 @@ describe("page share", () => {
 
 	it("refuses a pin naming a revision the page does not have", async () => {
 		const ann = await k.person("Ann");
-		const page = await k.thingIn(k.pi, "Week", { source: "<h1>Week</h1>" });
+		const page = await k.thingIn(k.pi, "Week", { source: "<h1>Week</h1>", format: "html" });
 		await k.role(k.pi, page, { kind: "person", person: ann.person }, "participant");
 		await k.holding(ann, k.pi, page, async (ref, ctx) => {
 			await assert.rejects(
@@ -53,7 +53,7 @@ describe("page share", () => {
 
 	it("keeps a numeric pin and answers it", async () => {
 		const ann = await k.person("Ann");
-		const page = await k.thingIn(k.pi, "Week", { source: "<h1>Week</h1>" });
+		const page = await k.thingIn(k.pi, "Week", { source: "<h1>Week</h1>", format: "html" });
 		await k.role(k.pi, page, { kind: "person", person: ann.person }, "participant");
 		await k.holding(ann, k.pi, page, async (ref, ctx) => {
 			const { slug } = await ref.publish!({ pin: "1" }, ctx);

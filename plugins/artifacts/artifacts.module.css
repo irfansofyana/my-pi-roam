@@ -1,6 +1,7 @@
 /* The Artifacts side pane and its frame: a list of pages, one page's header, and the frame that fills what is left. */
 
 .pane {
+	flex: 1 1 auto;
 	display: flex;
 	flex-direction: column;
 	height: 100%;
@@ -28,6 +29,10 @@
 }
 
 .title {
+	flex: 0 1 auto;
+	min-width: 0;
+	margin: 0;
+	font-size: 15px;
 	font-weight: 600;
 	white-space: nowrap;
 	overflow: hidden;
@@ -86,13 +91,6 @@
 	white-space: nowrap;
 }
 
-.paneBody {
-	flex: 1 1 auto;
-	min-height: 0;
-	display: flex;
-	flex-direction: column;
-}
-
 .frame {
 	flex: 1 1 auto;
 	width: 100%;
@@ -115,37 +113,78 @@
 	line-height: 1.5;
 }
 
-/* The page's own page: full screen on a phone, the frame filling what the header leaves. */
+/* One page, beside a chat or on its own: its bar over its body. */
 
-.pageScreen {
+.page {
+	/* The pane's area is a flex column with no height a percentage could take. */
+	flex: 1 1 auto;
 	display: flex;
 	flex-direction: column;
 	height: 100%;
 	min-height: 0;
+	container-type: inline-size;
 }
 
-.pageScreenHead {
+.bar {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
+	gap: 4px 8px;
 	padding: 8px 12px;
 	border-bottom: 1px solid var(--border);
-	min-width: 0;
 }
 
-.pageScreenTitle {
-	flex: 0 1 auto;
-	min-width: 0;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.pageScreenBody {
+.body {
 	flex: 1 1 auto;
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
+}
+
+/* A Markdown page: rendered at a reading measure, or in the live editor with its preview beside it where it fits. */
+
+.document {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	padding: 20px 16px 48px;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.document[data-editable] {
+	cursor: text;
+}
+
+.measure {
+	max-width: 760px;
+	margin: 0 auto;
+}
+
+.split {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+}
+
+.live {
+	flex: 1 1 50%;
+	min-width: 0;
+	min-height: 0;
+}
+
+.preview {
+	display: none;
+	flex: 1 1 50%;
+	min-width: 0;
+	min-height: 0;
+	border-left: 1px solid var(--border);
+}
+
+@container (min-width: 900px) {
+	.preview {
+		display: flex;
+	}
 }
 
 /* The library: a search, a place filter and New over the list, on the app page and in the rail. */

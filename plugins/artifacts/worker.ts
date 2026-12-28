@@ -1,8 +1,20 @@
-// The Artifacts plugin on a session's worker: the page kind's tools behind code mode (`make`, `read`, `write`,
-// `revisions`, `publish`, `unpublish`, through `thingTools`) and the short prompt section that says when a page is
-// worth making. A save from a tool is the same write a person's edit makes, so a stale `expectedVersion` refuses it.
+// The Artifacts plugin on a session's worker: the page kind's tools behind code mode (`make`, `list`, `read`, `edit`,
+// `write`, `revisions`, `restore`, through `thingTools`) and what tells an agent when a page is worth making. A save
+// from a tool lands beside what people type (Markdown) or is refused when it is stale (HTML). Sharing has no tools yet:
+// nothing serves a page at its slug, so an agent would hand out a link that opens nothing.
 
-import { arr, bool, defineFacet, int, obj, opt, str, ThingsList, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	agentTool,
+	arr,
+	defineFacet,
+	int,
+	obj,
+	opt,
+	str,
+	ThingsList,
+	Workspace,
+	WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
@@ -15,31 +27,54 @@ import {
 	thingTools,
 	WORKSPACE_FROM,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { PageId, PageKind, PageSource, RevisionRows, SharePin } from "./contract.ts";
+import { PageEdits, PageFormat, PageId, PageKind, PageRead, PageSource, RevisionRows } from "./contract.ts";
+import { looksLikeHtml, outsideAddresses } from "./frame.ts";
 
 /** Where a page's id comes from, as the tools' descriptions say it. */
 const PAGE_FROM = "`page` from `pi__things__workspace__things` (a row's `thing`) or a make's answer";
 
-/**
- * What the prompt section tells the agent: when an answer is a page, and how to keep one lean. Plain English, never
- * messages. The 15-line bar and the lean rule follow Claude's documented artifact rules.
- */
-export const PAGE_GUIDE =
-	"Artifact pages: when a deliverable is page-shaped, a dashboard, a report, a tracker or a small interactive tool, " +
-	"stands on its own, and is roughly 15 lines or more of HTML, call `artifacts__page__make` instead of writing the " +
-	"markup into the transcript. The person opens it beside the chat, edits it in place, and shares it. Keep a page " +
-	"lean: CSS and SVG before images, no embedded photos, and data summarized rather than inlined, because a styled " +
-	"page costs output tokens like any other answer. To change a page, `write` its whole source, passing " +
-	"`expectedVersion` from your last read so a person's edit is never overwritten. Use `publish` only when the person " +
-	"asks for a link.";
+/** The tool that shows a page to the person: making one shows nothing by itself. */
+const OPEN = agentTool(Workspace.name, "open");
+
+/** When a page is worth making and which format it takes: the one line every agent gets, and the guide's start. */
+const WHEN =
+	"Artifact pages: call `make` instead of writing a long deliverable into the transcript, when it stands on its own " +
+	"and is roughly 15 lines or more. Markdown (the default) for a report, plan, notes or document: the person types in " +
+	"it while you both work. HTML only for what must be interactive or drawn (a dashboard, chart or small tool).";
+
+/** How to use the tools and keep a page lean. Plain English, never messages. */
+export const PAGE_GUIDE = [
+	WHEN,
+	`Make one with \`artifacts__page__make\`, then show it beside the chat with \`${OPEN}({ thing: page })\`: the ` +
+		"person sees nothing until you do.",
+	"A Markdown page is one live text: headings, lists, tables, links, code blocks, TeX formulas and ```mermaid diagrams " +
+		"are drawn; raw HTML shows as text. Change it with `edit` (exact replacements), which merges with what the person " +
+		"types meanwhile. `write` replaces the whole source: pass `expectedVersion` from your last `read`, so only what you " +
+		"changed is applied.",
+	"An HTML page is one self-contained document in a sandboxed frame with no network: inline every style and script, " +
+		"draw charts with SVG or canvas, embed images as `data:`. A CDN script, web font, remote image or fetch is blocked. " +
+		"When an answer lists `blocked` addresses, inline or remove them. A stale `expectedVersion` is refused: read again.",
+	"Keep a page lean: CSS and SVG before images, no embedded photos, data summarized rather than inlined, because a " +
+		"styled page costs output tokens like any other answer. Update the page you made rather than making another.",
+].join("\n");
+
+/** An HTML source's outside addresses, for the answer of a make or a save; nothing where there are none. */
+function blockedIn(source: string, format: PageFormat): { blocked?: string[] } {
+	const blocked = format === "html" ? outsideAddresses(source) : [];
+	return blocked.length === 0 ? {} : { blocked };
+}
+
+/** What a save answers: its version, and the outside addresses its frame will block. */
+const Saved = obj({ version: int({ min: 1 }), blocked: opt(arr(str())) });
 
 export default defineFacet((_host, self) => {
 	thingTools(self, PageKind, {
-		description: "Artifact pages: HTML pages the agents and people make, edited in place and opened beside the chat.",
-		tools: ({ here }) => [make(here), list(here), read(), write(), revisions(), restore(), publish(), unpublish()],
+		description: WHEN,
+		instructions: PAGE_GUIDE,
+		tools: ({ here }) => [make(here), list(here), read(), edit(), write(), revisions(), restore()],
 	});
 	thingHarness(self, PageKind, () => ({
-		description: "Artifacts: pages the agents make, opened beside the chat, edited in place, shared through the Pi.",
+		description: "Artifacts: pages the agents and people write together, opened beside the chat.",
 		instructions: PAGE_GUIDE,
 		tools: [],
 	}));
@@ -50,18 +85,23 @@ function make(here: SessionObjects["here"]) {
 	return defineTool({
 		name: "make",
 		description:
-			"Makes an artifact page thing, starting from `source` (left out: empty), in your session, or in a place " +
-			`(${WORKSPACE_FROM}). Answers \`{ page }\`. ${MAKER_NOTE}`,
+			"Makes an artifact page from `source` (left out: empty), in your session, or in a place " +
+			`(${WORKSPACE_FROM}). \`format\`: \`markdown\` or \`html\` (left out: HTML for a whole HTML document, else ` +
+			"Markdown). Answers `{ page }`, with `blocked` when the HTML asks for outside addresses, which don't load. " +
+			`Next, show it: ${OPEN}({ thing: page }). ${MAKER_NOTE}`,
 		parameters: obj({
 			workspace: opt(WorkspaceId),
 			name: str({ min: 1, max: 200 }),
+			format: opt(PageFormat),
 			source: opt(PageSource),
 		}),
-		structuredOutputSchema: obj({ page: PageId }),
-		execute: async ({ workspace, name, ...input }, _api, context) =>
-			answered({
-				page: await chord((ctx) => makeAsAgents(here, workspace, PageKind, { name, input }, ctx), context),
-			}),
+		structuredOutputSchema: obj({ page: PageId, blocked: opt(arr(str())) }),
+		execute: async ({ workspace, name, source = "", format: asked }, _api, context) => {
+			const format = asked ?? (looksLikeHtml(source) ? "html" : "markdown");
+			const input = { source, format };
+			const page = await chord((ctx) => makeAsAgents(here, workspace, PageKind, { name, input }, ctx), context);
+			return answered({ page, ...blockedIn(source, format) });
+		},
 	});
 }
 
@@ -97,18 +137,42 @@ function list(here: SessionObjects["here"]) {
 	});
 }
 
-/** `artifacts__page__read`: reads a page's source and its version. */
+/** `artifacts__page__read`: reads a page's source, its version and its format. */
 function read() {
 	return defineTool({
 		name: "read",
-		description: `Reads an artifact page's source (${PAGE_FROM}). Answers \`{ source, version }\`.`,
-		parameters: obj({ page: PageId }),
-		structuredOutputSchema: obj({ source: str(), version: int({ min: 1 }) }),
-		execute: async ({ page }, _api, context) =>
+		description:
+			`Reads an artifact page's source as it is now, or its revision \`version\` (${PAGE_FROM}). ` +
+			"Answers `{ source, version, format }`.",
+		parameters: obj({ page: PageId, version: opt(int({ min: 1 })) }),
+		structuredOutputSchema: PageRead,
+		execute: async ({ page, version }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
 					const thing = await getThingWith(PageKind, page, "read", ctx);
-					return await thing.readSource({}, ctx);
+					return await thing.readSource(version === undefined ? {} : { version }, ctx);
+				}, context),
+			),
+	});
+}
+
+/** `artifacts__page__edit`: exact replacements in a page's source now. */
+function edit() {
+	return defineTool({
+		name: "edit",
+		description:
+			`Applies \`edits\` to an artifact page's source as it is now (${PAGE_FROM}), in order: each \`old\` must occur ` +
+			"exactly once, or nothing changes. What a person types meanwhile stays. Answers `{ version }`, with `blocked` " +
+			"when an HTML page asks for outside addresses.",
+		parameters: obj({ page: PageId, edits: PageEdits }),
+		structuredOutputSchema: Saved,
+		execute: async ({ page, edits }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await getThingWith(PageKind, page, "write", ctx);
+					const { version } = await thing.edit({ edits }, ctx);
+					const saved = await thing.readSource({ version }, ctx);
+					return { version, ...blockedIn(saved.source, saved.format) };
 				}, context),
 			),
 	});
@@ -119,18 +183,19 @@ function write() {
 	return defineTool({
 		name: "write",
 		description:
-			`Sets an artifact page's whole source (${PAGE_FROM}). Pass \`expectedVersion\` from your last read to be ` +
-			"refused instead of overwriting a person's edit. Answers `{ version }`.",
+			`Sets an artifact page's whole source (${PAGE_FROM}); \`edit\` is safer for a few changes. Pass ` +
+			"`expectedVersion` from your last read: a Markdown page then keeps what a person typed since, an HTML page " +
+			"refuses a stale save. Answers `{ version }`, with `blocked` when an HTML page asks for outside addresses.",
 		parameters: obj({ page: PageId, source: PageSource, expectedVersion: opt(int({ min: 1 })) }),
-		structuredOutputSchema: obj({ version: int({ min: 1 }) }),
+		structuredOutputSchema: Saved,
 		execute: async ({ page, source, expectedVersion }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
 					const thing = await getThingWith(PageKind, page, "write", ctx);
-					return await thing.writeSource(
-						{ source, ...(expectedVersion === undefined ? {} : { expectedVersion }) },
-						ctx,
-					);
+					const base = expectedVersion === undefined ? {} : { expectedVersion };
+					const { version } = await thing.writeSource({ source, ...base }, ctx);
+					const { format } = await thing.readSource({ version }, ctx);
+					return { version, ...blockedIn(source, format) };
 				}, context),
 			),
 	});
@@ -167,41 +232,5 @@ function restore() {
 					return await thing.restore({ version }, ctx);
 				}, context),
 			),
-	});
-}
-
-/** `artifacts__page__publish`: shares a page through a stable link. */
-function publish() {
-	return defineTool({
-		name: "publish",
-		description:
-			`Shares an artifact page through a stable link on the Pi, pinned to \`latest\` or one revision (${PAGE_FROM}). ` +
-			"Use it only when the person asks for a link. Answers `{ slug }`.",
-		parameters: obj({ page: PageId, pin: opt(SharePin) }),
-		structuredOutputSchema: obj({ slug: str() }),
-		execute: async ({ page, pin }, _api, context) =>
-			answered(
-				await chord(async (ctx) => {
-					const thing = await getThingWith(PageKind, page, "write", ctx);
-					return await thing.publish({ ...(pin === undefined ? {} : { pin }) }, ctx);
-				}, context),
-			),
-	});
-}
-
-/** `artifacts__page__unpublish`: stops sharing a page. */
-function unpublish() {
-	return defineTool({
-		name: "unpublish",
-		description: `Stops sharing an artifact page, keeping its slug for later (${PAGE_FROM}). Answers \`{ ok: true }\`.`,
-		parameters: obj({ page: PageId }),
-		structuredOutputSchema: obj({ ok: bool() }),
-		execute: async ({ page }, _api, context) => {
-			await chord(async (ctx) => {
-				const thing = await getThingWith(PageKind, page, "write", ctx);
-				await thing.unpublish({}, ctx);
-			}, context);
-			return answered({ ok: true });
-		},
 	});
 }

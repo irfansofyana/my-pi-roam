@@ -1,0 +1,242 @@
+// One page, wherever it shows (the pane beside a chat, its own page): its bar (title, version, Edit, Download) over its
+// body. A Markdown page is its live text; an HTML page is its newest revision in a frame, edited as source. Picking an
+// older version only shows it; Restore makes it the newest, as a new version.
+
+import { Button } from "@earendil-works/elanor-react";
+import {
+	ErrorLine,
+	type Held,
+	useAction,
+	useCollabText,
+	useErrorText,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import styles from "./artifacts.module.css";
+import { type PageKind, PageText } from "./contract.ts";
+import { MarkdownPage, Rendered } from "./markdown-page.tsx";
+import { messages } from "./messages.ts";
+import { downloadSource, type PageAccess, PageFrame } from "./page-frame.tsx";
+
+/** What a page's hold follows: its format and its newest version. */
+export const PAGE_READ = ["now"] as const;
+
+/** A page held as its views need it. */
+export type HeldPage = Held<typeof PageKind.contract, typeof PAGE_READ>;
+
+/** An HTML page's source being edited, and the version it was taken from. */
+type Draft = { readonly source: string; readonly from: number };
+
+/** The page `held`, named `title`; `lead` goes before the title. `shown` is an older version, or none for the newest. */
+export function PageBody({
+	held,
+	title,
+	lead,
+	shown,
+	onShow,
+}: {
+	readonly held: HeldPage;
+	readonly title: string;
+	readonly lead?: ReactNode;
+	readonly shown: number | undefined;
+	readonly onShow: (version: number | undefined) => void;
+}) {
+	const { t } = useMessages(messages);
+	const errorText = useErrorText();
+	const { read, write } = held.can;
+	const { format, version: newest } = held.data.now;
+	const markdown = format === "markdown";
+	const text = useCollabText(PageText, markdown ? read : undefined, markdown ? write : undefined);
+	const action = useAction();
+	const [typing, setTyping] = useState(false);
+	const [draft, setDraft] = useState<Draft>();
+	const older = shown !== undefined && shown !== newest ? shown : undefined;
+	const versions = useVersions(read, newest);
+	const writable = markdown ? text.kind === "open" && text.writable && write !== undefined : write !== undefined;
+	const editing = older === undefined && writable && (markdown ? typing : draft !== undefined);
+
+	// Leaving the editor any way, Done or another view, keeps what was typed as a version.
+	const keep = useEffectEvent(() => {
+		if (write !== undefined) void action.overlap((ctx) => write.keep({}, ctx));
+	});
+	const typed = markdown && editing;
+	useEffect(() => {
+		if (!typed) return;
+		return () => keep();
+	}, [typed]);
+
+	const edit = async () => {
+		if (markdown) return setTyping(true);
+		if (read === undefined) return;
+		const done = await action.run((ctx) => read.readSource({}, ctx));
+		if (done.kind === "done") setDraft({ source: done.value.source, from: done.value.version });
+	};
+	const finish = async () => {
+		if (markdown) {
+			// Every edit is the owner's first; one refused for good says why under the editor, and Done stays.
+			if (text.kind !== "open") return;
+			if ((await action.run(() => text.session.flush())).kind === "done") setTyping(false);
+			return;
+		}
+		if (write === undefined || draft === undefined) return;
+		const done = await action.run((ctx) =>
+			write.writeSource({ source: draft.source, expectedVersion: draft.from }, ctx),
+		);
+		// Refused (someone saved meanwhile): the words typed stay, with the reason under them.
+		if (done.kind === "done") setDraft(undefined);
+	};
+	const restore = async (version: number) => {
+		if (write === undefined) return;
+		if ((await action.run((ctx) => write.restore({ version }, ctx))).kind === "done") onShow(undefined);
+	};
+	const download = async () => {
+		if (read === undefined) return;
+		const done = await action.run((ctx) => read.readSource(older === undefined ? {} : { version: older }, ctx));
+		if (done.kind === "done") downloadSource(title, done.value.source, done.value.format);
+	};
+
+	return (
+		<>
+			<header className={styles.bar}>
+				{lead}
+				<h2 className={styles.title}>{title}</h2>
+				<span className={styles.spacer} />
+				{editing ? null : versions.length > 1 ? (
+					<select
+						className={styles.version}
+						aria-label={t("version")}
+						data-artifacts-versions=""
+						value={older ?? newest}
+						onChange={(event) => {
+							const picked = Number(event.target.value);
+							onShow(picked === newest ? undefined : picked);
+						}}
+					>
+						{versions.map((version) => (
+							<option key={version} value={version}>
+								{version === newest ? `v${version} · ${t("newest")}` : `v${version}`}
+							</option>
+						))}
+					</select>
+				) : (
+					<span className={styles.version}>{`v${newest}`}</span>
+				)}
+				{editing ? (
+					<>
+						{markdown ? null : (
+							<Button
+								density="compact"
+								hierarchy="tertiary"
+								data-artifacts-cancel=""
+								onClick={() => setDraft(undefined)}
+							>
+								{t("cancel")}
+							</Button>
+						)}
+						<Button
+							density="compact"
+							hierarchy="primary"
+							pending={action.pending}
+							data-artifacts-done=""
+							onClick={() => void finish()}
+						>
+							{markdown ? t("done") : t("save")}
+						</Button>
+					</>
+				) : (
+					<>
+						{older !== undefined && write !== undefined ? (
+							<Button
+								density="compact"
+								hierarchy="tertiary"
+								pending={action.pending}
+								data-artifacts-restore=""
+								onClick={() => void restore(older)}
+							>
+								{t("restore")}
+							</Button>
+						) : null}
+						{older === undefined && writable ? (
+							<Button density="compact" hierarchy="tertiary" data-artifacts-edit="" onClick={() => void edit()}>
+								{t("edit")}
+							</Button>
+						) : null}
+						<Button
+							density="compact"
+							hierarchy="tertiary"
+							data-artifacts-download=""
+							onClick={() => void download()}
+						>
+							{t("download")}
+						</Button>
+					</>
+				)}
+			</header>
+			<div className={styles.body}>
+				{read === undefined ? null : !markdown ? (
+					editing && draft !== undefined ? (
+						<textarea
+							className={styles.editor}
+							aria-label={t("source")}
+							data-artifacts-editor=""
+							value={draft.source}
+							onChange={(event) => setDraft({ ...draft, source: event.target.value })}
+						/>
+					) : (
+						<PageFrame read={read} version={older ?? newest} title={title} />
+					)
+				) : older !== undefined ? (
+					<OldText key={older} read={read} version={older} />
+				) : text.kind === "failed" ? (
+					<ErrorLine text={errorText(text.error)} />
+				) : text.kind === "open" ? (
+					<MarkdownPage text={text} editing={editing} onEdit={writable ? () => setTyping(true) : undefined} />
+				) : (
+					<div className={styles.paneEmpty}>{t("loading")}</div>
+				)}
+				<ErrorLine text={action.error} />
+			</div>
+		</>
+	);
+}
+
+/** An older version of a Markdown page, rendered. */
+function OldText({ read, version }: { readonly read: PageAccess; readonly version: number }) {
+	const { t } = useMessages(messages);
+	const action = useAction(read);
+	const run = useEffectEvent(action.overlap);
+	const [source, setSource] = useState<string>();
+	useEffect(() => {
+		let current = true;
+		void run((ctx) => read.readSource({ version }, ctx)).then((done) => {
+			if (current && done.kind === "done") setSource(done.value.source);
+		});
+		return () => {
+			current = false;
+		};
+	}, [read, version]);
+	if (source !== undefined) return <Rendered markdown={source} onEdit={undefined} />;
+	return action.error === undefined ? (
+		<div className={styles.paneEmpty}>{t("loading")}</div>
+	) : (
+		<ErrorLine text={action.error} />
+	);
+}
+
+/** The page's kept versions, the newest first: read again at each new one. */
+function useVersions(read: PageAccess | undefined, newest: number): readonly number[] {
+	const run = useEffectEvent(useAction(read).overlap);
+	const [versions, setVersions] = useState<readonly number[]>([]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `newest` moving is what makes the list stale.
+	useEffect(() => {
+		if (read === undefined) return;
+		let current = true;
+		void run((ctx) => read.revisions({}, ctx)).then((done) => {
+			if (current && done.kind === "done") setVersions(done.value.map((row) => row.version));
+		});
+		return () => {
+			current = false;
+		};
+	}, [read, newest]);
+	return versions;
+}

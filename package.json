@@ -13,6 +13,7 @@
 		"format": "biome check --write .",
 		"check": "tsc --noEmit -p . && biome check --error-on-warnings . && pi-roam plugin check .",
 		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"plugins/*/test/*.test.ts\"",
+		"test:browser": "PI_ROAM_BROWSER_TESTS=1 node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=60000 \"plugins/*/test/browser.test.ts\"",
 		"test:page": "node --preserve-symlinks --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/page --test --test-timeout=120000 --test-force-exit \"plugins/*/test/*.test.tsx\""
 	},
 	"peerDependencies": {

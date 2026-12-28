@@ -75,3 +75,27 @@ it("lists the pages the session's agent can read", async () => {
 	assert.match(text, /Sprint board/);
 	assert.match(text, /Weekly report/);
 });
+
+it("says which outside addresses an HTML page's frame blocks, and takes Markdown as it is", async () => {
+	const html = '<!doctype html><script src="https://cdn.example/chart.js"></script><a href="https://ok.example">x</a>';
+	h.respond([
+		fauxAssistantMessage(
+			[
+				fauxToolCall("codemode", {
+					code:
+						`const web = await tools.artifacts__page__make({ name: "Chart", source: ${JSON.stringify(html)} }); ` +
+						'const text = await tools.artifacts__page__make({ name: "Notes", source: "![x](https://a.example/x.png)" }); ' +
+						"const read = await tools.artifacts__page__read({ page: text.page }); " +
+						"return { web: web.blocked, text: text.blocked ?? null, format: read.format };",
+				}),
+			],
+			{ stopReason: "toolUse" },
+		),
+		fauxAssistantMessage([fauxText("Made.")]),
+	]);
+	await h.ask("Make both", context);
+	assert.match(
+		resultsText(),
+		/"web": ?\["https:\/\/cdn\.example\/chart\.js"\], ?"text": ?null, ?"format": ?"markdown"/,
+	);
+});

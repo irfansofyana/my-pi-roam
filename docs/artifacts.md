@@ -1,0 +1,33 @@
+# Artifacts
+
+Pages an agent and a person write together: opened beside the chat, edited in place, kept with every version, listed in one library. It combines Grok's Bot Pages (a page outlives the chat) with Claude's Artifacts (a canvas beside it).
+
+## Two kinds of page
+
+- **Markdown**, the default: a live document. Press on its text, or Edit, and type; there is no Save. The agent and everyone who has the page open work on the same text at once, so neither overwrites the other. In a wide view the rendered page stands beside the editor. Leaving the editor (Done, or another view) keeps a version.
+- **HTML**, for what Markdown can't do (a chart, a small tool): one self-contained document drawn in a sandboxed frame. Edit shows its source; Save writes a version, refused when the page moved on meanwhile. The frame reaches no network: styles, scripts, images and fonts must be in the document. The agent is told which addresses its page asks for that the frame blocks.
+
+A page made without a format is HTML when its source is a whole HTML document, else Markdown. Pages from before Markdown pages stay HTML.
+
+## Where pages are
+
+- **Beside the chat:** the pane's `+` menu, Artifact.
+- **The library** (`?app=artifacts.library`, and the coding rail's Projects tab): every page in Global, in projects and in sessions, the newest save first. An agent's page lives in its session unless it is told another place. A page last saved before the library read its rows from the page shows no version until its next save.
+
+## Versions
+
+The newest 20 are kept. Picking one in the header shows it and changes nothing; "Restore this version" makes it current as a new version. Around an agent's change to a Markdown page, what was there before is kept as a version too.
+
+## The agent's tools
+
+`make`, `list`, `read`, `edit` (exact replacements), `write` (the whole source), `revisions`, `restore`, under `artifacts__page__` in code mode. A Markdown `write` with the version it read is merged with what was typed since; an HTML one is refused when stale.
+
+Sharing by link is not built: the page keeps its share state, but nothing serves the link, so the agent has no publish tool until something does.
+
+## How an HTML page is served
+
+`frame.ts` serves a revision from the plugin's own route, with its own content policy, at an address signed for one load. An inline (`srcdoc`) frame would inherit the Pi page's policy, which blocks every inline style and script.
+
+## Tests
+
+`npm test`, `npm run test:page`, and `npm run test:browser` (a real Chromium: a page's scripts run, the pane opens, the library lists a session's page, live typing). Set `CHROMIUM_BIN` when Chromium is not found. Pi Roam 1.12 dropped the module `test:page` needs, so that one runs on 1.11. Pi Roam 1.11's Markdown renderer (`elanor-markdown` 0.3.0) shows bold and italic text with its asterisks; 1.12's does not.

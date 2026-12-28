@@ -2,7 +2,7 @@
 
 **This file is the source of truth for where the build is.** The spec (`docs/artifacts-requirements.md`) says what must be true. The plan (`docs/artifacts-plan.md`) says how each step is done. This file says which phase we are in, which requirements are therefore done, and what proves it.
 
-**Status:** M2 landed and verified live on the Pi (library, rail section, page view, phone width), with the pane's own browser test still missing; M3 partly open (source editor without preview or autosave, no inline editing); M4 share and M5 finish not started. · **Updated:** 2026-12-27 · **Builds on:** Pi Roam 1.10, `my-pi-roam` 0.2.0
+**Status:** M2 landed, its pane, frame and library now checked in a real browser by `browser.test.ts`; Markdown pages are edited live (M3), inline HTML editing is not built; M4 share and the rest of M5 not started. · **Updated:** 2026-12-28 · **Builds on:** Pi Roam 1.11 and 1.12, `my-pi-roam` 0.2.0
 
 ## How an agent updates this file
 
@@ -33,36 +33,36 @@ Every requirement has exactly one delivering phase and one test that pins it. A 
 | Req | What it says, short | Phase | Pinned by |
 | --- | --- | --- | --- |
 | ✅ R1 | A page is an `artifacts__page` thing in a project or Global | M0 | `smoke.test.ts` names the kind |
-| ◐ R2 | Source is html or markdown, html by default | M0 | `smoke.test.ts`, `server.test.ts` — html only; markdown renders as html |
+| ✅ R2 | Source is markdown or html, markdown by default | M0, M3 | `server.test.ts` "a Markdown page" |
 | ◐ R3 | Source 4 MiB, rendered 23 MiB, refused not truncated | M1 | `server.test.ts` "refuses a source over the cap" — the 4 MiB source cap; no rendered cap |
 | ✅ R4 | A revision per save, 20 kept | M1 | `server.test.ts` "writes a revision per save", cap test |
-| ✅ R5 | A stale `expectedVersion` is refused, current version named | M1 | `server.test.ts` "refuses a write against a moved version" |
+| ✅ R5 | A stale `expectedVersion` is refused (HTML) or merged (Markdown) | M1 | `server.test.ts` "refuses a write against a moved version", "merges a save made from an older version" |
 | ✅ R6 | Share state on the page: off, slug, pin | M1 | `share.test.ts` |
-| R7 | Clicking a page opens it beside the chat | M2 | `pane.test.tsx` |
+| ◐ R7 | Clicking a page opens it beside the chat | M2 | `browser.test.ts` opens the pane at its address; from a tool card is untested |
 | R8 | The pane keeps state across view switches | M2 | `pane.test.tsx` |
-| ◐ R9 | Header: title, version picker, Share, open in tab, close | M2 | `pane.test.tsx` — title, version picker with restore, Edit, Download, Refresh; no Share, no open in a tab |
-| R10 | Sandboxed frame, never same-origin with scripts | M2 | `frame.test.ts` |
-| ✅ R11 | The pane follows an agent update without reload | M2 | checked live: the pane polls the newest source every 3 s |
+| ◐ R9 | Header: title, version picker, Share, open in tab, close | M2 | `page.test.tsx`, `browser.test.ts` — title, version picker, Restore, Edit, Download; no Share, no open in a tab |
+| ✅ R10 | Sandboxed frame, never same-origin with scripts | M2 | `browser.test.ts` "runs an HTML page's own style and script" |
+| ✅ R11 | The pane follows an agent update without reload | M2 | `browser.test.ts` "is typed in where it is read, live with the agent" |
 | R12 | Inline text edits map back by node path, else refuse | M3 | `inline-edit.test.ts` |
-| ◐ R13 | Source editor beside a live preview | M3 | `source-editor.test.tsx` — a textarea, no preview beside it |
-| ◐ R14 | Autosave draft at leave, Save, or 2 s idle | M3 | `draft.test.ts` — explicit Save only |
-| R15 | A hand edit and an agent edit never lose either | M3 | `server.test.ts` stale pair, `draft.test.ts` — the refusal is green; the kept draft is not |
+| ◐ R13 | Source editor beside a live preview | M3 | Markdown: beside the editor where there is room, no test yet; HTML: a textarea, no preview |
+| ◐ R14 | Autosave draft at leave, Save, or 2 s idle | M3 | `browser.test.ts` — Markdown is kept as typed; HTML has an explicit Save only |
+| ◐ R15 | A hand edit and an agent edit never lose either | M3 | `server.test.ts` merge, `browser.test.ts` — Markdown keeps both; an HTML draft is refused, not kept |
 | R16 | Inline edits never change structure | M3 | `inline-edit.test.ts` refusal cases |
 | R17 | Publishing gives a link on the Pi behind the existing sign-in | M4 | `shared-route.test.ts` |
 | R18 | The link survives updates; pin latest or a number | M4 | `shared-route.test.ts` |
 | R19 | The shared view is chrome-free and phone width | M4 | page test at 390 px |
 | R20 | Unpublish answers "not shared", the same slug returns | M4 | `shared-route.test.ts` |
 | R21 | Only Participant publishes; the link is owner-only | M4 | `shared-route.test.ts` role cases |
-| ✅ R22 | Tools: make, list, read, write, revisions, publish, unpublish | M2 (moved from M1: the tools are a worker facet, not a kind method) | `worker.test.ts` lists the pages a script made, and sees the namespace |
+| ◐ R22 | Tools: make, list, read, edit, write, revisions, restore, publish, unpublish | M2 (moved from M1: the tools are a worker facet, not a kind method) | `worker.test.ts`; publish and unpublish are withdrawn until M4 serves the link |
 | ✅ R23 | `write` takes `expectedVersion` | M2 (moved with R22; the kind method already takes it) | `server.test.ts` |
 | R24 | A tool call updates or opens the pane once | M2 | `pane.test.tsx` |
-| ◐ R25 | A project's pages in one list, with title search | M2 | `library.test.tsx` — the list and the search over Global; checked live with a project in the filter |
+| ◐ R25 | A project's pages in one list, with title search | M2 | `library.test.tsx`; `browser.test.ts` lists a page made in a session |
 | R26 | Rename, archive, delete, naming what it takes | M2 | `server.test.ts` delete, `library.test.tsx` — delete is tested; rename and archive are the things layer's generic rows |
 | R27 | Prompt section: page-shaped and roughly 15 lines or more | M5 | `prompt.test.ts` |
 | R28 | Prompt says keep it lean (CSS, SVG, summarized data) | M5 | `prompt.test.ts` |
 | R29 | Plugin off removes section and tools | M5 | `prompt.test.ts` |
 | R30 | The pane with no page lists the place's pages | M2 | `pane.test.tsx` |
-| ✅ R31 | Any version can be made current, as a new version | M5 (moved earlier, with the pane's picker) | `restore.test.ts` |
+| ✅ R31 | Any version can be made current, as a new version | M5 (moved earlier, with the pane's picker) | `restore.test.ts`, `page.test.tsx`, `browser.test.ts` |
 | ✅ R32 | Download one self-contained HTML file | M3a (moved earlier) | Download in the pane's header and on the page |
 | ✅ R33 | Project or Global, listed accordingly | M2 | checked live: Global carries Pi's real id, projects follow it in the filter |
 | ✅ R34 | Full screen on a phone, shared or not | M2 | `page.test.tsx` pins the page view; checked live at 390 px with no horizontal overflow |
@@ -138,6 +138,8 @@ Named here so nothing is silently dropped. No requirement numbers yet; each gets
 
 ## Progress log
 
+- **2026-12-28 — Markdown pages, and three bugs a real browser shows.** An HTML page drew unstyled and scriptless, since its `srcdoc` frame inherited the Pi page's content policy: it now loads from the plugin's own route. The pane stayed on "Loading…" until Refresh: it now follows the page live. The library left out pages made in sessions, where an agent makes them: it now lists a Selection over every place. Markdown is a second format and the default, on Pi Roam's shared text, edited live with the agent. The version picker shows a version; restoring is its own button. The `publish` and `unpublish` tools are withdrawn until a link is served. `npm run test:browser` is new.
+
 - **2026-12-27 — M0 done** (commit `4699c0f`). Plugin skeleton, `artifacts.page` kind, exports and README row; `npm run check` clean, `npm test` 80/80. Rulings: a minimal `server.ts` was needed in Task 1 because `pi-roam plugin check` refuses a plugin with no facet; icon `web_asset` is not in `PLUGIN_ICONS`, `description` is; README stub written early for the same check. Worktree at `~/repos/my-pi-roam-artifacts` on branch `artifacts`.
 
 - **2026-12-27 — M1 done** (commit `dc499cb`). Store with one row per revision, 20 kept, stale-save refusal naming the current version, 4 MiB cap refused with the size named, share state with a stable 12-character slug and a version pin; `npm run check` clean, `npm test` 87/87. Rulings: a Chord transaction holds one table, so `publish` checks its pin in a read-only transaction and writes the share row in another, and `clear` deletes in two; the slug is generated without a uniqueness lookup (60 random bits, collision needs about 3e9 pages); `PageSource` carries twice the cap so a write just over 4 MiB reaches the store and is refused with its size named instead of failing a schema check silently. R22 and R23 moved to M2 because the tools are a worker facet.
@@ -178,21 +180,19 @@ Everything below was checked against `plugins/artifacts/` on main, not against t
 **M2 — what the live apply found and what is still open**
 - Applied and walked on the Pi. Three bugs only a live run could show, all fixed in `eae1d44`: Global carried `""` as its workspace, which no address segment takes, so the library's first render threw; `useThings` also lists pages coming down from above, so one page was listed under every project; and a page's own view was not its opens-with, so a row opened it inside the library app.
 - A body rail section draws only in the coding rail's **Projects** tab (the threads rail owns the rail), which is where `artifacts.library` now shows, between Pinned and Places.
-- Still open: the pane's own page test (`pane.test.tsx`: R7, R8, R9, R24, R30) and `frame.test.ts` (R10, the CSP and sandbox attributes); a row opening in the pane when a session is open (R36); a test for New's place picker (R38).
+- Still open: a row opening in the pane when a session is open (R36); a test for New's place picker (R38).
 - R24: a tool call still does not open the pane; the person opens it from the "+" menu.
 
 **M3 — editing**
-- R12 and R16: no inline editing and no path map at all.
-- R13: the editor has no preview beside it.
-- R14 and R15: no draft and no 2 s flush, so a refused save loses the person's text.
+- R12 and R16: no inline editing of an HTML page, and no path map.
+- R13 to R15: an HTML page's source has no preview and no kept draft, so a refused save leaves the text in the editor only. Markdown pages meet all three.
 
 **M4 — share**
 - Nothing is built: no shared view, no route, no pin resolution, no owner check. The store side (`publish`, `unpublish`, `shareState`, stable slug, tested pins) is done and green.
 
 **M5 — finish**
 - R27–R29 have no test of their own; the guide text is pinned in `worker.test.ts`, and whether the plugin switch removes it is unverified.
-- No `docs/artifacts.md`, the plugin `README.md` still says "no source yet", and the live smoke on the Pi has not been run since the merge.
-- `main` is 19 commits ahead of `origin/main`: nothing is pushed yet.
+- The live smoke on the Pi has not been run since the merge.
 
 ## Ready to merge
 

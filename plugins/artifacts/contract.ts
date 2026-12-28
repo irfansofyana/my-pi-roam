@@ -4,13 +4,16 @@
 import {
 	arr,
 	bool,
+	defineSummary,
 	EpochMs,
 	type IdOf,
 	int,
 	method,
 	obj,
+	oneOf,
 	opt,
 	participant,
+	type Static,
 	str,
 	viewer,
 } from "@earendil-works/pi-roam/v1";
@@ -32,19 +35,42 @@ export const REVISIONS_MAX = 20;
  */
 export const PageSource = str({ max: SOURCE_BYTES_MAX * 2 });
 
-/** One revision of a page: its number, when it was written, by whom, and the source it holds. */
+/** The largest Markdown page, in UTF-8 bytes. */
+export const MARKDOWN_BYTES_MAX = 2 * 1024 * 1024;
+
+/**
+ * What a page's source is. `markdown`: one live text people and agents type into at once, kept as it is typed. `html`:
+ * one self-contained document drawn in a sandboxed frame, saved whole.
+ */
+export const PageFormat = oneOf("markdown", "html");
+
+/** What a page's source is (see `PageFormat`). */
+export type PageFormat = Static<typeof PageFormat>;
+
+/** A Markdown page's live text: its members `text`, `textOpen`, `textEdit`, `textSelect`, `textCursors`. */
+export const PageText = artifactsPlugin.text("text");
+
+/** An exact replacement in a page's source now: `old` occurs in it exactly once. */
+export const PageEdit = obj({ old: str({ min: 1, max: SOURCE_BYTES_MAX }), new: str({ max: SOURCE_BYTES_MAX }) });
+
+/** The replacements of one edit, applied in order. */
+export const PageEdits = arr(PageEdit, { min: 1, max: 100 });
+
+/** One revision of a page as a list shows it: its number, when it was written and by whom; never its source. */
 export const RevisionRow = obj({
 	version: int({ min: 1 }),
 	writtenAt: EpochMs,
 	author: str(),
-	source: str(),
 });
 
 /** A page's revisions, the newest first. */
 export const RevisionRows = arr(RevisionRow);
 
-/** What a page reads now: its newest source and that revision's number. */
-export const PageRead = obj({ source: str(), version: int({ min: 1 }) });
+/** A page's source, its revision's number and its format. */
+export const PageRead = obj({ source: str(), version: int({ min: 1 }), format: PageFormat });
+
+/** What a page is now, live for everyone who has it open: its format and its newest revision's number. */
+export const PageNow = obj({ format: PageFormat, version: int({ min: 1 }) });
 
 /** What a save answers: the revision it wrote. */
 export const PageWritten = obj({ version: int({ min: 1 }) });
@@ -72,6 +98,13 @@ export const PageStats = obj({
 	share: ShareState,
 });
 
+/** What every list shows of a page: its newest revision, who wrote it, and whether it is shared. */
+export const PageSummary = defineSummary({
+	version: 1,
+	schema: obj({ version: int({ min: 1 }), savedBy: str(), shared: bool() }),
+	fields: ["version"],
+});
+
 /** The library app's id: every page the reader can reach, across projects and Global. */
 export const ArtifactsApp = artifactsPlugin.app("library");
 
@@ -85,14 +118,28 @@ export const PageView = artifactsPlugin.view("page");
 export const PageKind = artifactsPlugin.thing("page", {
 	version: 1,
 	make: { atLeast: participant },
-	state: {},
+	state: { now: PageNow, ...PageText.state },
+	summary: PageSummary,
 	methods: {
-		/** The source now, whole, with its revision's number. */
-		readSource: method(obj({}), PageRead),
+		/**
+		 * The source whole, with its revision's number and format: revision `version`, or what the page holds now. A
+		 * Markdown page's text is kept as a revision first when it was typed in since the last one, so the number names
+		 * exactly the source answered.
+		 */
+		readSource: method(obj({ version: opt(int({ min: 1 })) }), PageRead),
+		/** A one-time address showing revision `version` (the newest when left out) of an HTML page in a sandboxed frame. */
+		frame: method(obj({ version: opt(int({ min: 1 })) }), obj({ version: int({ min: 1 }), url: str() })),
 		/** The page's revision count, its newest save and its share state; what a list shows beside it. */
 		stats: method(obj({}), PageStats),
-		/** Writes a whole new source as the next revision; refused against a moved `expectedVersion`. */
+		/**
+		 * Writes a whole new source as the next revision. An HTML page refuses a moved `expectedVersion`. A Markdown page
+		 * merges instead: only what changed from revision `expectedVersion` (from the text now, left out) is applied.
+		 */
 		writeSource: method(obj({ source: PageSource, expectedVersion: opt(int({ min: 1 })) }), PageWritten),
+		/** Applies exact replacements to the source now, all or none, as the next revision. */
+		edit: method(obj({ edits: PageEdits }), PageWritten),
+		/** Keeps a Markdown page's text now as a revision, if it changed since the newest. */
+		keep: method(obj({}), PageWritten),
 		/** The page's revisions, the newest first. */
 		revisions: method(obj({}), RevisionRows),
 		/** Makes revision `version` current again, written as a new revision. Refused when there is none. */
@@ -103,22 +150,30 @@ export const PageKind = artifactsPlugin.thing("page", {
 		unpublish: method(obj({})),
 		/** The page's share state. */
 		shareState: method(obj({}), ShareState),
+		...PageText.methods,
 	},
-	events: {},
+	events: { ...PageText.events },
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["readSource", "revisions", "stats"],
+			gives: ["now", "readSource", "frame", "revisions", "stats", ...PageText.reads],
 			atLeast: viewer,
 		},
 		write: {
 			label: messages.message("tickWrite"),
-			gives: ["writeSource", "restore"],
+			gives: ["read", "writeSource", "edit", "keep", "restore", ...PageText.writes],
 			atLeast: participant,
 		},
 	},
-	/** The first source (empty when left out). */
-	input: obj({ source: opt(PageSource) }),
+	/** The first source (empty when left out) and what it is (left out: HTML for a whole HTML document, else Markdown). */
+	input: obj({ source: opt(PageSource), format: opt(PageFormat) }),
+});
+
+/** Every page at or below a place, those made in its sessions too, the newest save first: what the library lists. */
+export const AllPages = artifactsPlugin.selection("all", {
+	kinds: [PageKind],
+	depth: "everything",
+	sort: [{ by: "touchedAt", dir: "desc" }],
 });
 
 /** A page's id: a thing of `PageKind`. */

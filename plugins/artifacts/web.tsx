@@ -9,7 +9,8 @@ import { ArtifactsApp, PageKind, PageView } from "./contract.ts";
 import { PagePane, pagePaneRoute } from "./contract.web.ts";
 import { LibraryPage } from "./library.tsx";
 import { messages } from "./messages.ts";
-import { PAGE_READ, PageScreen, PageViewRoute } from "./page-view.tsx";
+import { PAGE_READ } from "./page-body.tsx";
+import { PageScreen, PageViewRoute } from "./page-view.tsx";
 import { ARTIFACTS_RAIL } from "./rail.tsx";
 import { SidePaneView } from "./side-pane.tsx";
 import { MAKE_CARD, WRITE_CARD } from "./tool-cards.tsx";
@@ -33,6 +34,8 @@ export default defineFacet((_host, self) => {
 				component: PageScreen,
 				read: PAGE_READ,
 				route: PageViewRoute,
+				// Its frame's scripts and an edit's place live only in the page: another tab shown keeps them.
+				keepMounted: true,
 			},
 		],
 	});

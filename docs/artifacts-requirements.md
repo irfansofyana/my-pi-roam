@@ -79,10 +79,10 @@ Sources: `claude.com/features/artifacts`, `support.claude.com` (share artifacts,
 ### 4.1 Data
 
 - **R1.** A page is one thing of the kind `artifacts__page`, made in a project place or in Global, with a title and a source.
-- **R2.** Source is either `html` (one self-contained document) or `markdown` (rendered to HTML on read). Default `html`.
+- **R2.** Source is either `html` (one self-contained document) or `markdown` (a live text, rendered as it is read). Default `markdown`; a whole HTML document is `html` unless said otherwise.
 - **R3.** Source is capped at **4 MiB**. A rendered page must also be **23 MiB or smaller**, the same guard Claude Code applies. A write above either limit is refused with the limit named, not truncated.
 - **R4.** Every save writes a revision with a number, a time and who saved it (a person or a session's agent). **20 revisions** are kept per page, oldest dropped, the same number Claude Code retains.
-- **R5.** A save may name `expectedVersion`. If the page has moved past it, the save is refused and the refusal names the current version, the same way Claude Code refuses a stale publish.
+- **R5.** A save may name `expectedVersion`. If the page has moved past it, the save is refused and the refusal names the current version, the same way Claude Code refuses a stale publish. A Markdown page merges it with what was written since instead.
 - **R6.** Share state lives on the page: off, or on with a slug and a pin (`latest` or a version number). The slug is generated once and never changes.
 
 ### 4.2 The pane
@@ -98,7 +98,7 @@ Sources: `claude.com/features/artifacts`, `support.claude.com` (share artifacts,
 - **R12.** Inline mode: text nodes in the frame become editable, and a change is written back to the source by node path. If a node cannot be mapped back unambiguously, that node is not editable and says so.
 - **R13.** Source mode: the whole source in a code editor beside a live preview, saving as one revision.
 - **R14.** Both modes autosave to a draft; a draft only becomes a revision when the person leaves the edit, presses Save, or stops typing for 2 seconds, whichever comes first.
-- **R15.** An edit by hand and an edit by the agent in the same second must not lose either change: the later save against a moved version is refused with the current version named, and the draft is kept.
+- **R15.** An edit by hand and an edit by the agent in the same second must not lose either change: on a Markdown page both are kept; on an HTML page the later save against a moved version is refused with the current version named, and the draft is kept.
 - **R16.** Inline edits never change structure: no adding or removing elements, no reordering, no changing attributes except text content. Structural changes go through the agent or the source editor.
 
 ### 4.4 Share
@@ -111,8 +111,8 @@ Sources: `claude.com/features/artifacts`, `support.claude.com` (share artifacts,
 
 ### 4.5 Agent tools
 
-- **R22.** Tools on the page kind, behind code mode, named `make`, `list`, `read`, `write`, `publish`, `unpublish`.
-- **R23.** `write` takes `expectedVersion` so an agent working from a stale read is refused rather than overwriting a person's edit.
+- **R22.** Tools on the page kind, behind code mode, named `make`, `list`, `read`, `edit`, `write`, `revisions`, `restore`, and, once a shared link is served, `publish` and `unpublish`.
+- **R23.** `write` takes `expectedVersion` so an agent working from a stale read is refused (HTML) or merged (Markdown) rather than overwriting a person's edit.
 - **R24.** A tool call whose page is open beside a chat updates that pane and, when the page was just made, opens it once.
 
 ### 4.6 Browsing

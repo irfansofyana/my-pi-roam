@@ -1,13 +1,14 @@
 # Artifacts
 
-Pages the agents make, kept as things in a project or Global: opened beside the chat, edited in place or as source, shared through the Pi's own sign-in.
+Pages an agent and a person write together: Markdown edited live beside the chat, or self-contained HTML in a sandboxed frame, with versions and a library.
 
-**Status:** in development. The requirements are in [docs/artifacts-requirements.md](../../docs/artifacts-requirements.md), the plan in [docs/artifacts-plan.md](../../docs/artifacts-plan.md), and progress in [docs/artifacts-phases.md](../../docs/artifacts-phases.md).
+**Status:** in development; sharing by link is not built. What it does is in [docs/artifacts.md](../../docs/artifacts.md), the requirements in [docs/artifacts-requirements.md](../../docs/artifacts-requirements.md), progress in [docs/artifacts-phases.md](../../docs/artifacts-phases.md).
 
-## What is here so far
+## Files
 
-- `plugin.json`, `plugin.ts`, `messages.ts`, `contract.ts`: the plugin and its page kind (`artifacts.page`).
-- `server.ts`: the kind registered with the things layer, with no source yet.
-- `test/smoke.test.ts`: the kind and the limits.
-
-Source, revisions, share state, the pane, editing, the rail section and the library arrive phase by phase; see the phases page for what is done.
+- `contract.ts`, `messages.ts`, `plugin.ts`: the page kind, its methods and ticks, the library's selection, the words.
+- `server.ts`, `store.ts`: the kind served; its revisions, format and share state.
+- `frame.ts`: the route and content policy an HTML page's frame loads from.
+- `worker.ts`: the agent's tools and prompt section.
+- `page-body.tsx`, `markdown-page.tsx`, `page-frame.tsx`: a page's header and body, in the pane (`side-pane.tsx`) and on its own page (`page-view.tsx`).
+- `library.tsx`: the library page and rail section.
