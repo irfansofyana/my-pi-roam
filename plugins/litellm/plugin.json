@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "litellm",
+	"version": "0.1.0",
+	"title": "LiteLLM",
+	"description": "LiteLLM gateways as model providers: each named gateway with its address and keys in Pi's vault, the models listed from the gateway, per-model API and cost overrides, and usage from the gateway's ledger.",
+	"icon": "cloud_sync",
+	"requires": ["pi.providers"]
+}

@@ -39,6 +39,7 @@
 		"./automations/contract": "./plugins/automations/contract.ts",
 		"./kanban/contract": "./plugins/kanban/contract.ts",
 		"./artifacts/contract": "./plugins/artifacts/contract.ts",
-		"./artifacts/contract.web": "./plugins/artifacts/contract.web.ts"
+		"./artifacts/contract.web": "./plugins/artifacts/contract.web.ts",
+		"./litellm/contract": "./plugins/litellm/contract.ts"
 	}
 }

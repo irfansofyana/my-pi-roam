@@ -15,6 +15,7 @@ My [Pi Roam](https://pi.dev) plugins: one repository, each plugin in its own fol
 | [Todos](docs/todos.md) | `todos` | A small checklist card in the chat: the agent breaks its work into short steps, with a loading circle where it is now and a check for each step done | [`plugins/todos/`](plugins/todos/) |
 | [Kanban](docs/kanban.md) | `kanban` | Kanban boards for a project: cards in columns, labels, dependencies and comments shared by people and agents, with agent tools | [`plugins/kanban/`](plugins/kanban/) |
 | [Artifacts](docs/artifacts.md) | `artifacts` | Pages the agents make: opened beside the chat, edited in place, kept in the project, shared through the Pi's own sign-in | [`plugins/artifacts/`](plugins/artifacts/) |
+| [LiteLLM](docs/litellm.md) | `litellm` | Named LiteLLM gateways as model providers: address and keys in Pi's vault, models listed from the gateway, per-model API and cost overrides, key usage from the gateway | [`plugins/litellm/`](plugins/litellm/) |
 
 Each plugin's `README.md` is the source of truth for its latest behaviour; the pages in `docs/` explain each one in full.
 
