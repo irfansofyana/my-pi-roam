@@ -112,7 +112,7 @@ beforeEach(async () => {
 					};
 				}),
 			],
-			builtIns: ["things", "coding", "transcript", "preferences"],
+			builtIns: ["things", "coding", "transcript", "preferences", "home"],
 			facets: [
 				{ name: "kanban", facet: kanbanWeb },
 				{ name: "threads", facet: threadsWeb },

@@ -45,6 +45,7 @@ reads it at its next step.
 
 ### Where you find it
 
+- **Home:** a **To do** tile beside Coding (`homePart`, slot `tile`), one press from the front page.
 - **Coding rail → Projects → To do:** every board the rail's place can reach, each row saying what needs you, with
   **All boards** opening the app. This is the everyday entry.
 - **The app** (`?app=kanban.todo`): the same rows full width, by place.
