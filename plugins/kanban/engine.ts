@@ -383,7 +383,14 @@ async function tick(
 		}
 	}
 	await followReviews(store, things, keep, ctx);
-	for (const board of boards) await advanceSteward(store, things, board, ctx);
+	for (const board of boards) {
+		// A steward that cannot be woken must never stall the boards' own work: the queue behind it still runs.
+		try {
+			await advanceSteward(store, things, board, ctx);
+		} catch {
+			// The board keeps what it has; the steward is tried again once its cards need one.
+		}
+	}
 	for (const board of boards) {
 		if (board.config.paused) continue;
 		const nowCards = await store.cardsNow({ board: board.board }, ctx);
@@ -453,7 +460,7 @@ async function advanceSteward(
 	const needs = stewardNeeds(cards, board.statuses, at);
 	if (needs.failed.length + needs.quiet.length + needs.review.length === 0) return;
 	let session: ReturnType<typeof sessionOf> | null =
-		board.steward === undefined ? null : sessionOf(board.steward as never);
+		board.steward === undefined || board.steward === "" ? null : sessionOf(board.steward as never);
 	if (session === null) {
 		const location = await projectLocation(board.workspace, ctx);
 		const made = await makeWorkspace(
@@ -491,6 +498,10 @@ async function advanceSteward(
 			},
 			ctx,
 		);
+	} catch (error) {
+		// A session that is gone is forgotten, so the next waking makes a fresh one instead of failing forever.
+		await store.setSteward({ board: board.board, session: "" }, ctx);
+		throw error;
 	} finally {
 		control.release();
 	}
