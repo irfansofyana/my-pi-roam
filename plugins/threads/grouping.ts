@@ -4,8 +4,8 @@
 import type { SelectionRow, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { FailedBefore, Filed, FiledAt, PinMark, SnoozedUntil } from "./contract.ts";
 
-/** The sidebar's groups, in the order the rail shows them (Pinned and Open up top, the rest below). */
-export type Group = "pinned" | "open" | "working" | "snoozed" | "settled";
+/** The sidebar's groups, in the order the rail shows them (what needs the person first). */
+export type Group = "needs" | "pinned" | "working" | "open" | "snoozed" | "settled";
 
 /** What a session's group is read from: a Selection row and a present rail row both give these. */
 export type SessionFacts = Pick<SelectionRow, "marks" | "attention" | "touchedAt">;
@@ -48,6 +48,31 @@ function raisedHand(facts: SessionFacts, requestAt: number | undefined): boolean
 	return facts.attention === "failed" && (!failedBefore || facts.touchedAt > at);
 }
 
+/** What a session in play is at that is worth a look: it waits on the person, it failed, or it is at work. */
+export type Activity = "needs-you" | "failed" | "working";
+
+function activityOf(facts: SessionFacts, requestAt: number | undefined): Activity | undefined {
+	// An agent parked on a question still says it is working.
+	if (requestAt !== undefined) return "needs-you";
+	return facts.attention === "none" ? undefined : facts.attention;
+}
+
+/** How many of `rows` are at each activity; one snoozed or settled is out of sight, so it counts for none. */
+export function activityCounts(
+	rows: Iterable<SessionFacts & { readonly row: WorkspaceId }>,
+	waiting: Waiting,
+	now: number,
+): Readonly<Record<Activity, number>> {
+	const counts: Record<Activity, number> = { "needs-you": 0, failed: 0, working: 0 };
+	for (const row of rows) {
+		const requestAt = waiting.get(row.row);
+		const group = groupOf(row, requestAt, now);
+		const activity = activityOf(row, requestAt);
+		if (activity !== undefined && group !== "snoozed" && group !== "settled") counts[activity]++;
+	}
+	return counts;
+}
+
 /** Which group `facts` belongs to at `now`, with `requestAt` its newest open request's time (if any). */
 export function groupOf(facts: SessionFacts, requestAt: number | undefined, now: number): Group {
 	const { filed, at, until, pinned } = filingOf(facts.marks);
@@ -55,7 +80,9 @@ export function groupOf(facts: SessionFacts, requestAt: number | undefined, now:
 	const settled = filed === "settled" && (at === 0 || facts.touchedAt <= at);
 	if (settled && requestAt === undefined) return "settled";
 	if (pinned) return "pinned";
-	return facts.attention === "working" && requestAt === undefined ? "working" : "open";
+	const activity = activityOf(facts, requestAt);
+	if (activity === undefined) return "open";
+	return activity === "working" ? "working" : "needs";
 }
 
 /**
@@ -87,7 +114,7 @@ export function grouped<R extends SessionFacts & { readonly row: WorkspaceId }>(
 	waiting: Waiting,
 	now: number,
 ): Readonly<Record<Group, readonly R[]>> {
-	const groups: Record<Group, R[]> = { pinned: [], open: [], working: [], snoozed: [], settled: [] };
+	const groups: Record<Group, R[]> = { needs: [], pinned: [], working: [], open: [], snoozed: [], settled: [] };
 	const seen = new Set<WorkspaceId>();
 	for (const row of rows) {
 		if (seen.has(row.row)) continue;
@@ -100,6 +127,7 @@ export function grouped<R extends SessionFacts & { readonly row: WorkspaceId }>(
 			time(b) - time(a);
 	groups.pinned.sort(newest((row) => row.touchedAt));
 	groups.working.sort(newest((row) => row.touchedAt));
+	groups.needs.sort(newest((row) => openTime(row, now)));
 	groups.open.sort(newest((row) => openTime(row, now)));
 	groups.snoozed.sort((a, b) => filingOf(a.marks).until - filingOf(b.marks).until);
 	groups.settled.sort(newest((row) => filingOf(row.marks).at));

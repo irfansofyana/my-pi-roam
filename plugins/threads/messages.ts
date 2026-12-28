@@ -15,6 +15,7 @@ export const messages = threadsPlugin.messages({
 		new: "New",
 		newAny: "New thing…",
 		// The sidebar's groups.
+		needs: "Needs you",
 		pinned: "Pinned",
 		open: "Open",
 		working: "Working",
@@ -29,6 +30,10 @@ export const messages = threadsPlugin.messages({
 		recents: "Recents",
 		showMore: (count: number) => `Show ${count} more`,
 		showFewer: "Show fewer",
+		// A folded project's row on the Projects tab.
+		projectNeedsYou: (count: number) => (count === 1 ? "1 needs you" : `${count} need you`),
+		projectFailed: (count: number) => `${count} failed`,
+		projectWorking: (count: number) => `${count} working`,
 		restore: "Restore and open",
 		notPresent: "Not present in this session.",
 		// A session row's status words.
@@ -42,7 +47,6 @@ export const messages = threadsPlugin.messages({
 		markFailedWhy: (reason: string) => `Failed: ${reason}`,
 		wakesAt: (time: string) => `Wakes ${time}`,
 		snoozedIndefinitely: "Snoozed",
-		noProject: "No project",
 		otherMachine: "Other machine",
 		// Pull request states.
 		pullOpen: "Open",

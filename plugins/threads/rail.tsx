@@ -19,11 +19,13 @@ import { useCallback, useMemo, useState } from "react";
 import { MadeSessions } from "./contract.ts";
 import { useMarksForMenus } from "./marks-held.ts";
 import { messages } from "./messages.ts";
+import { RailActivity } from "./project-activity.tsx";
 import { PLACES_SECTION, Recents, withoutChats } from "./recents.tsx";
 import { RAIL_SCREEN } from "./screen.ts";
 import { SnoozeHost } from "./snooze-sheet.tsx";
 import styles from "./threads.module.css";
 import { Threads } from "./threads.tsx";
+import { useWaiting } from "./use-waiting.ts";
 import { threadsWeb } from "./web-plugin.ts";
 
 const VIEWS = ["threads", "projects"] as const;
@@ -41,6 +43,9 @@ export function ThreadsRail({ model }: { readonly model: RailModel }) {
 	const [view, setView] = usePageSlot(Shown);
 	const { root, sections } = model;
 	useMarksForMenus();
+	const waiting = useWaiting();
+	const { state } = model;
+	const activity = useMemo(() => ({ state, waiting }), [state, waiting]);
 	// The base coding app's Search section is drawn as an icon at the tab strip's end instead (below), not as a row here.
 	const header = sections.filter((section) => section.slot === "header" && section.part !== "pi.coding.search");
 	const body = sections.filter((section) => section.slot === "body");
@@ -63,22 +68,24 @@ export function ThreadsRail({ model }: { readonly model: RailModel }) {
 				</div>
 				<Tabs.Panel value="threads" className={styles.panel}>
 					<RailSearch placeholder={t("searchThreads")} />
-					<Threads model={model} />
+					<Threads model={model} waiting={waiting} />
 				</Tabs.Panel>
 				<Tabs.Panel value="projects" className={styles.panel}>
 					<RailSearch placeholder={t("searchProjects")} />
-					<Stack align="stretch" gap="small">
-						{body.map((section) => {
-							const places = section.part === PLACES_SECTION;
-							return (
-								<section className={styles.section} data-coding-section={section.part} key={section.part}>
-									{places ? <Recents model={model} /> : null}
-									<SectionTitle section={section} />
-									<Section model={places ? tree : model} root={root} section={section} />
-								</section>
-							);
-						})}
-					</Stack>
+					<RailActivity value={activity}>
+						<Stack align="stretch" gap="small">
+							{body.map((section) => {
+								const places = section.part === PLACES_SECTION;
+								return (
+									<section className={styles.section} data-coding-section={section.part} key={section.part}>
+										{places ? <Recents model={model} /> : null}
+										<SectionTitle section={section} />
+										<Section model={places ? tree : model} root={root} section={section} />
+									</section>
+								);
+							})}
+						</Stack>
+					</RailActivity>
 				</Tabs.Panel>
 			</Tabs.Root>
 			<SnoozeHost />

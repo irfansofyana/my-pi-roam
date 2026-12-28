@@ -48,7 +48,7 @@ export const PinMark = { name: "pi.coding.pinned" } as const;
 const SESSIONS = { kinds: [SessionWorkspace], depth: "below" } as const;
 const NEWEST = [{ by: "touchedAt", dir: "desc" }] as const;
 
-/** Never filed, not pinned, not at work: most of Open. */
+/** Never filed, not pinned, not at work: most of Open, and of Needs you. */
 export const UnfiledSessions = threadsPlugin.selection("unfiled", {
 	...SESSIONS,
 	where: allOf(marked(Filed, ""), marked(PinMark, false), attention("none", "failed", "needs-you")),
@@ -75,9 +75,10 @@ export const PinnedSessions = threadsPlugin.selection("pinned", {
 	sort: [...NEWEST],
 });
 
-export const WorkingSessions = threadsPlugin.selection("working", {
+/** At work, failed or waiting on an answer: what Needs you and Working show, and what a folded project counts. */
+export const ActiveSessions = threadsPlugin.selection("active", {
 	...SESSIONS,
-	where: attention("working"),
+	where: attention("working", "failed", "needs-you"),
 	sort: [...NEWEST],
 });
 
@@ -151,7 +152,7 @@ export const SELECTIONS = [
 	ReturnedSessions,
 	RevivedSessions,
 	PinnedSessions,
-	WorkingSessions,
+	ActiveSessions,
 	SnoozedSessions,
 	SettledSessions,
 	MadeSessions,

@@ -36,7 +36,7 @@ import {
 	SettledSessions,
 	SnoozedSessions,
 	UnfiledSessions,
-	WorkingSessions,
+	ActiveSessions,
 } from "./contract.ts";
 import { giveBack } from "./filing.ts";
 import { filingOf, type Group, grouped, nextWake, returnedAt, type Waiting } from "./grouping.ts";
@@ -45,7 +45,6 @@ import { RAIL_SCREEN } from "./screen.ts";
 import { type Machines, SessionRow, useMachineNames } from "./session-row.tsx";
 import styles from "./threads.module.css";
 import { useNow } from "./use-now.ts";
-import { useWaiting } from "./use-waiting.ts";
 import { threadsWeb } from "./web-plugin.ts";
 
 type Row = SelectionRow<WorkspaceId>;
@@ -60,13 +59,16 @@ export const Folds = threadsWeb.pageSlot("fold", {
 	stored: { version: 1, schema: nullable(bool()) },
 });
 
-/** The groups that start open; Open, Pinned and Working start open, Snoozed, Settled and Archived start folded. */
-const STARTS_OPEN: ReadonlySet<Group> = new Set(["open", "pinned", "working"]);
+/** The groups that start open: Needs you, Pinned, Working and Open; Snoozed, Settled and Archived start folded. */
+const STARTS_OPEN: ReadonlySet<Group> = new Set(["needs", "pinned", "working", "open"]);
+
+/** The groups in the order they show, each only while it has sessions. */
+const SHOWN: readonly Group[] = ["needs", "pinned", "working", "open", "snoozed", "settled"];
 
 const rowsOf = (list: AnyList): readonly Row[] => (list.kind === "ready" ? list.rows : []);
 
 /** The Threads tab over `model`: the person's sessions, grouped. */
-export function Threads({ model }: { readonly model: RailModel }) {
+export function Threads({ model, waiting }: { readonly model: RailModel; readonly waiting: Waiting }) {
 	const { t } = useMessages(messages);
 	const { root } = model;
 	const options = { workspace: root, ...RAIL_SCREEN };
@@ -74,14 +76,13 @@ export function Threads({ model }: { readonly model: RailModel }) {
 	const returned = useSelection(ReturnedSessions, options);
 	const revived = useSelection(RevivedSessions, options);
 	const pinned = useSelection(PinnedSessions, options);
-	const working = useSelection(WorkingSessions, options);
+	const active = useSelection(ActiveSessions, options);
 	const snoozed = useSelection(SnoozedSessions, options);
 	const settled = useSelection(SettledSessions, options);
 	const archived = useArchived(root, RAIL_SCREEN);
 	const machines = useMachineNames(root);
-	const lists: readonly AnyList[] = [unfiled, returned, revived, pinned, working, snoozed, settled];
+	const lists: readonly AnyList[] = [unfiled, returned, revived, pinned, active, snoozed, settled];
 	const rows = lists.flatMap(rowsOf);
-	const waiting = useWaiting();
 	const now = useNow(nextWake(rowsOf(snoozed), Date.now()));
 	useReturns(rowsOf(snoozed), waiting, now);
 	const groups = grouped(rows, waiting, now);
@@ -92,47 +93,21 @@ export function Threads({ model }: { readonly model: RailModel }) {
 	return (
 		<div className={styles.threads} data-threads-panel={root}>
 			{failed !== undefined && failed.kind === "failed" ? <ErrorLine text={failed.error} /> : null}
-			{groups.pinned.length > 0 ? (
-				<GroupBlock model={model} root={root} group="pinned" label={t("pinned")} rows={groups.pinned} {...shared} />
-			) : null}
-			<GroupBlock
-				empty={t("emptyOpen")}
-				label={t("open")}
-				model={model}
-				root={root}
-				group="open"
-				rows={groups.open}
-				{...shared}
-			/>
-			{groups.working.length > 0 ? (
-				<GroupBlock
-					model={model}
-					root={root}
-					group="working"
-					label={t("working")}
-					rows={groups.working}
-					{...shared}
-				/>
-			) : null}
-			{groups.snoozed.length > 0 ? (
-				<GroupBlock
-					model={model}
-					root={root}
-					group="snoozed"
-					label={t("snoozed")}
-					rows={groups.snoozed}
-					{...shared}
-				/>
-			) : null}
-			{groups.settled.length > 0 ? (
-				<GroupBlock
-					model={model}
-					root={root}
-					group="settled"
-					label={t("settled")}
-					rows={groups.settled}
-					{...shared}
-				/>
+			{SHOWN.map((group) =>
+				groups[group].length > 0 ? (
+					<GroupBlock
+						group={group}
+						key={group}
+						label={t(group)}
+						model={model}
+						root={root}
+						rows={groups[group]}
+						{...shared}
+					/>
+				) : null,
+			)}
+			{SHOWN.every((group) => !STARTS_OPEN.has(group) || groups[group].length === 0) ? (
+				<p className={styles.empty}>{t("emptyOpen")}</p>
 			) : null}
 			<ArchivedBlock root={root} archived={archived} />
 			{more === undefined ? null : <MoreButton label={t("more")} more={more} />}
@@ -190,15 +165,13 @@ type GroupBlockProps = {
 	readonly group: Group;
 	readonly label: string;
 	readonly rows: readonly Row[];
-	/** Said under the heading while the group is open and has no rows. */
-	readonly empty?: string;
 	readonly machines: Machines;
 	readonly waiting: Waiting;
 	readonly now: number;
 };
 
 /** One group under its heading: its fold, its count, and its session rows. */
-function GroupBlock({ model, root, group, label, rows, empty, machines, waiting, now }: GroupBlockProps) {
+function GroupBlock({ model, root, group, label, rows, machines, waiting, now }: GroupBlockProps) {
 	const id = useId();
 	const [chosen, setChosen] = usePageSlot(Folds, `${root} ${group}`);
 	const open = chosen ?? STARTS_OPEN.has(group);
@@ -214,7 +187,7 @@ function GroupBlock({ model, root, group, label, rows, empty, machines, waiting,
 						</span>
 					</button>
 				</SideNavigation.GroupLabel>
-				{open && rows.length > 0 ? (
+				{open ? (
 					<SideNavigation.List className={styles.groupList}>
 						{rows.map((row) => (
 							<SessionItem
@@ -229,7 +202,6 @@ function GroupBlock({ model, root, group, label, rows, empty, machines, waiting,
 						))}
 					</SideNavigation.List>
 				) : null}
-				{open && rows.length === 0 && empty !== undefined ? <p className={styles.empty}>{empty}</p> : null}
 			</SideNavigation.Group>
 		</SideNavigation.Root>
 	);

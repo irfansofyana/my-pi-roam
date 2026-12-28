@@ -5,15 +5,7 @@
 import { Button } from "@earendil-works/elanor-react";
 import { type Context, type SelectionRow, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import {
-	CloudIcon,
-	ComputerIcon,
-	ErrorLine,
-	useAction,
-	useMessages,
-	useRegistry,
-	useThings,
-} from "@earendil-works/pi-roam/v1/web";
+import { CloudIcon, ErrorLine, useAction, useMessages, useRegistry, useThings } from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
 import { markOf, TimeAgo, useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -177,7 +169,10 @@ function SessionStatus({
 	}
 }
 
-/** Where the session runs and what for: its machine, then its project (outside one, its own folder's name). */
+/**
+ * Where the session runs and what for: its machine unless that is This device, then its project (outside one, its own
+ * folder's name); nothing for a chat here in no project.
+ */
 function Place({
 	row,
 	model,
@@ -195,34 +190,26 @@ function Place({
 	const folder = location?.folder.split(/[/\\]/).findLast((part) => part !== "");
 	const own = folder === undefined || folder === row.row ? undefined : folder;
 	const project = row.parent === model.root ? own : parent.kind === "ready" ? parent.value : undefined;
-	const machine = location === null ? undefined : (machines.names.get(location.machine) ?? t("otherMachine"));
-	// This device is the default place: its icon alone says it, the name (and the dot separator) only for another machine.
-	const here = location !== null && machines.here.has(location.machine);
-	if (location === null && project === undefined) return null;
+	// Almost every session runs on This device: only another machine is worth its words.
+	const machine =
+		location === null || machines.here.has(location.machine)
+			? undefined
+			: (machines.names.get(location.machine) ?? t("otherMachine"));
+	if (machine === undefined && project === undefined) return null;
 	return (
 		<span className={styles.place}>
-			{location === null || machine === undefined ? null : here ? (
-				<span aria-label={machine} className={styles.machine} data-threads-machine={location.machine} role="img">
-					<ComputerIcon className={styles.machineIcon} />
-				</span>
-			) : (
-				<span className={styles.machine} data-threads-machine={location.machine}>
+			{machine === undefined ? null : (
+				<span className={styles.machine} data-threads-machine={location?.machine}>
 					<CloudIcon aria-hidden="true" className={styles.machineIcon} />
 					<span className={styles.machineName}>{machine}</span>
 				</span>
 			)}
-			{location !== null && machine !== undefined && !here && project !== undefined ? (
+			{machine === undefined || project === undefined ? null : (
 				<span aria-hidden="true" className={styles.separator}>
 					·
 				</span>
-			) : null}
-			{project === undefined ? (
-				row.parent === model.root && location !== null ? (
-					<span className={styles.project}>
-						<span className={styles.projectName}>{t("noProject")}</span>
-					</span>
-				) : null
-			) : (
+			)}
+			{project === undefined ? null : (
 				<span className={styles.project} data-threads-project="">
 					<span className={styles.projectName}>{project}</span>
 				</span>

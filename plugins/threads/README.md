@@ -1,22 +1,24 @@
 # Threads
 
-A sidebar for Pi Roam's coding rail that groups sessions by what they need from you — **Open**, **Working**, **Snoozed**, **Settled**, **Pinned** and **Archived** — modeled after T3 Code's sidebar.
+A sidebar for Pi Roam's coding rail that groups sessions by what they need from you — **Needs you**, **Pinned**, **Working**, **Open**, **Snoozed**, **Settled** and **Archived** — modeled after T3 Code's sidebar.
 
-> **Not Pi Roam's Inbox.** Pi Roam's own **Inbox** (the button in the rail's foot) lists **requests** waiting on your answer. This plugin's **Open** group is a different thing: the sessions you haven't settled yet. A session blocked on a request appears in both — as the request in Pi Roam's Inbox, and as its session under Open.
+> **Not Pi Roam's Inbox.** Pi Roam's own **Inbox** (the button in the rail's foot) lists **requests** waiting on your answer. This plugin's **Open** group is a different thing: the sessions you haven't settled yet. A session blocked on a request appears in both — as the request in Pi Roam's Inbox, and as its session under Needs you.
 
 ## What it adds
 
 - **A Threads tab in the coding app's rail**, beside the built-in **Projects** tab. Threads is the triage list; Projects keeps the project tree, Pinned, Search and every other section plugins contribute, with the chats in no project grouped under a **Recents** heading that folds. The tabs sit on a full-bleed divider with their labels at the rail's text inset, a 2px accent indicator under the active one (`--semantic-color-text-link`); both are 14px `ui-secondary` and 40px tall, the active tab weight 500 in primary text, the other secondary. Search is the `CommandMenuButton` icon at the strip's end (the coding plugin's Search header row is not drawn); above the strip, `+ New` and the app rows (Automations) are full-width 14px rows with no gap between them.
 - **Groups**, decided on the page from each session's row facts, the person's own marks, the clock and the person's open requests:
+  - **Needs you**: sessions that failed or have an open request, first in the list.
   - **Pinned**: sessions you pinned (the coding app's own `pi.coding.pinned` mark), while not snoozed or settled.
-  - **Open**: sessions in play that aren't currently working or pinned — finished, failed, idle, or with an open request. Starts open and folds like the other groups.
   - **Working**: sessions whose agent is running, without an open request.
+  - **Open**: the other sessions in play, finished or idle.
   - **Snoozed**: sessions put away until a time, or until you wake them.
   - **Settled**: sessions you are done with.
   - **Archived**: archived sessions below the root, folded by default; a press restores one and opens it (where its place gives Move). Shown only when there are some.
-  - Every group with a count of zero is hidden (except Open, which always shows its header; when empty it says so).
+  - Every group with a count of zero is hidden; with nothing in play at all the list says so.
+- **Folded projects say what goes on in them** on the Projects tab: `2 need you`, `1 failed` or `3 working`, the most pressing one (all of them in the tooltip).
 - **Two-line session rows**: the coding app's own `RailRowView` (name and link) with, at the first line's end, a **status word** — `Wakes 9:00` / `Snoozed` (indefinitely), `Needs you` (an open request), `Failed`, `Done` — the **spinner mark** for a working session (no second word; the Working group says it), and `TimeAgo` for an idle one. The second line has:
-  - the **machine** (`ComputerIcon` alone for This device; `CloudIcon` and its name for a remote one) and the **project** name after a dot separator (the scratch folder's name outside a project);
+  - the **machine** (`CloudIcon` and its name, only when it isn't This device) and the **project** name (its own folder's name outside a project);
   - **pull request links**: each `#<number>` and its state (`Open`, `Draft`, `Merged`, `Closed`), linking to GitHub.
 - **Clearer status marks**: the web facet overrides the sessions plugin's `SessionMark` token: a 16px accent spinner arc (`--semantic-color-text-link`, stilled under reduced motion) while working, an 8px accent dot unread, an `ErrorIcon` failed (its reason in the name and tooltip), and the same empty 16px slot idle. The working spinner stands in the row's own end column (the coding row's end is hidden so the two-line row keeps one link); Threads adds no Working label in the meta line.
 - **Quick actions** overlay the row's end under the pointer or keyboard focus: **Snooze** and **Settle**, or **Wake** / **Reopen** on parked sessions (hidden on touch devices, where the row menu carries them). The whole two-line row is the click target with its hover/selection fill across both lines; the meta line is smaller type than the name.
@@ -58,7 +60,7 @@ A sidebar for Pi Roam's coding rail that groups sessions by what they need from 
 | `use-waiting.ts`, `use-now.ts` | The person's open requests and the ticking clock |
 | `actions.ts` | The row-menu items (`CodingRailActions`) |
 | `session-row.tsx`, `pull-links.tsx` | The two-line row (status, machine · project, quick actions) and the pull request links and their refresh |
-| `rail.tsx`, `recents.tsx`, `threads.tsx`, `screen.ts`, `threads.module.css` | The rail replacement (tabs, New, Projects sections), the Threads tab, Archived and the sheet |
+| `rail.tsx`, `recents.tsx`, `project-activity.tsx`, `threads.tsx`, `screen.ts`, `threads.module.css` | The rail replacement (tabs, New, Projects sections), the Threads tab, Archived and the sheet |
 | `session-mark.tsx` | The `SessionMark` token replacement (spinner arc / dot / ErrorIcon / slot) |
 | `web.tsx` | The web facet: replaces `RailView` and `SessionMark`, contributes the actions and texts |
 

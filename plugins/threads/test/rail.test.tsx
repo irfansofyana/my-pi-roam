@@ -10,7 +10,7 @@ import { ids, targetPath } from "@earendil-works/pi-roam/v1/testing";
 import { type PageStandIns, pageStandIns, standInValue } from "@earendil-works/pi-roam/v1/testing/page";
 import { PageView, usePageView } from "@earendil-works/pi-roam/v1/web";
 import { waitFor, within } from "@testing-library/dom";
-import { Filed, type Pull, SessionPulls, SnoozedUntil, UnfiledSessions, WorkingSessions } from "../contract.ts";
+import { Filed, type Pull, SessionPulls, SnoozedUntil, UnfiledSessions, ActiveSessions } from "../contract.ts";
 import threadsWeb from "../web.tsx";
 
 const pi = ids.workspace("pi");
@@ -18,6 +18,7 @@ const project = ids.workspace("shop");
 const session = ids.workspace("s1");
 const workingSession = ids.workspace("s2");
 const archivedSession = ids.workspace("old");
+const failedSession = ids.workspace("s3");
 const chats = [1, 2, 3, 4, 5, 6].map((n) => ids.workspace(`chat${n}`));
 const NOW = 1_800_000_000_000 as EpochMs;
 
@@ -78,6 +79,12 @@ beforeEach(async () => {
 								name: "Ship the footer",
 								facts: { touchedAt: NOW, attention: "working" },
 							},
+							{
+								workspace: failedSession,
+								kind: SessionWorkspace.name,
+								name: "Break the build",
+								facts: { touchedAt: NOW, attention: "failed" },
+							},
 						],
 					},
 				],
@@ -85,7 +92,8 @@ beforeEach(async () => {
 			workspaceKinds: [Project, SessionWorkspace],
 			selections: [
 				{ selection: UnfiledSessions, workspace: pi, rows: [session] },
-				{ selection: WorkingSessions, workspace: pi, rows: [workingSession] },
+				{ selection: ActiveSessions, workspace: pi, rows: [workingSession, failedSession] },
+				{ selection: ActiveSessions, workspace: project, rows: [workingSession, failedSession] },
 			],
 			serve: [
 				{
@@ -147,7 +155,13 @@ describe("the Threads rail", () => {
 		await page.screen.findByText("Fix the header");
 		assert.ok(document.querySelector('[data-threads-group="open"]') !== null);
 		assert.ok(document.querySelector(`[data-threads-row="${session}"]`) !== null);
-		// Zero-count groups are hidden except Open.
+		// What failed comes first, then the work under way, then the rest.
+		assert.deepEqual(
+			[...document.querySelectorAll<HTMLElement>("[data-threads-group]")].map((group) => group.dataset.threadsGroup),
+			["needs", "working", "open", "archived"],
+		);
+		assert.ok(document.querySelector(`[data-threads-group="needs"] [data-threads-row="${failedSession}"]`) !== null);
+		// Zero-count groups are hidden.
 		assert.equal(document.querySelector('[data-threads-group="pinned"]'), null);
 		assert.equal(document.querySelector('[data-threads-group="snoozed"]'), null);
 		assert.equal(document.querySelector('[data-threads-group="settled"]'), null);
@@ -158,7 +172,7 @@ describe("the Threads rail", () => {
 		assert.ok(workingRow !== null);
 		await waitFor(() => assert.ok(workingRow.querySelector("[data-threads-working] [data-working]") !== null));
 		assert.equal(workingRow.querySelector("[data-threads-mark-ring]"), null);
-		// The second line: machine · project name.
+		// The second line: the project's name.
 		await waitFor(() => assert.ok(document.querySelector("[data-threads-project]")?.textContent?.includes("Shop")));
 		// Open starts open and folds like every other group.
 		const openFold = document.querySelector<HTMLButtonElement>('[data-threads-group="open"] button[aria-expanded]');
@@ -172,7 +186,17 @@ describe("the Threads rail", () => {
 		await waitFor(() => assert.ok(document.querySelector("[data-coding-places]") !== null));
 		const projectFold = document.querySelector<HTMLButtonElement>(`[data-coding-fold="${project}"]`);
 		assert.ok(projectFold !== null);
-		if (projectFold.getAttribute("aria-expanded") !== "true") await page.user.click(projectFold);
+		assert.equal(projectFold.getAttribute("aria-expanded"), "false");
+		// Folded, the project says the most pressing of what goes on in it; open, its sessions say it themselves.
+		const said = await waitFor(() => {
+			const found = document.querySelector<HTMLElement>("[data-threads-project-activity]");
+			assert.ok(found !== null);
+			return found;
+		});
+		assert.equal(said.textContent, "1 failed");
+		assert.equal(said.title, "1 failed · 1 working");
+		await page.user.click(projectFold);
+		await waitFor(() => assert.equal(document.querySelector("[data-threads-project-activity]"), null));
 		await waitFor(() => {
 			const treeRow = document.querySelector(`[data-coding-item="${workingSession}"]`);
 			assert.ok(treeRow !== null);

@@ -508,6 +508,20 @@
 	font-weight: 400;
 }
 
+/* Nothing to say of its place, card or pull requests: the row is its first line alone. */
+.about:empty {
+	display: none;
+}
+
+/* A folded project's activity, at its row's end in the tree. */
+.projectActivity[data-threads-project-activity="failed"] {
+	color: var(--threads-failed);
+}
+
+.projectActivity[data-threads-project-activity="needs-you"] {
+	color: var(--semantic-color-text-primary);
+}
+
 .sessionRow > [data-error-line] {
 	grid-column: 1 / -1;
 }
