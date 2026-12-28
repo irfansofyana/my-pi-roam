@@ -59,6 +59,48 @@ export function BoardScreen({ held, route }: BoardScreenProps) {
 	const visible = showArchived ? cards : cards.filter((card) => !card.archived);
 	const selectedCard = selected === undefined ? undefined : cards.find((card) => card.id === selected);
 	const active = cards.filter((card) => !card.archived);
+	// What needs a person, computed and never stored: a failure, a silenced agent, a card waiting to be landed.
+	const failedCards = active.filter((card) => card.problem !== null);
+	const quietCards = active.filter(
+		(card) =>
+			card.problem === null &&
+			stageOf(statuses, card.status) === "working" &&
+			card.progressAt !== null &&
+			Date.now() - card.progressAt > QUIET_MS,
+	);
+	const reviewCards = active.filter((card) => card.problem === null && stageOf(statuses, card.status) === "review");
+	/** The To do strip: one row of chips per reason a card needs a person, each opening that card. */
+	const toDo = (failed: readonly Card[], quiet: readonly Card[], review: readonly Card[]) => {
+		const groups = [
+			{ key: "failed", label: t("todoFailed", failed.length), list: failed },
+			{ key: "quiet", label: t("todoQuiet", quiet.length), list: quiet },
+			{ key: "review", label: t("todoReview", review.length), list: review },
+		].filter((group) => group.list.length > 0);
+		if (groups.length === 0) return null;
+		return (
+			<section className={styles.todo} data-kanban-todo="">
+				<Heading level={3} size={6}>
+					{t("todo")}
+				</Heading>
+				{groups.map((group) => (
+					<div className={styles.todoGroup} data-kanban-todo-group={group.key} key={group.key}>
+						<span className={styles.todoLabel}>{group.label}</span>
+						{group.list.map((card) => (
+							<button
+								className={styles.todoChip}
+								data-kanban-todo-card={card.id}
+								key={card.id}
+								onClick={() => route.go({ card: card.id })}
+								type="button"
+							>
+								{`#${card.number} ${card.title}`}
+							</button>
+						))}
+					</div>
+				))}
+			</section>
+		);
+	};
 	return (
 		<div className={styles.board} data-kanban-board="">
 			<header className={styles.head}>
@@ -87,6 +129,7 @@ export function BoardScreen({ held, route }: BoardScreenProps) {
 					)}
 				</Stack>
 			</header>
+			{toDo(failedCards, quietCards, reviewCards)}
 			{creating && write !== undefined ? (
 				<NewCardForm
 					cards={cards}

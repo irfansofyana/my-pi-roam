@@ -214,6 +214,36 @@ describe("the board page", () => {
 		assert.deepEqual(page.errors, []);
 	});
 
+	it("lists what needs a person above the columns and opens a card from it", async () => {
+		cards.set([
+			card({ id: "c1", number: 1, title: "Broke the build", problem: "git worktree add failed", status: "backlog" }),
+			card({
+				id: "c2",
+				number: 2,
+				title: "Went silent",
+				status: "working",
+				progress: "Reading files",
+				progressAt: (Date.now() - 20 * 60_000) as EpochMs,
+			}),
+			card({ id: "c3", number: 3, title: "Ready to land", status: "review" }),
+			card({ id: "c4", number: 4, title: "Nothing to do", status: "backlog", comments: [] }),
+		]);
+		await page.screen.findByText("Nothing to do");
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-todo]") !== null, "the strip shows"));
+		assert.ok(document.querySelector("[data-kanban-todo-card='c1']") !== null, "the failure is listed");
+		assert.ok(document.querySelector("[data-kanban-todo-card='c2']") !== null, "the quiet card is listed");
+		assert.ok(document.querySelector("[data-kanban-todo-card='c3']") !== null, "the review is listed");
+		assert.equal(document.querySelector("[data-kanban-todo-card='c4']"), null, "a quiet backlog card is not");
+		assert.match(document.querySelector("[data-kanban-todo-group='failed']")?.textContent ?? "", /Failed \(1\)/);
+		await page.user.click(document.querySelector("[data-kanban-todo-card='c1']")!);
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-card-panel='c1']") !== null));
+		assert.match(
+			document.querySelector("[data-kanban-card-panel='c1']")?.textContent ?? "",
+			/git worktree add failed/,
+		);
+		assert.deepEqual(page.errors, []);
+	});
+
 	it("marks a working card quiet when its progress line is old", async () => {
 		cards.set([
 			card({

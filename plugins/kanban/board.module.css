@@ -409,3 +409,43 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+
+/* The To do strip: one row per reason a card needs a person, above the columns. */
+
+.todo {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: var(--semantic-dimension-space-padding-small);
+	border: 1px solid var(--semantic-color-border-subtle);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-raised);
+}
+
+.todoGroup {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	flex-wrap: wrap;
+}
+
+.todoLabel {
+	font-size: var(--semantic-typography-size-caption);
+	color: var(--semantic-color-text-secondary);
+	min-inline-size: 7.5rem;
+}
+
+.todoChip {
+	border: 1px solid var(--semantic-color-border-subtle);
+	border-radius: 999px;
+	background: var(--semantic-color-background-flat);
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+	font-size: var(--semantic-typography-size-caption);
+	padding: 2px 10px;
+	cursor: pointer;
+}
+
+.todoChip:hover {
+	background: var(--semantic-color-background-hover);
+}

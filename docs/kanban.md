@@ -36,6 +36,10 @@ worktree folder, setup commands, agents at once and pause (Editor only).
 
 ### Attention (partial)
 
+- **To do, on the board:** above the columns, computed from the cards it already holds: failed cards, quiet cards and
+  cards waiting to be landed, one chip per card, each opening that card. Nothing is stored, so an item leaves when its
+  cause does.
+
 - **Quiet cards:** a card in a Working column whose `progress` line has not moved for 15 minutes shows "Quiet since
   HH:MM" in its panel, so a card that stopped talking cannot look busy forever. `progressAt` is stamped by the agent's
   `progress` tool and by each lifecycle step; the card carries it since store version 2.
