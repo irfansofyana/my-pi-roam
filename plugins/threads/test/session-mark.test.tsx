@@ -1,29 +1,23 @@
-// The Threads plugin's SessionMark replacement on page stand-ins: a 16px accent ring while working, an 8px accent
+// The Threads plugin's SessionMark replacement in a page of a real browser: a 16px accent ring while working, an 8px accent
 // dot unread, an ErrorIcon failed (with its reason in the name), and an empty 16px slot idle.
 
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { type PageStandIns, pageStandIns } from "@earendil-works/pi-roam/v1/testing/page";
+import { describe, it } from "node:test";
+import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
 import { ThreadsSessionMark } from "../session-mark.tsx";
 
-let page: PageStandIns;
-beforeEach(async () => {
-	page = await pageStandIns({ builtIns: ["things", "preferences"] }, context);
-	page.render(
-		<>
-			<ThreadsSessionMark status="idle" />
-			<ThreadsSessionMark status="working" />
-			<ThreadsSessionMark status="unread" />
-			<ThreadsSessionMark reason="Exit 1" status="failed" />
-		</>,
-	);
-});
-afterEach(() => page.close(context));
-
 describe("the SessionMark replacement", () => {
 	it("draws the ring working, the dot unread, the ErrorIcon failed, and an empty slot idle", async () => {
+		const page = await componentPage();
+		page.render(
+			<>
+				<ThreadsSessionMark status="idle" />
+				<ThreadsSessionMark status="working" />
+				<ThreadsSessionMark status="unread" />
+				<ThreadsSessionMark reason="Exit 1" status="failed" />
+			</>,
+		);
 		await waitFor(() => {
 			const working = document.querySelector('[data-session-mark="working"]');
 			assert.ok(working?.querySelector("[data-threads-mark-ring]") !== null);
@@ -38,6 +32,5 @@ describe("the SessionMark replacement", () => {
 			assert.ok(idle !== null);
 			assert.equal(idle?.childElementCount, 0);
 		});
-		assert.deepEqual(page.errors, []);
 	});
 });

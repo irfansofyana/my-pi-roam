@@ -1,256 +1,100 @@
-// The board page on page stand-ins: columns and cards render live, a blocked card says why, a card opens its panel
-// with description and comments, the new-card form calls the board's create method, and a viewer gets no controls.
+// The board page in a real browser on a real Pi: columns and cards render live, a blocked card says why, a card opens its
+// panel with description and comments, the new-card form makes a card, and a viewer gets no controls.
 
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type EpochMs } from "@earendil-works/pi-roam/v1";
-import { ids } from "@earendil-works/pi-roam/v1/testing";
-import {
-	type PageStandIns,
-	pageStandIns,
-	type StandInValue,
-	standIn,
-	standInValue,
-} from "@earendil-works/pi-roam/v1/testing/page";
+import { describe, it } from "node:test";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { ids, targetPath } from "@earendil-works/pi-roam/v1/testing";
+import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { PageView, usePageView } from "@earendil-works/pi-roam/v1/web";
-import { fireEvent, waitFor } from "@testing-library/dom";
+import { waitFor } from "@testing-library/dom";
 import threadsWeb from "../../threads/web.tsx";
-import {
-	BoardKind,
-	BoardView,
-	type Card,
-	type Config,
-	FIRST_CONFIG,
-	FIRST_STATUSES,
-	type Status,
-} from "../contract.ts";
-import kanbanWeb from "../web.tsx";
+import { type BoardId, BoardKind, BoardView, type Card, FIRST_CONFIG } from "../contract.ts";
+import { card, LONG_AGO } from "./card.ts";
+import { cardsOf, putCards, repository } from "./cards.node.ts";
 
-const pi = ids.workspace("pi");
-const board = ids.thing("b1", BoardKind);
-const NOW = 1_800_000_000_000 as EpochMs;
-
+/** The page at the address, as the frame draws it. */
 function Page() {
 	return <PageView current page={usePageView()} />;
 }
 
-function card(overrides: Partial<Card> = {}): Card {
-	return {
+/** The two cards most cases start from: the second waits for the first. */
+const TWO: readonly Card[] = [
+	card({
 		id: "c1",
-		number: 1,
 		title: "First card",
 		description: "Write the plan.",
-		status: "backlog",
-		order: 1024,
 		labels: ["planning"],
-		blockedBy: [],
-		archived: false,
-		author: { kind: "person", id: ids.person("anna"), name: "Anna" },
-		createdAt: NOW,
-		updatedAt: NOW,
-		worker: "agent",
-		responsible: null,
-		session: null,
-		branch: "",
-		worktree: "",
-		baseCommit: "",
-		job: null,
-		problem: null,
-		progress: "",
-		progressAt: null,
-		autoStart: false,
 		comments: [
-			{ id: "m1", author: { kind: "person", id: ids.person("anna"), name: "Anna" }, text: "Looks clear.", at: NOW },
+			{
+				id: "m1",
+				author: { kind: "person", id: ids.person("anna"), name: "Anna" },
+				text: "Looks clear.",
+				at: 1_800_000_000_000 as Card["createdAt"],
+			},
 		],
-		...overrides,
+	}),
+	card({ id: "c2", number: 2, title: "Blocked card", order: 2048, blockedBy: ["c1"] }),
+];
+
+/** An editor's page on the board Sprint with `cards`. */
+async function sprint(
+	cards: readonly Card[] = TWO,
+): Promise<{ readonly page: ComponentPage; readonly board: BoardId }> {
+	const page = await componentPage({ facets: [{ name: "threads", facet: threadsWeb }] });
+	const board = await page.make(BoardKind, { name: "Sprint" });
+	await putCards(board, cards);
+	page.show(board, BoardView);
+	return { page, board };
+}
+
+/** The owner's page on a project's board with one card, at work in a worktree where it changed two files. */
+async function withWork(work: Partial<Card> & { readonly id: string }): Promise<ComponentPage> {
+	const page = await componentPage({
+		as: "owner",
+		facets: [{ name: "threads", facet: threadsWeb }],
+		address: async ({ pi, team, person }, things) => {
+			const { folder, worktree } = await repository("card/7-with-changes");
+			const by = { kind: "person", person } as const;
+			const place = { kind: Project.name, name: "Shop", workspace: team, input: { folder }, by };
+			const workspace = await things.makeWorkspace(place);
+			const made = { kind: BoardKind.name, name: "Sprint", workspace, input: {}, by };
+			const board = (await things.make(made)) as BoardId;
+			await putCards(board, [card({ status: "working", branch: "card/7-with-changes", worktree, ...work })]);
+			return targetPath(
+				[pi, team, workspace],
+				{ kind: "thing", workspace, thing: board },
+				{ kind: "view", view: BoardView },
+			);
+		},
+	});
+	page.render(<Page />);
+	return page;
+}
+
+/** The page's next call of `method` for a card: which card it named, once made; the server never gets it. */
+function asksFor(page: ComponentPage, method: "start" | "land") {
+	const held = page.calls.hold(BoardKind, method);
+	return async () => {
+		const { args } = await held.made;
+		held.refuse(new Error("Not in this test."));
+		return (args[0] as { readonly card: string }).card;
 	};
 }
 
-let page: PageStandIns;
-let dropped: string[] = [];
-/** What the comment box sent: its words and its files. */
-let said: { readonly text: string; readonly files: readonly string[] | undefined }[] = [];
-let cards: StandInValue<Card[]>;
-let created: Card[];
-/** Every start, stop and land the page asked for, as `method card`. */
-let asked: string[] = [];
-
-/** Replaces one card in the stand-in's list. */
-function replace(next: Card): Card {
-	cards.set(cards.value.map((each) => (each.id === next.id ? next : each)));
-	return next;
+/** `files` as a paste or a drop carries them. */
+function carrying(...files: readonly File[]): DataTransfer {
+	const data = new DataTransfer();
+	for (const file of files) data.items.add(file);
+	return data;
 }
 
-beforeEach(async () => {
-	dropped = [];
-	said = [];
-	created = [];
-	asked = [];
-	const statuses = standInValue<Status[]>([...FIRST_STATUSES]);
-	const config = standInValue<Config>(FIRST_CONFIG);
-	cards = standInValue<Card[]>([
-		card(),
-		card({
-			id: "c2",
-			number: 2,
-			title: "Blocked card",
-			description: "",
-			status: "backlog",
-			order: 2048,
-			blockedBy: ["c1"],
-			comments: [],
-		}),
-	]);
-	page = await pageStandIns(
-		{
-			as: { person: ids.person("anna"), name: "Anna", owner: true },
-			tree: {
-				workspace: pi,
-				kind: ids.kind("pi.things.pi"),
-				name: "Root",
-				things: [{ thing: board, kind: BoardKind.name, name: "Sprint", ticks: ["read", "write"] }],
-			},
-			serve: [
-				standIn(BoardKind, ({ self }) => ({
-					config: () => config.watch(self),
-					statuses: () => statuses.watch(self),
-					cards: () => cards.watch(self),
-					configure: async (change) => {
-						const next = { ...config.value, ...change };
-						config.set(next);
-						return next;
-					},
-					create: async (input) => {
-						const made = card({
-							id: "c3",
-							number: 3,
-							title: input.title,
-							description: input.description ?? "",
-							labels: input.labels ?? [],
-							blockedBy: input.blockedBy ?? [],
-							comments: [],
-						});
-						created.push(made);
-						cards.set([...cards.value, made]);
-						return made;
-					},
-					edit: async ({ card: id, ...change }) => {
-						const before = cards.value.find((each) => each.id === id)!;
-						return replace({
-							...before,
-							title: change.title ?? before.title,
-							description: change.description ?? before.description,
-							labels: change.labels ?? before.labels,
-							blockedBy: change.blockedBy ?? before.blockedBy,
-						});
-					},
-					move: async ({ card: id, status }) => {
-						const before = cards.value.find((each) => each.id === id)!;
-						return replace({ ...before, status });
-					},
-					comment: async ({ card: id, text, files }) => {
-						said.push({ text, files });
-						const before = cards.value.find((each) => each.id === id)!;
-						return replace({
-							...before,
-							comments: [
-								...before.comments,
-								{
-									id: `m-${before.comments.length + 1}`,
-									author: { kind: "person", id: ids.person("anna"), name: "Anna" },
-									text,
-									at: NOW,
-									...(files === undefined ? {} : { files }),
-								},
-							],
-						});
-					},
-					start: async ({ card: id }) => {
-						asked.push(`start ${id}`);
-						return cards.value.find((each) => each.id === id)!;
-					},
-					changes: async () => ({
-						branch: "card/7-with-changes",
-						base: "main",
-						files: [
-							{ path: "README.md", additions: 1, deletions: 0, status: " M" },
-							{ path: "src/app.ts", additions: 2, deletions: 1, status: " M" },
-						],
-						patch: [
-							"diff --git a/README.md b/README.md",
-							"index 111..222 100644",
-							"--- a/README.md",
-							"+++ b/README.md",
-							"@@ -1 +1,2 @@",
-							" hello",
-							"+hello",
-							"diff --git a/src/app.ts b/src/app.ts",
-							"index 333..444 100644",
-							"--- a/src/app.ts",
-							"+++ b/src/app.ts",
-							"@@ -1 +1,2 @@",
-							"-old line",
-							"+added line",
-							"",
-						].join("\n"),
-						truncated: false,
-					}),
-					beginAttachment: async () => ({ attachment: "a1", parts: 1 }),
-					putAttachmentPart: async () => null,
-					dropAttachment: async ({ attachment }) => {
-						dropped.push(attachment);
-						return null;
-					},
-					attachments: async () => [
-						{
-							attachment: "a1",
-							card: "c7",
-							name: "shot.png",
-							type: "image/png",
-							size: 2048,
-							checksum: "abc",
-							parts: 0,
-							createdAt: 1 as never,
-							author: { kind: "person", id: ids.person("anna"), name: "Anna" },
-						},
-					],
-					attachmentPart: async () => "",
-					reviews: async () => [],
-					land: async ({ card: id }) => {
-						asked.push(`land ${id}`);
-						return cards.value.find((each) => each.id === id)!;
-					},
-					finish: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
-					ready: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
-					progress: async ({ card: id, text }) =>
-						replace({ ...cards.value.find((each) => each.id === id)!, progress: text }),
-					block: async ({ card: id, blockedBy }) => {
-						const before = cards.value.find((each) => each.id === id)!;
-						return replace({ ...before, blockedBy: [...before.blockedBy, ...blockedBy] });
-					},
-					stop: async ({ card: id }) => cards.value.find((each) => each.id === id)!,
-					archive: async ({ card: id, archived }) => {
-						const before = cards.value.find((each) => each.id === id)!;
-						return replace({ ...before, archived });
-					},
-				})),
-			],
-			builtIns: ["things", "coding", "home"],
-			facets: [
-				{ name: "kanban", facet: kanbanWeb },
-				{ name: "threads", facet: threadsWeb },
-			],
-			address: `/w/${pi}/t/${board}?view=${BoardView}`,
-		},
-		context,
-	);
-	page.render(<Page />);
-});
-
-afterEach(() => page.close(context));
+const pasted = (file: File) =>
+	new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: carrying(file) });
 
 describe("the board page", () => {
 	it("shows the columns and cards, opens a blocked card with its description and comments", async () => {
+		const { page } = await sprint();
 		await page.screen.findByText("First card");
 		await page.screen.findByText("Blocked card");
 		assert.equal(document.querySelectorAll("[data-kanban-column]").length, 4);
@@ -260,26 +104,29 @@ describe("the board page", () => {
 		await page.screen.findByText("No description.");
 		assert.match(document.querySelector("[data-kanban-card-panel='c2']")?.textContent ?? "", /Blocked by #1/);
 		assert.match(document.querySelector("[data-kanban-card-panel='c2']")?.textContent ?? "", /Comments \(0\)/);
-		assert.deepEqual(page.errors, []);
 	});
 
 	it("creates a card from the new-card form and opens it", async () => {
+		const { page, board } = await sprint();
 		await page.screen.findByText("First card");
 		await page.user.click(page.screen.getByRole("button", { name: "New card" }));
 		await page.screen.findByText("Add card");
 		await page.user.type(document.querySelector("[data-kanban-new-title]")!, "Ship it");
 		await page.user.type(document.querySelector("[data-kanban-new-description]")!, "Check the release");
 		await page.user.click(page.screen.getByRole("button", { name: "Add card" }));
-		await waitFor(() => assert.equal(created.length, 1));
-		assert.equal(created[0]?.title, "Ship it");
-		assert.equal(created[0]?.description, "Check the release");
-		await waitFor(() => assert.ok(document.querySelector("[data-kanban-card-panel='c3']") !== null));
-		assert.match(document.querySelector("[data-kanban-card-panel='c3']")?.textContent ?? "", /Ship it/);
-		assert.deepEqual(page.errors, []);
+		const made = await waitFor(async () => {
+			const found = (await cardsOf(board)).find((each) => !TWO.some(({ id }) => id === each.id));
+			assert.ok(found !== undefined);
+			return found;
+		});
+		assert.equal(made.title, "Ship it");
+		assert.equal(made.description, "Check the release");
+		await waitFor(() => assert.ok(document.querySelector(`[data-kanban-card-panel='${made.id}']`) !== null));
+		assert.match(document.querySelector(`[data-kanban-card-panel='${made.id}']`)?.textContent ?? "", /Ship it/);
 	});
 
 	it("lays a card's patch side by side when asked", async () => {
-		cards.set([card({ id: "c9", number: 9, title: "Side by side", status: "working", worktree: "/tmp/worktree" })]);
+		const page = await withWork({ id: "c9", number: 9, title: "Side by side" });
 		await page.screen.findByText("Side by side");
 		await page.user.click(document.querySelector("[data-kanban-card='c9']")!);
 		await page.user.click(await page.screen.findByText("Show changes"));
@@ -290,71 +137,49 @@ describe("the board page", () => {
 		const side = document.querySelector("[data-kanban-patch-side]")?.textContent ?? "";
 		assert.match(side, /-old line/);
 		assert.match(side, /\+added line/);
-		assert.deepEqual(page.errors, []);
 	});
 
-	it("lists a card's files and drops one on request", async () => {
-		cards.set([card({ id: "c8", number: 8, title: "Carries a file", status: "backlog" })]);
-		await page.screen.findByText("Carries a file");
-		await page.user.click(document.querySelector("[data-kanban-card='c8']")!);
-		await waitFor(() =>
-			assert.ok(document.querySelector("[data-kanban-attachment='a1']") !== null, "the file lists"),
-		);
-		assert.match(document.querySelector("[data-kanban-attachment='a1']")?.textContent ?? "", /shot\.png/);
-		await page.user.click(document.querySelector("[data-kanban-attachment-drop='a1']")!);
-		await waitFor(() => assert.deepEqual(dropped, ["a1"]));
-		assert.deepEqual(page.errors, []);
-	});
-
-	it("sends a pasted picture and a picked file with a comment, and shows them in it", async () => {
-		cards.set([card({ id: "c8", number: 8, title: "Talk here", status: "backlog", comments: [] })]);
+	it("sends a pasted picture and a picked file with a comment, shows them in it, and drops one on request", async () => {
+		const { page, board } = await sprint([card({ id: "c8", number: 8, title: "Talk here" })]);
 		await page.screen.findByText("Talk here");
 		await page.user.click(document.querySelector("[data-kanban-card='c8']")!);
 		await waitFor(() => assert.ok(document.querySelector("[data-kanban-comment-input]") !== null));
-		// The test's page has no addresses for a file's picture.
-		URL.createObjectURL ??= () => "blob:shot";
-		URL.revokeObjectURL ??= () => {};
+		const said = async () => (await cardsOf(board))[0]!.comments;
 		const waiting = () => document.querySelectorAll("[data-kanban-waiting-file]");
 		const box = document.querySelector("[data-kanban-comment-input]")!;
-		const paste = new Event("paste", { bubbles: true, cancelable: true });
 		const shot = new File(["png"], "shot.png", { type: "image/png" });
-		Object.defineProperty(paste, "clipboardData", {
-			value: { files: [shot], items: [], types: ["Files"], getData: () => "" },
-		});
 		await page.user.click(box);
-		box.dispatchEvent(paste);
+		box.dispatchEvent(pasted(shot));
 		await waitFor(() => assert.equal(waiting().length, 1, "the pasted picture waits"));
-		assert.deepEqual(said, [], "nothing is sent before Send");
-		const picker = document.querySelector("[data-kanban-composer] input[type=file]") as HTMLInputElement;
-		await page.user.upload(picker, new File(["log"], "run.log", { type: "text/plain" }));
+		assert.deepEqual(await said(), [], "nothing is sent before Send");
+		const picker = document.querySelector<HTMLInputElement>("[data-kanban-composer] input[type=file]")!;
+		picker.files = carrying(new File(["log"], "run.log", { type: "text/plain" })).files;
+		picker.dispatchEvent(new Event("change", { bubbles: true }));
 		await waitFor(() => assert.equal(waiting().length, 2, "the picked file waits"));
 		await page.user.click(page.screen.getByRole("button", { name: "Remove run.log" }));
-		assert.equal(waiting().length, 1);
+		await waitFor(() => assert.equal(waiting().length, 1));
 		await page.user.click(document.querySelector("[data-kanban-comment-submit]")!);
-		await waitFor(() => assert.deepEqual(said, [{ text: "", files: ["a1"] }]));
+		const file = await waitFor(async () => {
+			const [comment] = await said();
+			assert.equal(comment?.text, "");
+			assert.equal(comment.files?.length, 1);
+			return comment.files[0]!;
+		});
 		await waitFor(() => assert.equal(waiting().length, 0, "the box empties"));
-		const elsewhere = new Event("paste", { bubbles: true, cancelable: true });
-		Object.defineProperty(elsewhere, "clipboardData", { value: { files: [shot] } });
-		document.querySelector("[data-kanban-card-panel] h3, [data-kanban-card-panel] h2")!.dispatchEvent(elsewhere);
+		document.querySelector("[data-kanban-card-panel] h3, [data-kanban-card-panel] h2")!.dispatchEvent(pasted(shot));
 		await waitFor(() => assert.equal(waiting().length, 1, "a paste anywhere in the card joins the comment"));
-		await waitFor(() =>
-			assert.ok(document.querySelector("[data-kanban-comment] [data-kanban-attachment='a1']") !== null),
-		);
+		const shown = () => document.querySelector(`[data-kanban-comment] [data-kanban-attachment='${file}']`);
+		await waitFor(() => assert.match(shown()?.textContent ?? "", /shot\.png/));
 		assert.equal(document.querySelector("[data-kanban-attachments] [data-kanban-attachment]"), null, "shown once");
-		assert.deepEqual(page.errors, []);
+		// The picture comes after its name, and moves what is below it.
+		await waitFor(() => assert.ok(shown()!.querySelector("img")?.complete));
+		await page.loaded();
+		await page.user.click(document.querySelector(`[data-kanban-attachment-drop='${file}']`)!);
+		await waitFor(() => assert.equal(shown(), null, "dropped"));
 	});
 
 	it("shows a card's changes on request, a file's patch when picked", async () => {
-		cards.set([
-			card({
-				id: "c7",
-				number: 7,
-				title: "With changes",
-				status: "working",
-				worktree: "/tmp/worktree",
-				branch: "card/7-with-changes",
-			}),
-		]);
+		const page = await withWork({ id: "c7", number: 7, title: "With changes" });
 		await page.screen.findByText("With changes");
 		await page.user.click(document.querySelector("[data-kanban-card='c7']")!);
 		await waitFor(() => assert.ok(document.querySelector("[data-kanban-changes-load]") !== null));
@@ -367,32 +192,34 @@ describe("the board page", () => {
 		);
 		// A note on a line travels into the comment a person writes, naming the line in the file.
 		await page.user.click(document.querySelector("[data-kanban-note-index='6']")!);
-		await page.user.type(page.screen.getByLabelText("Your note"), "this should not be here{Enter}");
+		await page.user.type(page.screen.getByLabelText("Your note"), "this should not be here");
+		await page.user.keyboard("{Enter}");
 		await waitFor(() => assert.ok(document.querySelector("[data-kanban-notes]") !== null, "the note is listed"));
 		await page.user.click(document.querySelector("[data-kanban-notes-to-comment]")!);
 		const comment = document.querySelector("[data-kanban-comment-input]");
 		assert.match(comment?.textContent ?? "", /src\/app\.ts:1 — this should not be here/);
-		assert.deepEqual(page.errors, []);
 	});
 
 	it("captures a thought in one field, first line as the title", async () => {
-		cards.set([]);
+		const { page, board } = await sprint([]);
 		await waitFor(() =>
 			assert.ok(document.querySelector("[data-kanban-capture]") !== null, "the capture field shows"),
 		);
 		const field = document.querySelector("[data-kanban-capture]")!;
 		await page.user.type(field, "Fix the header");
-		await page.user.type(field, "{Shift>}{Enter}{/Shift}Details for the doer.");
-		await page.user.keyboard("{Enter}");
-		await waitFor(() => assert.equal(created.length, 1));
-		assert.equal(created[0]?.title, "Fix the header");
-		assert.equal(created[0]?.description, "Details for the doer.");
-		await waitFor(() => assert.ok(document.querySelector("[data-kanban-card-panel='c3']") !== null));
-		assert.deepEqual(page.errors, []);
+		await page.user.keyboard("{Shift>}{Enter}{/Shift}Details for the doer.{Enter}");
+		const made = await waitFor(async () => {
+			const found = (await cardsOf(board)).find((each) => !TWO.some(({ id }) => id === each.id));
+			assert.ok(found !== undefined);
+			return found;
+		});
+		assert.equal(made.title, "Fix the header");
+		assert.equal(made.description, "Details for the doer.");
+		await waitFor(() => assert.ok(document.querySelector(`[data-kanban-card-panel='${made.id}']`) !== null));
 	});
 
 	it("lists what needs a person above the columns and opens a card from it", async () => {
-		cards.set([
+		const { page } = await sprint([
 			card({ id: "c1", number: 1, title: "Broke the build", problem: "git worktree add failed", status: "backlog" }),
 			card({
 				id: "c2",
@@ -401,7 +228,7 @@ describe("the board page", () => {
 				status: "working",
 				progress: "Reading files",
 				session: ids.session("agent"),
-				progressAt: (Date.now() - 20 * 60_000) as EpochMs,
+				progressAt: LONG_AGO(),
 			}),
 			card({ id: "c3", number: 3, title: "Ready to land", status: "review" }),
 			card({ id: "c4", number: 4, title: "Nothing to do", status: "backlog", comments: [] }),
@@ -419,11 +246,10 @@ describe("the board page", () => {
 			document.querySelector("[data-kanban-card-panel='c1']")?.textContent ?? "",
 			/git worktree add failed/,
 		);
-		assert.deepEqual(page.errors, []);
 	});
 
 	it("marks a working card quiet when its progress line is old", async () => {
-		cards.set([
+		const { page } = await sprint([
 			card({
 				id: "c9",
 				number: 9,
@@ -431,7 +257,7 @@ describe("the board page", () => {
 				status: "working",
 				progress: "Reading files",
 				session: ids.session("agent"),
-				progressAt: (Date.now() - 20 * 60_000) as EpochMs,
+				progressAt: LONG_AGO(),
 			}),
 		]);
 		await page.screen.findByText("Slow one");
@@ -440,35 +266,45 @@ describe("the board page", () => {
 			assert.ok(document.querySelector("[data-kanban-card-quiet]") !== null, "the quiet line shows"),
 		);
 		assert.match(document.querySelector("[data-kanban-card-quiet]")?.textContent ?? "", /Quiet since/);
-		assert.deepEqual(page.errors, []);
 	});
 
 	it("removes write controls when the board is read only", async () => {
+		const { page } = await sprint();
 		await page.screen.findByText("First card");
-		page.behavior.setTicks(board, ["read"]);
+		await page.setRole("viewer");
 		await waitFor(() => assert.ok(document.querySelector("[data-kanban-new]") === null, "New card is gone"));
 		await page.user.click(document.querySelector("[data-kanban-card='c1']")!);
 		await page.screen.findByText("Write the plan.");
 		assert.ok(document.querySelector("[data-kanban-edit]") === null, "no Edit button");
 		assert.ok(document.querySelector("[data-kanban-archive]") === null, "no Archive button");
 		assert.ok(document.querySelector("[data-kanban-comment-input]") === null, "no comment form");
-		assert.deepEqual(page.errors, []);
 	});
 
 	it("starts a card from its tile, and offers Start again on a stopped one", async () => {
-		cards.set([card(), card({ id: "c2", number: 2, title: "Stopped", status: "working", progress: "Stopped" })]);
+		const { page } = await sprint([
+			TWO[0]!,
+			card({ id: "c2", number: 2, title: "Stopped", status: "working", progress: "Stopped" }),
+		]);
 		await page.screen.findByText("Stopped");
+		await page.loaded();
+		const started = asksFor(page, "start");
 		await page.user.click(document.querySelector("[data-kanban-tile-start='c1']")!);
-		await waitFor(() => assert.deepEqual(asked, ["start c1"]));
+		assert.equal(await started(), "c1");
+		await page.loaded();
 		assert.match(document.querySelector("[data-kanban-card='c2']")?.textContent ?? "", /No agent working/);
 		await page.user.click(document.querySelector("[data-kanban-card='c2']")!);
 		await waitFor(() => assert.ok(document.querySelector("[data-kanban-start]") !== null, "Start is back"));
 		assert.equal(document.querySelector("[data-kanban-stop]"), null, "nothing to stop");
-		assert.deepEqual(page.errors, []);
 	});
 
 	it("takes a queued card out of the queue, and does not offer to start it twice", async () => {
-		cards.set([card({ autoStart: true, progress: "Queued" })]);
+		const { page } = await sprint([
+			card({ id: "c1", autoStart: true, progress: "Queued" }),
+			// As many agents at work as the board takes, so the queue waits.
+			...Array.from({ length: FIRST_CONFIG.atOnce }, (_, index) =>
+				card({ id: `w${index}`, number: index + 2, status: "working", session: ids.session(`agent${index}`) }),
+			),
+		]);
 		await waitFor(() => assert.match(document.body.textContent ?? "", /Queued: starts when an agent is free/));
 		assert.equal(document.querySelector("[data-kanban-tile-start]"), null);
 		await page.user.click(document.querySelector("[data-kanban-card='c1']")!);
@@ -477,39 +313,51 @@ describe("the board page", () => {
 	});
 
 	it("lands a card again after a failed landing, never restarts it", async () => {
-		cards.set([
-			card({ status: "review", worktree: "/tmp/w", branch: "card/1", problem: "The checks failed\nline two" }),
+		const { page } = await sprint([
+			card({
+				id: "c1",
+				status: "review",
+				worktree: "/tmp/w",
+				branch: "card/1",
+				problem: "The checks failed\nline two",
+			}),
 		]);
 		await waitFor(() => assert.match(document.body.textContent ?? "", /The checks failed/));
 		await page.user.click(document.querySelector("[data-kanban-card='c1']")!);
 		await waitFor(() => assert.ok(document.querySelector("[data-kanban-land]") !== null, "landing is offered"));
 		assert.equal(document.querySelector("[data-kanban-start]"), null, "starting is not");
+		const landed = asksFor(page, "land");
 		await page.user.click(document.querySelector("[data-kanban-land]")!);
-		await waitFor(() => assert.deepEqual(asked, ["land c1"]));
-		assert.deepEqual(page.errors, []);
+		assert.equal(await landed(), "c1");
 	});
 
 	it("moves a dragged card, and refuses dropping unlanded work on Done", async () => {
-		cards.set([card(), card({ id: "c2", number: 2, title: "Unlanded", status: "review", worktree: "/tmp/w" })]);
+		const { page, board } = await sprint([
+			TWO[0]!,
+			card({ id: "c2", number: 2, title: "Unlanded", status: "review", worktree: "/tmp/w" }),
+		]);
 		await page.screen.findByText("Unlanded");
 		const drag = async (id: string, column: string) => {
 			const tile = document.querySelector(`[data-kanban-card='${id}']`)!.parentElement!;
-			const dataTransfer = { effectAllowed: "", setData: () => undefined };
-			fireEvent.dragStart(tile, { dataTransfer });
+			const dataTransfer = new DataTransfer();
+			const sends = (on: Element, type: string) =>
+				on.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+			sends(tile, "dragstart");
 			await waitFor(() => assert.ok(tile.hasAttribute("data-dragging")));
 			const target = document.querySelector(`[data-kanban-column='${column}']`)!;
-			fireEvent.dragOver(target, { dataTransfer });
-			fireEvent.drop(target, { dataTransfer });
+			sends(target, "dragover");
+			sends(target, "drop");
 		};
 		await drag("c1", "working");
-		await waitFor(() => assert.equal(cards.value[0]?.status, "working"));
+		const statusOf = async (id: string) => (await cardsOf(board)).find((each) => each.id === id)?.status;
+		await waitFor(async () => assert.equal(await statusOf("c1"), "working"));
 		await drag("c2", "done");
 		await waitFor(() => assert.match(document.body.textContent ?? "", /#2 has work that is not landed yet/));
-		assert.equal(cards.value[1]?.status, "review");
-		assert.deepEqual(page.errors, []);
+		assert.equal(await statusOf("c2"), "review");
 	});
 
 	it("filters the columns, and closes the open card with Escape", async () => {
+		const { page } = await sprint();
 		await page.screen.findByText("First card");
 		await page.user.type(document.querySelector("[data-kanban-filter]")!, "blocked");
 		await waitFor(() => assert.equal(document.querySelector("[data-kanban-card='c1']"), null));

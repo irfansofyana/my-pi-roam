@@ -71,7 +71,7 @@ cd ~/repos/my-pi-roam
 npm run format
 npm run check
 npm test          # server/pure tests
-npm run test:page # page stand-in tests (jsdom)
+npm run test:page # page tests, in a real Chromium
 ```
 
-Tests: pure rules (`test/grouping.test.ts`, `filing.test.ts`, `pulls.test.ts`) and page stand-ins (`test/rail.test.tsx`: tabs, folding Open, two-line row, quick Snooze/Settle, Archived restore, pull request links and their refresh call; `test/session-mark.test.tsx`: spinner arc, dot, ErrorIcon and idle slot).
+Tests: pure rules (`test/grouping.test.ts`, `filing.test.ts`, `pulls.test.ts`) and page tests in a real browser (`test/rail.test.tsx`: tabs, folding Open, two-line row, quick Snooze/Settle, Archived restore, pull request links and their refresh call; `test/session-mark.test.tsx`: spinner arc, dot, ErrorIcon and idle slot).

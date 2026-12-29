@@ -44,7 +44,7 @@ npm install --ignore-scripts --legacy-peer-deps
 npm run format
 npm run check     # tsc, Biome, pi-roam plugin check
 npm test          # server tests (node --test with /v1/testing/register)
-npm run test:page # page tests (*.test.tsx), where a plugin has any
+npm run test:page # page tests (*.test.tsx), in a real Chromium (CHROMIUM_BIN names one)
 ```
 
 After an edit: apply it to the running Pi — `pi__control__plugins__apply` from a session, or **Apply** on the Plugins page. Pi Roam's docs live in the docs plugin's tools (`pi__docs__tools`): start at `pi:pi-roam`, then `pi:writing-plugins`, `pi:plugins` and `pi:recipes`.
