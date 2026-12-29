@@ -146,9 +146,10 @@ travels cut at 200 KB; the file list stays whole. Line notes and the agent's `no
 - Pi Inbox shows `kanban.review` requests with a review form: **Land it** or **Request changes**.
 - Request changes returns the card to Working, adds a person comment, and sends the text once to the same card
   session.
-- **Land it** performs local squash landing: clean-worktree check, builds a squash commit using the card branch tree,
-  fast-forwards the project's checked-out base branch (or updates the base ref), moves the session to the project
-  folder, removes the worktree and branch, records the landed commit and moves the card to Done.
+- **Land it** performs local squash landing: clean-worktree check, merges the card's branch with the base as it
+  stands now into one squash commit (Git 2.38 or later; a conflict stops it and names the files), fast-forwards the
+  project's checked-out base branch (or updates the base ref), moves the session to the project folder, removes the
+  worktree and branch, records the landed commit and moves the card to Done.
 - Landing errors keep the card in Review with the Git error stored as its problem.
 
 ## Known gaps

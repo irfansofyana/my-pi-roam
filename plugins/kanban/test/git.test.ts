@@ -279,3 +279,76 @@ it("opens a pull request for a card's branch with gh, answering its address", as
 		await rm(root, { recursive: true, force: true });
 	}
 });
+
+/** A repository with two cards started from the same base, each with `files` committed on its own branch. */
+async function twoCards(
+	run: Run,
+	root: string,
+	files: { readonly a: Record<string, string>; readonly b: Record<string, string> },
+) {
+	await run(["git", "init", "-q", "-b", "main"], { cwd: root });
+	await run(["git", "config", "user.email", "test@example.com"], { cwd: root });
+	await run(["git", "config", "user.name", "Test"], { cwd: root });
+	await writeFile(join(root, "README.md"), "hello\n", "utf8");
+	await run(["git", "add", "README.md"], { cwd: root });
+	await run(["git", "commit", "-q", "-m", "first"], { cwd: root });
+	const repo = await repoOf(run, root);
+	assert.ok(repo !== undefined);
+	const card = async (name: "a" | "b") => {
+		const worktree = worktreePath(repo, ".worktrees", name);
+		const branch = `card/${name}`;
+		await ensureWorktree(run, repo, { branch, path: worktree, base: "main" });
+		for (const [file, text] of Object.entries(files[name])) await writeFile(join(worktree, file), text, "utf8");
+		await run(["git", "add", "-A"], { cwd: worktree });
+		assert.equal((await run(["git", "commit", "-q", "-m", `card ${name}`], { cwd: worktree })).code, 0);
+		return { worktree, branch, base: "main", shape: "squash" as const, message: `Land ${name}` };
+	};
+	return { repo, a: await card("a"), b: await card("b") };
+}
+
+for (const checkedOut of [true, false]) {
+	it(`squashes a card onto a base that moved, keeping what landed before it (base ${checkedOut ? "" : "not "}checked out)`, async () => {
+		const root = await mkdtemp(join(tmpdir(), "kanban-moved-"));
+		try {
+			const run = runFor();
+			const { repo, a, b } = await twoCards(run, root, {
+				a: { "a.txt": "from a\n", "README.md": "hello from a\n" },
+				b: { "b.txt": "from b\n" },
+			});
+			if (!checkedOut) await run(["git", "checkout", "-q", "--detach"], { cwd: root });
+			const first = await landCardWork(run, repo, a);
+			const second = await landCardWork(run, repo, b);
+			const show = async (file: string) => (await run(["git", "show", `main:${file}`], { cwd: root })).out;
+			assert.equal(await show("a.txt"), "from a\n", "the first card's new file stays");
+			assert.equal(await show("README.md"), "hello from a\n", "the first card's edit stays");
+			assert.equal(await show("b.txt"), "from b\n");
+			const log = await run(["git", "log", "--format=%H %P", "-1", "main"], { cwd: root });
+			assert.equal(log.out.trim(), `${second.landed} ${first.landed}`, "one commit on top of the first");
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
+	});
+}
+
+it("refuses to squash a card that conflicts with its base, names the files and changes nothing", async () => {
+	const root = await mkdtemp(join(tmpdir(), "kanban-conflict-"));
+	try {
+		const run = runFor();
+		const { repo, a, b } = await twoCards(run, root, {
+			a: { "README.md": "hello from a\n" },
+			b: { "README.md": "hello from b\n", "b.txt": "from b\n" },
+		});
+		const { landed } = await landCardWork(run, repo, a);
+		await assert.rejects(landCardWork(run, repo, b), (error: Error) => {
+			assert.match(error.message, /conflicts with main/);
+			assert.match(error.message, /README\.md/);
+			assert.doesNotMatch(error.message, /b\.txt/);
+			return true;
+		});
+		assert.equal((await run(["git", "rev-parse", "main"], { cwd: root })).out.trim(), landed);
+		assert.equal((await run(["git", "status", "--porcelain"], { cwd: root })).out.trim(), "");
+		assert.equal((await run(["git", "status", "--porcelain"], { cwd: b.worktree })).out.trim(), "");
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});
