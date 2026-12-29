@@ -14,6 +14,8 @@
 
 ### Changed
 
+- The board's buttons and its open card's outline are neutral instead of blue, which is left for a working agent, links and
+  focus. The app's chosen section is grey, as in the sidebar. Column names are smaller, a failure's reason is larger.
 - The board, card panel, app and settings are redrawn. Every tile says in one coloured line what its card is doing, and
   the app's lists use the same words. The panel opens over the columns, beside them in a wide pane, and instead of them
   on a phone.

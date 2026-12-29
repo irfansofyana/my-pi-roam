@@ -499,7 +499,7 @@
 	gap: var(--semantic-dimension-space-control-gap-medium);
 	min-inline-size: 0;
 	min-block-size: var(--semantic-dimension-size-icon);
-	color: color-mix(in oklab, var(--semantic-color-text-secondary) 82%, var(--semantic-color-background-canvas));
+	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-tertiary);
 	font-weight: 400;
 }

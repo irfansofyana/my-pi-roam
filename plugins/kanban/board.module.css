@@ -14,6 +14,24 @@
 	color: var(--semantic-color-text-primary);
 }
 
+/* Buttons here are neutral (Elanor's are blue): blue is left to say that an agent works, and to show links and focus. */
+.board {
+	--semantic-color-background-fill-primary: var(--semantic-color-text-primary);
+	--semantic-color-background-fill-primary-hover: color-mix(
+		in oklab,
+		var(--semantic-color-text-primary) 85%,
+		var(--semantic-color-background-canvas)
+	);
+	--semantic-color-background-fill-primary-active: color-mix(
+		in oklab,
+		var(--semantic-color-text-primary) 75%,
+		var(--semantic-color-background-canvas)
+	);
+	--semantic-color-text-on-primary-fill: var(--semantic-color-background-canvas);
+	--semantic-color-text-information: var(--semantic-color-text-primary);
+	--semantic-color-border-information: var(--semantic-color-border-primary);
+}
+
 .head {
 	display: flex;
 	flex-wrap: wrap;
@@ -176,7 +194,7 @@
 }
 
 .column[data-over] {
-	border-color: var(--semantic-color-focus-ring);
+	border-color: var(--semantic-color-text-primary);
 }
 
 .columnHead {
@@ -189,6 +207,8 @@
 .columnHead h3 {
 	overflow: hidden;
 	margin: 0;
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -274,7 +294,7 @@
 }
 
 .card[data-open] {
-	border-color: var(--semantic-color-focus-ring);
+	border-color: var(--semantic-color-text-primary);
 }
 
 .card[data-archived],
@@ -378,6 +398,11 @@
 
 .line[data-tone="negative"] {
 	color: var(--semantic-color-text-negative);
+}
+
+/* On its tile a failure's reason is what there is to read, so it is as large as the title. */
+.card .line[data-tone="negative"] {
+	font: var(--semantic-typography-ui-secondary);
 }
 
 .line[data-tone="warning"] {
@@ -940,7 +965,7 @@
 }
 
 .appRailHere {
-	background: var(--semantic-color-background-fill-selected);
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
 	color: var(--semantic-color-text-primary);
 	font-weight: var(--semantic-font-weight-ui-emphasis);
 }
