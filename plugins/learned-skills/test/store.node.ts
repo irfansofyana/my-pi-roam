@@ -5,6 +5,7 @@ import {
 	type PersonId,
 	type RequestId,
 	type SessionId,
+	type Static,
 	sessionOf,
 	type ThingId,
 	ThingsList,
@@ -13,7 +14,16 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { agentAsks, caseServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { type Skill, SkillDraft, type SkillInput, type SkillPatch, type SkillsId, SkillsKind } from "../contract.ts";
+import {
+	type Skill,
+	type SkillChange,
+	SkillDraft,
+	type SkillInput,
+	type SkillPropose,
+	type SkillRejection,
+	type SkillsId,
+	SkillsKind,
+} from "../contract.ts";
 
 /** The store of `pi`, with `drafts` waiting in it. */
 export async function storeWith(pi: WorkspaceId, drafts: readonly SkillInput[]): Promise<ThingId> {
@@ -33,18 +43,28 @@ export async function storeNow(
 	thing: ThingId,
 	act: {
 		readonly approve?: string;
-		readonly revise?: SkillPatch;
+		readonly propose?: Static<typeof SkillPropose>;
 		readonly maxActive?: number;
 		readonly add?: SkillInput;
 	} = {},
-): Promise<{ readonly active: readonly Skill[]; readonly pending: readonly Skill[] }> {
+): Promise<{
+	readonly active: readonly Skill[];
+	readonly pending: readonly Skill[];
+	readonly rejected: readonly SkillRejection[];
+	readonly change?: SkillChange;
+}> {
 	return caseServer().host.root(async (root) => {
 		const store = await root.get(SkillsKind.contract, { workspace: pi, thing: thing as never });
 		if (act.approve !== undefined) await store.approve!({ skill: act.approve }, root);
-		if (act.revise !== undefined) await store.revise!(act.revise, root);
 		if (act.maxActive !== undefined) await store.configure!({ maxActive: act.maxActive }, root);
 		if (act.add !== undefined) await store.add!(act.add, root);
-		return { active: store.active!.value, pending: store.pending!.value };
+		const change = act.propose === undefined ? undefined : (await store.propose!(act.propose, root)).change;
+		return {
+			active: store.active!.value,
+			pending: store.pending!.value,
+			rejected: store.rejected!.value,
+			...(change === undefined ? {} : { change }),
+		};
 	}, context);
 }
 
@@ -54,6 +74,7 @@ export async function askedFor(
 	person: PersonId,
 	store: ThingId,
 	skill: Skill,
+	change?: SkillChange,
 ): Promise<{ readonly request: RequestId; readonly session: SessionId }> {
 	const { host } = caseServer();
 	const things = await thingsStore(host, context);
@@ -71,10 +92,10 @@ export async function askedFor(
 	const input = {
 		store: store as SkillsId,
 		workspace: row,
-		skill: skill.id,
+		skill: change?.id ?? skill.id,
 		name: skill.name,
 		description: skill.description,
-		revision: skill.replaces !== undefined,
+		...(change === undefined ? {} : { change: change.kind }),
 	};
 	return { request: await agentAsks(host, session, SkillDraft, { input, why: "A test." }, context), session };
 }

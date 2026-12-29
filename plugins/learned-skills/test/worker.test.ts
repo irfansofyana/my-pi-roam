@@ -85,7 +85,7 @@ it("stages a skill draft from a script, lists it and loads it", async () => {
 	assert.ok(h.sections().has("skills_guidance"), "the skills guidance section reaches the prompt");
 });
 
-it("asks for a review once per draft and once per revision, not again for a change to a draft", async () => {
+it("asks for a review once per draft and once per change, not again for a change to a draft", async () => {
 	const script = async (code: string) => {
 		h.respond([
 			fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" }),
@@ -100,7 +100,7 @@ it("asks for a review once per draft and once per revision, not again for a chan
 	);
 	const [first] = await asks();
 	assert.equal(first!.type, "learned-skills.draft");
-	assert.equal(first!.input.revision, false);
+	assert.equal(first!.input.change, undefined);
 	const skill = first!.input.skill as string;
 	await script(patch(skill, "make", "make all"));
 	assert.equal((await asks()).length, 1, "the draft changed under the ask that waits");
@@ -114,7 +114,11 @@ it("asks for a review once per draft and once per revision, not again for a chan
 	await script(patch(skill, "make all", "make deploy"));
 	const now = await asks();
 	assert.equal(now.length, 2);
-	const revision = now.find((ask) => ask.input.revision === true);
-	assert.notEqual(revision!.input.skill, skill);
-	assert.equal(revision!.input.name, "deploy");
+	const change = now.find((ask) => ask.input.change === "edit");
+	assert.notEqual(change!.input.skill, skill);
+	assert.equal(change!.input.name, "deploy");
+
+	await script(`return await tools.learned_skills__tools__remove(${JSON.stringify({ skill })});`);
+	assert.match(h.results().at(-1)!.text, /"status": ?"pending"/);
+	assert.equal((await asks()).filter((ask) => ask.input.change === "remove").length, 1);
 });

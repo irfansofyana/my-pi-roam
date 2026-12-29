@@ -54,6 +54,42 @@
 	white-space: pre-wrap;
 }
 
+/* A proposed change, line by line: taken away, put in, and `gap` where unchanged lines are left out. */
+.line {
+	display: block;
+	min-block-size: 1lh;
+	text-decoration: none;
+}
+
+.line[data-diff="was"] {
+	background: var(--semantic-color-background-fill-secondary-negative);
+	color: var(--semantic-color-text-on-secondary-fill-negative);
+}
+
+.line[data-diff="now"] {
+	background: var(--semantic-color-background-fill-secondary-positive);
+	color: var(--semantic-color-text-on-secondary-fill-positive);
+}
+
+.line[data-diff="gap"] {
+	color: var(--semantic-color-text-secondary);
+}
+
+/* The reason of a rejection: its field takes the line its buttons leave. */
+.reason {
+	display: flex;
+	inline-size: 28rem;
+	max-inline-size: 100%;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.reason > :first-child {
+	flex: 1 1 12rem;
+}
+
 @media (max-width: 30rem) {
 	.words {
 		flex-basis: 100%;

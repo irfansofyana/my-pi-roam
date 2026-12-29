@@ -48,7 +48,10 @@ export const SkillBody = str({ min: 1, max: SKILL_BODY_MAX });
 /** An entry's id. */
 export const SkillId = str({ min: 1, max: 64 });
 
-/** One learned skill: its SKILL.md-like content, and `replaces` when a draft revises an active skill. */
+/**
+ * One learned skill: its SKILL.md-like content; `replaces` only on a draft from before changes were proposed as edits
+ * (`SkillChange`), which revises that active skill.
+ */
 export const Skill = obj({
 	id: SkillId,
 	name: SkillName,
@@ -61,8 +64,13 @@ export const Skill = obj({
 /** One learned skill (see `Skill`). */
 export type Skill = Static<typeof Skill>;
 
-/** What `stage` and `add` take: a new skill's name, description and body. */
-export const SkillInput = obj({ name: SkillName, description: SkillDescription, body: SkillBody });
+/** What `stage` and `add` take: a new skill; `again` saves one whose name a person rejected before. */
+export const SkillInput = obj({
+	name: SkillName,
+	description: SkillDescription,
+	body: SkillBody,
+	again: opt(bool()),
+});
 
 /** What `stage` and `add` take (see `SkillInput`). */
 export type SkillInput = Static<typeof SkillInput>;
@@ -82,6 +90,59 @@ export const SkillPatch = obj({
 
 /** What `patch` takes (see `SkillPatch`). */
 export type SkillPatch = Static<typeof SkillPatch>;
+
+/** The longest reason a person gives with a rejection. */
+export const REASON_MAX = 300;
+
+/** Why a person rejected a draft, in their words. */
+export const SkillReason = str({ min: 1, max: REASON_MAX });
+
+/** What `reject` takes: the draft or proposed change, and why. */
+export const SkillReject = obj({ skill: SkillId, reason: opt(SkillReason) });
+
+/** What a proposed change does to its skill. */
+export const SkillChangeKind = oneOf("edit", "remove");
+
+/** One edit of a skill's body: `oldText`, which occurs once in it, becomes `newText`. */
+export const SkillEdit = obj({ oldText: str({ min: 1, max: SKILL_BODY_MAX }), newText: str({ max: SKILL_BODY_MAX }) });
+
+/**
+ * An agent's proposal to change or delete an active skill, waiting for a person: `edits` in their order, made on the
+ * body there is when it is approved (none for a deletion).
+ */
+export const SkillChange = obj({
+	id: SkillId,
+	skill: SkillId,
+	kind: SkillChangeKind,
+	name: SkillName,
+	edits: arr(SkillEdit),
+	createdAt: EpochMs,
+});
+
+/** A proposed change (see `SkillChange`). */
+export type SkillChange = Static<typeof SkillChange>;
+
+/** What `propose` takes: the skill, draft or waiting change, and an edit of its body; no `edit` proposes its deletion. */
+export const SkillPropose = obj({ skill: SkillId, edit: opt(SkillEdit), again: opt(bool()) });
+
+/**
+ * What `propose` answers: the skill as it would be; `change` waits for a person, `fresh` when it is a new one; no
+ * `change` when `skill` was still a draft or a waiting change itself, which are the agents' to alter.
+ */
+export const SkillProposal = obj({ skill: Skill, change: opt(SkillChange), fresh: bool() });
+
+/** What a person rejected: a new skill named `name`, or a change to `skill` (`mark` tells an edit from another). */
+export const SkillRejection = obj({
+	kind: oneOf("add", "edit", "remove"),
+	name: SkillName,
+	skill: opt(SkillId),
+	mark: opt(str({ max: 64 })),
+	reason: opt(SkillReason),
+	rejectedAt: EpochMs,
+});
+
+/** What a person rejected (see `SkillRejection`). */
+export type SkillRejection = Static<typeof SkillRejection>;
 
 /** How many active skills a store lists, at most. */
 export const ACTIVE_MIN = 1;
@@ -115,8 +176,9 @@ export type SkillLimits = Static<typeof SkillLimits>;
 export type SkillsId = IdOf<typeof SkillsKind>;
 
 /**
- * A learned skills store: active skills, drafts awaiting review and its two limits. Additive: every store on a
- * session's place chain applies. Read gives the skills; Write lets the agents stage, add, patch, revise and remove;
+ * A learned skills store: active skills, drafts and proposed changes awaiting review, what a person rejected, and its
+ * two limits. Additive: every store on a
+ * session's place chain applies. Read gives the skills; Write lets the agents stage, propose, add, patch and remove;
  * Review (people at Editor, agents at Admin) approves, rejects, edits and configures. Seeded at Pi as "Learned skills".
  */
 export const SkillsKind = learnedSkillsPlugin.thing("skills", {
@@ -125,6 +187,8 @@ export const SkillsKind = learnedSkillsPlugin.thing("skills", {
 	state: {
 		active: arr(Skill),
 		pending: arr(Skill),
+		changes: arr(SkillChange),
+		rejected: arr(SkillRejection),
 		maxActive: SkillMaxActive,
 		indexLimit: SkillIndexLimit,
 	},
@@ -133,15 +197,18 @@ export const SkillsKind = learnedSkillsPlugin.thing("skills", {
 		stage: method(SkillInput, Skill),
 		/** Adds an active skill (auto mode), checked by the limits and the scan. Answers the skill. */
 		add: method(SkillInput, Skill),
-		/** Moves a draft into the active skills (or applies its revision), checked by the limits. Answers the skill. */
+		/**
+		 * Moves a draft into the active skills, or makes a proposed change on the skill as it is now, checked by the limits;
+		 * edits that no longer fit it are refused. Answers the skill (as it was, for a deletion).
+		 */
 		approve: method(SkillRef, Skill),
-		/** Drops a pending draft. Safe to call again. */
-		reject: method(SkillRef, obj({})),
+		/** Drops a pending draft or a proposed change, and remembers it with the reason. Safe to call again. */
+		reject: method(SkillReject, obj({})),
 		/** Replaces `oldText` in a skill's body directly (auto mode). Answers the skill. */
 		patch: method(SkillPatch, Skill),
-		/** Replaces `oldText` in a draft, or stages a revision draft of an active skill (review mode). Answers the skill. */
-		revise: method(SkillPatch, Skill),
-		/** Removes an active skill or a draft; removing an active skill drops its pending revisions too. Safe to repeat. */
+		/** Proposes an edit of an active skill, or its deletion, for a person to approve (review mode); see `SkillProposal`. */
+		propose: method(SkillPropose, SkillProposal),
+		/** Removes an active skill or a draft; removing an active skill drops the changes proposed to it too. Safe to repeat. */
 		remove: method(SkillRef, obj({})),
 		/** Changes the limits given, keeping the others. Answers both limits. */
 		configure: method(SkillConfigure, SkillLimits),
@@ -149,18 +216,18 @@ export const SkillsKind = learnedSkillsPlugin.thing("skills", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["active", "pending", "maxActive", "indexLimit"],
+			gives: ["active", "pending", "changes", "rejected", "maxActive", "indexLimit"],
 			atLeast: viewer,
 		},
 		write: {
 			label: messages.message("tickWrite"),
-			gives: ["read", "stage", "add", "patch", "revise", "remove"],
+			gives: ["read", "stage", "propose", "add", "patch", "remove"],
 			atLeast: participant,
 		},
 		curate: {
 			label: messages.message("tickCurate"),
 			for: "all",
-			gives: ["read", "approve", "reject", "patch", "revise", "remove", "configure"],
+			gives: ["read", "approve", "reject", "patch", "remove", "configure"],
 			atLeast: { people: editor, agents: admin },
 		},
 	},
@@ -171,8 +238,8 @@ export const SkillsKind = learnedSkillsPlugin.thing("skills", {
 export const SkillsId = str<SkillsId>();
 
 /**
- * An agent's ask that a person approve or reject a draft skill it staged (`revision`: one that changes an active
- * skill), answered in the asking conversation or the Inbox. It grants nothing: the form approves or rejects through the
+ * An agent's ask that a person approve or reject a draft skill it staged, or a `change` it proposed to an active skill
+ * (`skill` is the draft's or the change's id), answered in the asking conversation or the Inbox. It grants nothing: the form approves or rejects through the
  * store's own Review, held as the person at `workspace`, and the answer only records which. Settling it starts no turn
  * of the agent's (`notice: false`).
  */
@@ -184,7 +251,7 @@ export const SkillDraft = learnedSkillsPlugin.request("draft", {
 		skill: SkillId,
 		name: SkillName,
 		description: SkillDescription,
-		revision: bool(),
+		change: opt(SkillChangeKind),
 	}),
 	answer: obj({ approved: bool() }),
 	answeredBy: { atLeast: editor },
@@ -192,7 +259,8 @@ export const SkillDraft = learnedSkillsPlugin.request("draft", {
 	workerRaise: true,
 	notice: false,
 	title: messages.message("draftTitle"),
-	describe: ({ name, description }) => `${name}: ${description}`,
+	describe: ({ name, description, change }) =>
+		`${change === undefined ? "" : change === "remove" ? "Delete " : "Change "}${name}: ${description}`,
 	waiting: "Waiting for a person to approve or reject the draft",
 });
 

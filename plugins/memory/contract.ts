@@ -66,11 +66,15 @@ export const MemoryEntry = obj({
 /** One saved memory entry (see `MemoryEntry`). */
 export type MemoryEntry = Static<typeof MemoryEntry>;
 
-/** What `stage` and `add` take: a new entry; `target` defaults to `memory`, `type` to `fact`. */
+/**
+ * What `stage` and `add` take: a new entry; `target` defaults to `memory`, `type` to `fact`. `again` saves one a person
+ * rejected before.
+ */
 export const MemoryAdd = obj({
 	target: opt(MemoryTarget),
 	type: opt(MemoryType),
 	text: MemoryText,
+	again: opt(bool()),
 });
 
 /** What `stage` and `add` take (see `MemoryAdd`). */
@@ -87,6 +91,57 @@ export const MemoryRef = obj({ entry: MemoryEntryId });
 
 /** Identifies one entry of a store (see `MemoryRef`). */
 export type MemoryRef = Static<typeof MemoryRef>;
+
+/** The longest reason a person gives with a rejection. */
+export const REASON_MAX = 300;
+
+/** Why a person rejected a draft, in their words. */
+export const MemoryReason = str({ min: 1, max: REASON_MAX });
+
+/** What `reject` takes: the draft or proposed change, and why. */
+export const MemoryReject = obj({ entry: MemoryEntryId, reason: opt(MemoryReason) });
+
+/** What a proposed change does to its entry. */
+export const MemoryChangeKind = oneOf("edit", "remove");
+
+/**
+ * An agent's proposal to change or delete an approved entry, waiting for a person: `was` is the entry's text as it was
+ * proposed on, `text` the new one (`was` again for a deletion).
+ */
+export const MemoryChange = obj({
+	id: MemoryEntryId,
+	entry: MemoryEntryId,
+	kind: MemoryChangeKind,
+	target: MemoryTarget,
+	type: MemoryType,
+	was: MemoryText,
+	text: MemoryText,
+	createdAt: EpochMs,
+});
+
+/** A proposed change (see `MemoryChange`). */
+export type MemoryChange = Static<typeof MemoryChange>;
+
+/** What `propose` takes: the entry, draft or waiting change, and its new text; no `text` proposes its deletion. */
+export const MemoryPropose = obj({ entry: MemoryEntryId, text: opt(MemoryText), again: opt(bool()) });
+
+/**
+ * What `propose` answers: `change` waits for a person, `fresh` when it is a new one; no `change` when `entry` was still
+ * a draft or a waiting change itself, which are the agents' to alter.
+ */
+export const MemoryProposal = obj({ entry: MemoryEntry, change: opt(MemoryChange), fresh: bool() });
+
+/** What a person rejected, so that agents don't ask for the same again: a new entry, or a change to `entry`. */
+export const MemoryRejection = obj({
+	kind: oneOf("add", "edit", "remove"),
+	entry: opt(MemoryEntryId),
+	text: MemoryText,
+	reason: opt(MemoryReason),
+	rejectedAt: EpochMs,
+});
+
+/** What a person rejected (see `MemoryRejection`). */
+export type MemoryRejection = Static<typeof MemoryRejection>;
 
 /** A memory budget's bounds, in characters. */
 export const MEMORY_LIMIT_MIN = 200;
@@ -117,7 +172,8 @@ export type MemoryLimits = Static<typeof MemoryLimits>;
 export type MemoryId = IdOf<typeof MemoryKind>;
 
 /**
- * A memory store: approved entries, drafts waiting for a person's review, and its two budgets. Additive: every store
+ * A memory store: approved entries, drafts and proposed changes waiting for a person's review, what a person rejected,
+ * and its two budgets. Additive: every store
  * on a session's place chain applies. Read gives the entries; Write lets the agents stage, add, patch and remove;
  * Review (people at Editor, agents at Admin) approves, rejects, edits and configures. Seeded at Pi as "Memory".
  */
@@ -127,6 +183,8 @@ export const MemoryKind = memoryPlugin.thing("memory", {
 	state: {
 		entries: arr(MemoryEntry),
 		pending: arr(MemoryEntry),
+		changes: arr(MemoryChange),
+		rejected: arr(MemoryRejection),
 		memoryLimit: MemoryLimit,
 		userLimit: MemoryLimit,
 	},
@@ -135,10 +193,15 @@ export const MemoryKind = memoryPlugin.thing("memory", {
 		stage: method(MemoryAdd, MemoryEntry),
 		/** Adds an entry straight to the store (the auto approval mode). Answers the entry. */
 		add: method(MemoryAdd, MemoryEntry),
-		/** Moves a pending draft into the entries, checked against the budget. Answers the entry. */
+		/** Proposes an entry's new text, or its deletion, for a person to approve (the review mode); see `MemoryProposal`. */
+		propose: method(MemoryPropose, MemoryProposal),
+		/**
+		 * Moves a pending draft into the entries, or applies a proposed change, checked against the budget; a change whose
+		 * entry changed since is refused. Answers the entry (as it was, for a deletion).
+		 */
 		approve: method(MemoryRef, MemoryEntry),
-		/** Drops a pending draft. Safe to call again. */
-		reject: method(MemoryRef, obj({})),
+		/** Drops a pending draft or a proposed change, and remembers it with the reason. Safe to call again. */
+		reject: method(MemoryReject, obj({})),
 		/** Replaces an entry's text (pending or active), checked by the scan, duplicates and the budget. */
 		patch: method(MemoryPatch, MemoryEntry),
 		/** Removes an entry (pending or active). Safe to call again. */
@@ -149,12 +212,12 @@ export const MemoryKind = memoryPlugin.thing("memory", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["entries", "pending", "memoryLimit", "userLimit"],
+			gives: ["entries", "pending", "changes", "rejected", "memoryLimit", "userLimit"],
 			atLeast: viewer,
 		},
 		write: {
 			label: messages.message("tickWrite"),
-			gives: ["read", "stage", "add", "patch", "remove"],
+			gives: ["read", "stage", "propose", "add", "patch", "remove"],
 			atLeast: participant,
 		},
 		curate: {
@@ -177,20 +240,28 @@ export function draftLine(text: string): string {
 }
 
 /**
- * An agent's ask that a person approve or reject a draft it staged, answered in the asking conversation or the Inbox.
+ * An agent's ask that a person approve or reject a draft it staged, or a `change` it proposed to an approved entry
+ * (`entry` is the draft's or the change's id), answered in the asking conversation or the Inbox.
  * It grants nothing: the form approves or rejects through the store's own Review, held as the person at `workspace`,
  * and the answer only records which. Settling it starts no turn of the agent's (`notice: false`).
  */
 export const MemoryDraft = memoryPlugin.request("draft", {
 	version: 1,
-	input: obj({ store: MemoryId, workspace: WorkspaceId, entry: MemoryEntryId, text: MemoryText }),
+	input: obj({
+		store: MemoryId,
+		workspace: WorkspaceId,
+		entry: MemoryEntryId,
+		text: MemoryText,
+		change: opt(MemoryChangeKind),
+	}),
 	answer: obj({ approved: bool() }),
 	answeredBy: { atLeast: editor },
 	raisedBy: "agents",
 	workerRaise: true,
 	notice: false,
 	title: messages.message("draftTitle"),
-	describe: ({ text }) => draftLine(text),
+	describe: ({ text, change }) =>
+		change === undefined ? draftLine(text) : `${change === "remove" ? "Delete" : "Change to"}: ${draftLine(text)}`,
 	waiting: "Waiting for a person to approve or reject the draft",
 });
 

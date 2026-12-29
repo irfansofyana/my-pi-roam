@@ -28,17 +28,19 @@ import {
 	DEFAULT_INDEX_LIMIT,
 	DEFAULT_MAX_ACTIVE,
 	SKILL_TOOLS,
+	type SkillChange,
 	type SkillSwitch,
 	type SkillsKind,
 	type SkillTool,
 	SkillToolsKind,
 	type Skill as SkillType,
 } from "./contract.ts";
+import { applyEdits, diffLines } from "./edits.ts";
 import { messages } from "./messages.ts";
 import styles from "./settings.module.css";
 
 /** What the store's Settings part reads. */
-export const SKILLS_SETTINGS_READ = ["active", "pending", "maxActive", "indexLimit"] as const;
+export const SKILLS_SETTINGS_READ = ["active", "pending", "changes", "maxActive", "indexLimit"] as const;
 
 /** What the tools kind's Settings part reads. */
 export const TOOLS_SETTINGS_READ = ["disabled", "approval"] as const;
@@ -75,19 +77,26 @@ export function SkillsSettings({ held, readOnly }: ThingSettingsProps<typeof Ski
 	const { t } = useMessages(messages);
 	const active = useWatch(held.can.read?.active);
 	const pending = useWatch(held.can.read?.pending);
+	const changes = useWatch(held.can.read?.changes);
 	const maxActive = useWatch(held.can.read?.maxActive);
 	const indexLimit = useWatch(held.can.read?.indexLimit);
 	const curate = readOnly ? undefined : held.can.curate;
 	const action = useAction(held);
 	const limit = useAction(held);
-	if (active === undefined || pending === undefined || maxActive === undefined || indexLimit === undefined)
+	if (
+		active === undefined ||
+		pending === undefined ||
+		changes === undefined ||
+		maxActive === undefined ||
+		indexLimit === undefined
+	)
 		return null;
 	const chars = indexChars(active);
 	return (
 		<div data-skills-settings>
 			<RowNote>{t("settingsNote")}</RowNote>
 			<RowHeading>{t("pendingHeading")}</RowHeading>
-			{pending.length === 0 ? (
+			{pending.length + changes.length === 0 ? (
 				<RowNote data={{ "data-skills-pending-none": "" }}>{t("pendingNone")}</RowNote>
 			) : (
 				<RowList data={{ "data-skills-pending-list": "" }}>
@@ -116,6 +125,39 @@ export function SkillsSettings({ held, readOnly }: ThingSettingsProps<typeof Ski
 								</>
 							)}
 						</SkillItem>
+					))}
+					{changes.map((change) => (
+						<li className={styles.entry} data-skill-change={change.id} key={change.id}>
+							<div className={styles.words}>
+								<span className={styles.text}>{change.name}</span>
+								<span className={styles.meta}>
+									{t(change.kind === "remove" ? "changeRemove" : "changeEdit")}
+								</span>
+							</div>
+							{curate === undefined ? null : (
+								<div className={styles.actions}>
+									<Button
+										data-skill-reject
+										density="compact"
+										hierarchy="tertiary"
+										pending={action.pending}
+										onClick={() => void action.run((ctx) => curate.reject({ skill: change.id }, ctx))}
+									>
+										{t(change.kind === "remove" ? "keep" : "reject")}
+									</Button>
+									<Button
+										data-skill-approve
+										density="compact"
+										hierarchy="secondary"
+										pending={action.pending}
+										onClick={() => void action.run((ctx) => curate.approve({ skill: change.id }, ctx))}
+									>
+										{t(change.kind === "remove" ? "remove" : "approve")}
+									</Button>
+								</div>
+							)}
+							<ChangeBody change={change} body={active.find((skill) => skill.id === change.skill)?.body} />
+						</li>
 					))}
 				</RowList>
 			)}
@@ -213,6 +255,40 @@ function SkillItem({
 				</pre>
 			) : null}
 		</li>
+	);
+}
+
+/** The sign before a line of a diff. */
+const SIGNS = { same: "  ", was: "- ", now: "+ ", gap: "" } as const;
+
+/**
+ * What `change` does to `body`, its skill's instructions now: the lines an edit takes away and puts in, or, for a
+ * deletion, all that goes. An edit that no longer fits says so.
+ */
+export function ChangeBody({ change, body }: { readonly change: SkillChange; readonly body: string | undefined }) {
+	const { t } = useMessages(messages);
+	const next = body === undefined ? undefined : applyEdits(body, change.edits);
+	if (body === undefined || next === undefined)
+		return <RowNote data={{ "data-skill-change-stale": "" }}>{t("changedSince")}</RowNote>;
+	if (change.kind === "remove") {
+		return (
+			<pre className={styles.body} data-skill-body>
+				{body}
+			</pre>
+		);
+	}
+	return (
+		<pre className={styles.body} data-skill-diff>
+			{diffLines(body, next).map(({ kind, text }, at) => {
+				const Line = kind === "was" ? "del" : kind === "now" ? "ins" : "span";
+				return (
+					// biome-ignore lint/suspicious/noArrayIndexKey: a diff's lines have no identity but their place.
+					<Line className={styles.line} data-diff={kind} key={at}>
+						{kind === "gap" ? "…" : `${SIGNS[kind]}${text}`}
+					</Line>
+				);
+			})}
+		</pre>
 	);
 }
 

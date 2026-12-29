@@ -48,9 +48,12 @@ it("rejects the draft, showing a long one whole", async () => {
 	const { page, pi, store } = await card(long);
 	await waitFor(() => assert.equal(one("text")?.textContent, long));
 	await page.user.click(one("reject")!);
+	await page.user.type(one("reason")!, "Not true.");
+	await page.user.click(one("reject-confirm")!);
 	await waitFor(() => assert.equal(one("outcome")?.textContent, "Rejected."));
 	const now = await storeNow(pi, store);
 	assert.equal(now.entries.length + now.pending.length, 0);
+	assert.equal(now.rejected[0]!.reason, "Not true.");
 });
 
 it("says a draft approved in Settings meanwhile was, and Done closes the card", async () => {
@@ -68,4 +71,49 @@ it("offers no Approve to someone without Review on the store", async () => {
 	await waitFor(() => assert.ok(one("dismiss")));
 	assert.equal(one("approve"), null);
 	assert.equal(one("reject"), null);
+});
+
+/** The ask to change the saved entry "Uses tabs." to `text`, or to delete it. */
+async function changeOf(text?: string) {
+	const page = await componentPage({ as: "owner" });
+	const { pi, person } = page;
+	const store = await storeWith(pi, [{ text: "Uses tabs." }]);
+	const { id } = (await storeNow(pi, store)).pending[0]!;
+	await storeNow(pi, store, { approve: id });
+	const { change, entries } = await storeNow(pi, store, {
+		propose: { entry: id, ...(text === undefined ? {} : { text }) },
+	});
+	const { request } = await askedFor(pi, person, store, entries[0]!, change);
+	page.render(<Ask request={request} />);
+	await waitFor(() => assert.ok(one("approve")));
+	return { page, pi, store, id };
+}
+
+const words = (name: string) => document.querySelector(`[data-memory-change-${name}]`)?.textContent;
+
+it("shows a change as what goes and what comes, and makes it when approved", async () => {
+	const { page, pi, store } = await changeOf("Uses spaces.");
+	assert.deepEqual([words("was"), words("now")], ["Uses tabs.", "Uses spaces."]);
+	await page.user.click(one("approve")!);
+	await waitFor(() => assert.equal(one("outcome")?.textContent, "Approved."));
+	assert.equal((await storeNow(pi, store)).entries[0]!.text, "Uses spaces.");
+});
+
+it("asks to delete in so many words, and keeps the entry when told to", async () => {
+	const { page, pi, store } = await changeOf();
+	assert.match(document.body.textContent!, /Delete: Uses tabs\./);
+	assert.deepEqual([one("approve")!.textContent, one("reject")!.textContent], ["Delete", "Keep"]);
+	await page.user.click(one("reject")!);
+	await page.user.click(one("reject-confirm")!);
+	await waitFor(() => assert.equal(one("outcome")?.textContent, "Rejected."));
+	const now = await storeNow(pi, store);
+	assert.equal(now.entries.length, 1);
+	assert.equal(now.rejected[0]!.kind, "remove");
+});
+
+it("can't approve a change to an entry that changed since", async () => {
+	const { pi, store, id } = await changeOf("Uses spaces.");
+	await storeNow(pi, store, { patch: { entry: id, text: "Uses tabs in Go." } });
+	await waitFor(() => assert.ok(one("stale")));
+	assert.equal((one("approve") as HTMLButtonElement).disabled, true);
 });

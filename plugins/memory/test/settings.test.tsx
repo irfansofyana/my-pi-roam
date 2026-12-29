@@ -6,7 +6,7 @@ import { targetPath } from "@earendil-works/pi-roam/v1/testing";
 import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { PageView, usePageView } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
-import { storeWith } from "./store.node.ts";
+import { storeNow, storeWith } from "./store.node.ts";
 
 function Page() {
 	return <PageView current page={usePageView()} />;
@@ -55,4 +55,23 @@ it("rejects the draft whose button is pressed, and deletes an entry", async () =
 	await waitFor(() => assert.equal(all("remove").length, 1));
 	await page.user.click(all("remove")[0]!);
 	await waitFor(() => assert.equal(all("entries-none").length, 1));
+});
+
+it("shows a proposed change with the drafts, and makes it when approved", async () => {
+	const page = await componentPage({
+		as: "owner",
+		address: async ({ pi }) => {
+			const thing = await storeWith(pi, [{ text: "Uses tabs." }]);
+			const entry = (await storeNow(pi, thing)).pending[0]!.id;
+			await storeNow(pi, thing, { approve: entry });
+			await storeNow(pi, thing, { propose: { entry, text: "Uses spaces." } });
+			return targetPath([pi], { kind: "thing", workspace: pi, thing }, { kind: "settings" });
+		},
+	});
+	page.render(<Page />);
+	await waitFor(() => assert.equal(all("change").length, 1));
+	assert.equal(all("change-was")[0]!.textContent, "Uses tabs.");
+	await page.user.click(all("approve")[0]!);
+	await waitFor(() => assert.equal(all("entry-text")[0]!.textContent, "Uses spaces."));
+	assert.equal(all("pending-none").length, 1);
 });

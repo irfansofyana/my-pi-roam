@@ -3,7 +3,14 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, Request, SessionRequests } from "@earendil-works/pi-roam/v1";
+import {
+	BACKGROUND_CONTEXT as context,
+	PI_WORKSPACE,
+	Request,
+	SessionRequests,
+	ThingsList,
+	until,
+} from "@earendil-works/pi-roam/v1";
 import {
 	owner,
 	TEST_MODEL_PROVIDER,
@@ -13,6 +20,7 @@ import {
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
+import { MemoryKind } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -80,4 +88,26 @@ it("stages a memory draft from a script and lists it", async () => {
 	assert.equal(ask!.input.workspace, h.workspace);
 	const sections = h.sections();
 	assert.ok(sections.has("memory_guidance"), "the memory guidance section reaches the prompt");
+});
+
+it("waits for a person before an approved memory changes or goes", async () => {
+	const entry = await t.host.root(async (root) => {
+		const things = await root.get(ThingsList, { workspace: PI_WORKSPACE, kind: MemoryKind.name, from: "" });
+		const { rows } = await until(things.list, (list) => list.rows.length > 0, root);
+		const store = await root.get(MemoryKind.contract, { workspace: PI_WORKSPACE, thing: rows[0]!.thing as never });
+		return (await store.add!({ text: "Uses tabs" }, root)).id;
+	}, context);
+	const code =
+		`const patched = await tools.memory__tools__patch(${JSON.stringify({ entry, text: "Uses spaces" })}); ` +
+		`const removed = await tools.memory__tools__remove(${JSON.stringify({ entry })}); ` +
+		"const { entries, changes } = await tools.memory__tools__list({}); " +
+		"return [patched.status, removed.status, entries.map((one) => one.entry.text), changes.length];";
+	h.respond([
+		fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxText("Asked.")]),
+	]);
+	assert.equal((await h.ask("Forget the tabs.", context)).status, "done");
+	const answer = h.results().at(-1)!.text.replaceAll(/\s/g, "");
+	assert.ok(answer.includes('["pending","pending",["Usestabs"],2]'), answer);
+	assert.deepEqual((await asks()).map((ask) => ask.input.change).sort(), ["edit", "remove"]);
 });
