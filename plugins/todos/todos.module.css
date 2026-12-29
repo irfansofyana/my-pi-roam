@@ -1,10 +1,17 @@
-/* The Todos card in the chat: a small resting panel in the conversation's column above the dock and composer, as in
+/* The Todos card in the chat: a small resting panel in the conversation's dock, right above the composer, as in
  * the pi-setup Todos extension's session plan: a heading ("Todos · 2/5 completed", "· 1 blocked", "· agent idle")
- * and at most three rows under it, prioritizing blocked steps, the step in progress (with its "Progress:" note) and
- * the steps to come. Elanor's tokens only. */
+ * and about four rows of its steps under it, the rest by scrolling. Elanor's tokens only. */
+
+/* The card's row in the dock, whose gap keeps it off the composer; no row while there is no card. */
+.host {
+	min-inline-size: 0;
+}
+
+.host:empty {
+	display: none;
+}
 
 .card {
-	margin-block: var(--semantic-dimension-space-gap-x-small);
 	overflow: hidden;
 	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 	border-radius: var(--semantic-dimension-radius-medium);
@@ -19,26 +26,17 @@
 	min-inline-size: 0;
 }
 
-.fallback .card {
-	margin-block: 0;
-}
-
 /* The one-line card while the agent is working before its todo list arrives. */
 .working {
 	display: flex;
 	align-items: center;
 	gap: var(--semantic-dimension-space-gap-x-small);
-	margin-block: var(--semantic-dimension-space-gap-x-small);
 	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
 	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 	border-radius: var(--semantic-dimension-radius-medium);
 	background: var(--semantic-color-background-surface);
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
-}
-
-.fallback .working {
-	margin-block: 0;
 }
 
 /* The heading row: the heading toggles the panel (a plain row when there is nothing under it), a quiet × clears it. */
@@ -161,16 +159,16 @@ button.head:focus-visible {
 	block-size: var(--semantic-dimension-size-icon-small);
 }
 
-/* Every step in order, one line each (cut with "…"): only about three rows show at a time, the rest scroll inside
- * the card, so a long list stays small and every step stays reachable. */
+/* Every step in order, one line each (cut with "…"): about four rows and half of the next show at a time, the rest
+ * scroll inside the card, so a long list stays small and every step stays reachable. */
 .list {
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-xx-small);
 	max-block-size: calc(
-		3 *
+		4.5 *
 		20px +
-		2 *
+		3 *
 		var(--semantic-dimension-space-gap-xx-small) +
 		var(--semantic-dimension-space-padding-x-small)
 	);
@@ -181,6 +179,29 @@ button.head:focus-visible {
 	scrollbar-color: var(--semantic-color-icon-secondary) transparent;
 	scrollbar-width: thin;
 	list-style: none;
+}
+
+/* The last row in sight fades while there are more below. A list that fits has no scroll timeline, so it doesn't; nor
+ * does one in a browser without them. */
+@property --todos-fade {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0;
+}
+
+@supports (animation-timeline: scroll()) {
+	.list {
+		mask-image: linear-gradient(#000 calc(100% - var(--todos-fade)), transparent);
+		animation: todos-fade linear both;
+		animation-timeline: scroll(self);
+		animation-range: calc(100% - var(--semantic-dimension-space-padding-large)) 100%;
+	}
+}
+
+@keyframes todos-fade {
+	from {
+		--todos-fade: var(--semantic-dimension-space-padding-large);
+	}
 }
 
 .row {

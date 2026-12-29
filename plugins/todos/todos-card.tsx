@@ -1,12 +1,12 @@
 // The Todos card in the chat: a composer part (`below` slot, which knows the session and conversation) portals itself
-// into the conversation's column just above the composer, between the transcript and its dock. It reads the session's
+// into the conversation's dock, right above the composer. It reads the session's
 // todo list thing (`todos.list`, written by `update_todos`, followed live) and the conversation's run state from the
 // session's agent thing, and draws a small resting panel like the pi-setup Todos extension's: a heading
 // ("Todos · 2/5 completed", "· 1 blocked", "· agent idle", "· from earlier"), then every step in the list's own
 // order in a scrollable body (completed ones with a check, the step in progress with a loading circle and its note as
 // a "Progress:" line when it differs from its title, blocked ones with a warning and note, pending ones with a hollow
 // circle). The list scrolls within the card, so a long list stays small and every step (the old ones and the last
-// one) can be reached. An all-completed list starts folded to its heading; clicking the heading collapses or opens
+// one) can be reached; it opens at the step that matters now (`focusRow`) and goes with it. An all-completed list starts folded to its heading; clicking the heading collapses or opens
 // the panel (kept per conversation in a page slot). A small × clears the list for someone who may write the thing.
 
 import { idOf, type SessionId } from "@earendil-works/pi-roam/v1";
@@ -19,7 +19,6 @@ import {
 	ExpandLessIcon,
 	ExpandMoreIcon,
 	useAction,
-	useComponent,
 	useHeld,
 	useMessages,
 	usePageSlot,
@@ -28,7 +27,7 @@ import {
 	WarningIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ComposerButtonProps, TranscriptColumn } from "@earendil-works/pi-roam/v1/web/transcript";
+import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { TodoListKind, type TodoStatus, type TodoStep } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -71,6 +70,12 @@ export function panelRows(steps: readonly TodoStep[]): readonly Row[] {
 	return rows;
 }
 
+/** Where the row to have in sight is (-1: none): the first blocked step, else the one in progress, else the first still to do. */
+export function focusRow(rows: readonly Row[]): number {
+	const first = (status: TodoStatus) => rows.findIndex((row) => row.kind === "step" && row.step.status === status);
+	return [first("blocked"), first("in_progress"), first("pending")].find((at) => at >= 0) ?? -1;
+}
+
 /** The panel's props: what the card draws, without reading any objects (also what a page test renders). */
 export type TodosPanelProps = {
 	readonly steps: readonly TodoStep[];
@@ -92,6 +97,16 @@ export function TodosPanel({ steps, busy, stale, open, onToggle, canClear, clear
 	const idle = inProgress && !busy;
 	const rows = panelRows(steps);
 	const expanded = rows.length > 0 && open;
+	const focus = focusRow(rows);
+	const list = useRef<HTMLOListElement>(null);
+	// Only when another step matters, or the list opens: where a person scrolled to stays otherwise. The list alone
+	// scrolls: `scrollIntoView` would move the page too.
+	useLayoutEffect(() => {
+		const body = list.current;
+		const row = expanded ? body?.children[focus] : undefined;
+		if (body === null || row === undefined) return;
+		body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top;
+	}, [focus, expanded]);
 	const headingText = [
 		t("heading", completed, total),
 		...(blocked > 0 ? [t("blockedCount", blocked)] : []),
@@ -185,7 +200,7 @@ export function TodosPanel({ steps, busy, stale, open, onToggle, canClear, clear
 				) : null}
 			</div>
 			{expanded ? (
-				<ol className={styles.list} data-todos-list="" id={bodyId}>
+				<ol className={styles.list} data-todos-list="" id={bodyId} ref={list}>
 					{rows.map((row) =>
 						row.kind === "progress" ? (
 							<li className={styles.progress} data-todos-progress="" key={row.key}>
@@ -281,11 +296,10 @@ export function TodosSlot({ where }: ComposerButtonProps) {
 }
 
 /**
- * Places the card in the conversation's column right after its transcript (above the dock and composer), where the
- * chat's rows end, so it stays in sight while the person reads the conversation. A marker in the composer's `below`
- * slot finds the transcript it belongs to; when the page has no transcript yet (or one appears later) the card stands
- * in the `below` slot itself until it does. One observer on the session's root keeps the host attached when the pane
- * or transcript is replaced; while the host is attached right after its transcript its callbacks return at once.
+ * Places the card in the conversation's dock, as its first row above the message box. What Pi Roam floats over the
+ * transcript's lower edge (Invite, the subagents' bar) stands right above the dock, so it stands above the card and
+ * never on it. A marker in the composer's `below` slot finds the dock it is in; where there is none, the card stands in
+ * that slot.
  */
 function TodosPortal({
 	session,
@@ -294,76 +308,34 @@ function TodosPortal({
 	readonly session: SessionId;
 	readonly conversation: ConversationKey;
 }) {
-	const Column = useComponent(TranscriptColumn);
 	const marker = useRef<HTMLSpanElement>(null);
-	const [target, setTarget] = useState<HTMLElement | undefined>(undefined);
-	const [fallback, setFallback] = useState(false);
+	const [target, setTarget] = useState<HTMLElement | null | undefined>(undefined);
 
 	useLayoutEffect(() => {
-		const node = marker.current;
-		if (node === null) return;
-		let host: HTMLElement | undefined;
-		const sync = () => {
-			if (host?.isConnected && host.previousElementSibling?.matches("section[data-transcript]") === true) {
-				return;
-			}
-			const transcript = findTranscript(node);
-			if (transcript === undefined) {
-				host?.remove();
-				setFallback(true);
-				return;
-			}
-			host ??= document.createElement("div");
-			host.dataset.todosHost = "";
-			if (host.parentElement !== transcript.parentElement || host.previousElementSibling !== transcript) {
-				transcript.insertAdjacentElement("afterend", host);
-			}
-			setTarget(host);
-			setFallback(false);
-		};
-		sync();
-		const root = node.closest("[data-coding-session], [data-transcript-session]") ?? document.body;
-		const observer = new MutationObserver(sync);
-		observer.observe(root, { childList: true, subtree: true });
-		return () => {
-			observer.disconnect();
-			host?.remove();
-			setTarget(undefined);
-		};
+		const dock = marker.current?.closest("[data-main-foot]") ?? null;
+		if (dock === null) {
+			setTarget(null);
+			return;
+		}
+		const host = document.createElement("div");
+		host.className = styles.host ?? "";
+		host.dataset.todosHost = "";
+		dock.prepend(host);
+		setTarget(host);
+		return () => host.remove();
 	}, []);
 
-	const card =
-		Column === undefined ? (
-			<TodosCard conversation={conversation} session={session} />
-		) : (
-			<Column>
-				<TodosCard conversation={conversation} session={session} />
-			</Column>
-		);
+	const card = <TodosCard conversation={conversation} session={session} />;
 	return (
 		<>
 			<span ref={marker} data-todos-marker="" hidden />
-			{target !== undefined ? (
-				createPortal(card, target)
-			) : fallback ? (
+			{target === undefined ? null : target === null ? (
 				<div className={styles.fallback} data-todos-fallback="">
 					{card}
 				</div>
-			) : null}
+			) : (
+				createPortal(card, target)
+			)}
 		</>
 	);
-}
-
-/** The transcript section of the conversation this node stands in: the last `[data-transcript]` before it. */
-function findTranscript(node: HTMLElement): HTMLElement | undefined {
-	let container: HTMLElement | null = node.parentElement;
-	for (let depth = 0; depth < 16 && container !== null && container !== document.documentElement; depth++) {
-		const sections = Array.from(container.querySelectorAll<HTMLElement>("section[data-transcript]"));
-		const before = sections.filter(
-			(section) => (section.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
-		);
-		if (before.length > 0) return before.at(-1);
-		container = container.parentElement;
-	}
-	return undefined;
 }

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
+import { useState } from "react";
 import type { TodoStep } from "../contract.ts";
 import { TodosPanel } from "../todos-card.tsx";
 
@@ -36,10 +37,7 @@ describe("the Todos panel", () => {
 			/>,
 		);
 		await waitFor(() => assert.ok(document.querySelector("[data-todos-card]") !== null));
-		assert.match(
-			document.querySelector("[data-todos-toggle]")?.textContent ?? "",
-			/Todos · 1\/5 completed · 1 blocked/,
-		);
+		assert.match(document.querySelector("[data-todos-toggle]")?.textContent ?? "", /Todos · 1\/5 done · 1 blocked/);
 		const rows = Array.from(document.querySelectorAll("[data-todos-step]"));
 		assert.deepEqual(
 			rows.map((row) => row.getAttribute("data-todos-step")),
@@ -79,7 +77,7 @@ describe("the Todos panel", () => {
 		];
 		page.render(<TodosPanel busy onToggle={() => {}} open stale={false} steps={steps} />);
 		await waitFor(() =>
-			assert.match(document.querySelector("[data-todos-card]")?.textContent ?? "", /Todos · 2\/4 completed/),
+			assert.match(document.querySelector("[data-todos-card]")?.textContent ?? "", /Todos · 2\/4 done/),
 		);
 		assert.match(
 			document.querySelector("[data-todos-progress]")?.textContent ?? "",
@@ -102,13 +100,13 @@ describe("the Todos panel", () => {
 				steps={[{ text: "A", status: "in_progress" }]}
 			/>,
 		);
-		await page.screen.findByText(/Todos · 0\/1 completed · agent idle/);
+		await page.screen.findByText(/Todos · 0\/1 done · agent idle/);
 	});
 
 	it("marks a list from an earlier run as from earlier", async () => {
 		const page = await componentPage();
 		page.render(<TodosPanel busy onToggle={() => {}} open stale steps={[{ text: "A", status: "pending" }]} />);
-		await page.screen.findByText(/Todos · 0\/1 completed · from earlier/);
+		await page.screen.findByText(/Todos · 0\/1 done · from earlier/);
 	});
 
 	it("folds an all-completed list to its heading with a check, opening to the completed steps", async () => {
@@ -128,13 +126,49 @@ describe("the Todos panel", () => {
 		await waitFor(() =>
 			assert.equal(document.querySelector("[data-todos-card]")?.getAttribute("data-todos-card"), "done"),
 		);
-		assert.match(document.querySelector("[data-todos-toggle]")?.textContent ?? "", /Todos · 1\/1 completed/);
+		assert.match(document.querySelector("[data-todos-toggle]")?.textContent ?? "", /Todos · 1\/1 done/);
 		assert.equal(document.querySelector("[data-todos-list]"), null);
 		const toggle = document.querySelector("[data-todos-toggle]");
 		assert.ok(toggle !== null);
 		await page.user.click(toggle!);
 		assert.equal(toggled, 1);
 		assert.ok(document.querySelector("[data-todos-card] svg") !== null);
+	});
+
+	it("opens at the step that matters now, follows it, and leaves a person's own scrolling alone", async () => {
+		const page = await componentPage();
+		let draw: (now: number, blocked?: number) => void = () => {};
+		function Changing() {
+			const [{ now, blocked }, set] = useState<{ now: number; blocked?: number | undefined }>({ now: 6 });
+			draw = (now, blocked) => set({ now, blocked });
+			const steps = Array.from({ length: 12 }, (_, at): TodoStep => {
+				const text = `Step ${at + 1}`;
+				if (at === blocked) return { text, status: "blocked", note: "waiting" };
+				return { text, status: at < now ? "completed" : at === now ? "in_progress" : "pending" };
+			});
+			return <TodosPanel busy onToggle={() => {}} open stale={false} steps={steps} />;
+		}
+		page.render(<Changing />);
+		const list = () => document.querySelector<HTMLElement>("[data-todos-list]")!;
+		const inSight = (status: TodoStep["status"]) => {
+			const row = document.querySelector(`[data-todos-step="${status}"]`)!.getBoundingClientRect();
+			const body = list().getBoundingClientRect();
+			return row.top >= body.top && row.bottom <= body.bottom;
+		};
+		await waitFor(() => assert.ok(document.querySelector("[data-todos-list]")));
+		assert.ok(inSight("in_progress"));
+		assert.ok(list().scrollTop > 0);
+		draw(8);
+		await waitFor(() =>
+			assert.match(document.querySelector("[data-todos-step=in_progress]")!.textContent!, /Step 9/),
+		);
+		assert.ok(inSight("in_progress"));
+		list().scrollTop = 0;
+		draw(8);
+		await page.loaded();
+		assert.equal(list().scrollTop, 0, "the same step again moves nothing");
+		draw(8, 3);
+		await waitFor(() => assert.ok(inSight("blocked")));
 	});
 
 	it("renders a long list whole in order so the body can scroll to every step", async () => {
@@ -145,7 +179,7 @@ describe("the Todos panel", () => {
 		}));
 		page.render(<TodosPanel busy onToggle={() => {}} open stale={false} steps={steps} />);
 		await waitFor(() =>
-			assert.match(document.querySelector("[data-todos-card]")?.textContent ?? "", /Todos · 4\/10 completed/),
+			assert.match(document.querySelector("[data-todos-card]")?.textContent ?? "", /Todos · 4\/10 done/),
 		);
 		const rows = Array.from(document.querySelectorAll("[data-todos-step]"));
 		assert.equal(rows.length, 10);

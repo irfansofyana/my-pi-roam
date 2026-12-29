@@ -4,10 +4,10 @@ A plugin for Pi Roam that puts a small checklist card in the chat for what the a
 
 ## What it shows
 
-A small card above the composer, in the conversation's column; about three rows show at a time and the body scrolls for the rest:
+A small card right above the composer; about four rows show at a time and the body scrolls for the rest:
 
 ```
-✓ Todos · 4/10 completed
+✓ Todos · 4/10 done
 ✓ Read the code
 ✓ Read the tests
 ✓ Fix the tests
@@ -18,8 +18,8 @@ A small card above the composer, in the conversation's column; about three rows 
 ○ … (scroll for the rest)
 ```
 
-- **Heading:** `Todos · completed/total completed`; `· N blocked` when a step is blocked; `· agent idle` when a step is `in_progress` after the run ended (completion is explicit and never inferred).
-- **Every step in the list's own order**, in a body that shows about three rows and scrolls for the rest: completed steps with a check, blocked steps with `!` and their note, the step in progress with a loading circle and its `note` as an indented `Progress: …` line when it differs from the title, pending steps with a hollow circle. A long list stays small and every step — the first, the last, and the completed ones — is reachable by scrolling.
+- **Heading:** `Todos · completed/total done`; `· N blocked` when a step is blocked; `· agent idle` when a step is `in_progress` after the run ended (completion is explicit and never inferred).
+- **Every step in the list's own order**, in a body that shows about four rows and scrolls for the rest: completed steps with a check, blocked steps with `!` and their note, the step in progress with a loading circle and its `note` as an indented `Progress: …` line when it differs from the title, pending steps with a hollow circle. A long list stays small and every step — the first, the last, and the completed ones — is reachable by scrolling. It opens at the first blocked step, else the one in progress, else the next to do, and moves when that changes.
 - **All done** starts folded to the heading with a check; press the heading to collapse or open the list (kept per conversation; unfinished lists start open).
 - **Before the list arrives** while the agent works, one line: `Working…`.
 
@@ -29,7 +29,7 @@ A small card above the composer, in the conversation's column; about three rows 
   - An empty list clears the card (the card's quiet × does too, for someone who may write the thing); a list from before the newest input stays marked `from earlier` until the agent sets another one.
   - The tool is an Agent tools kind (`todos.tools`, seeded in Pi, its one switch in Settings): a place can switch it off, and then the tool and its prompt section are not given. Its calls read as "Updated the todos (2/5 completed)" in the transcript, with no raw arguments in the steps view.
 - A short prompt section asks the agent to plan 3 to 6 short steps before multi-step work, keep one step `in_progress`, update the whole list as steps start and finish, add or drop steps as the work changes, and skip it for quick answers.
-- The card reads the session's list thing live (`useThings` + `useThing(TodoListKind, …, ["lists"])`), the conversation's busy state from its agent thing (`useSessionAgent`), and portals itself into the conversation's column right after the transcript, above the dock and composer (`createPortal`; a marker in the composer's `below` slot finds the transcript section; if the page has no transcript yet, the card stands in the `below` slot).
+- The card reads the session's list thing live (`useThings` + `useThing(TodoListKind, …, ["lists"])`), the conversation's busy state from its agent thing (`useSessionAgent`), and portals itself into the conversation's dock as its first row (`createPortal`; a marker in the composer's `below` slot finds the dock it is in; without one, the card stands in the `below` slot). What Pi Roam floats above the dock, Invite and the subagents' bar, so never covers the card.
 
 ## Simplified from the pi-setup extension
 
