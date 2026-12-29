@@ -6,10 +6,10 @@ import { type FacetHost, invalid, method, obj, type PiRoamPrincipal } from "@ear
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import { BoardId, Card, CardId, ChangesView } from "./contract.ts";
-import { landCard, projectLocation, runOn } from "./engine.ts";
+import { landCard, projectLocation, runOn, withLanding } from "./engine.ts";
 import { baseBranch, changesOf, repoOf } from "./git.ts";
 import { kanbanPlugin } from "./plugin.ts";
-import { KanbanStore } from "./store.ts";
+import { changeCard, KanbanStore } from "./store.ts";
 
 /** What the server does for a card on the board's machine (see the file's comment). */
 export const KanbanWork = kanbanPlugin.local("work", {
@@ -51,22 +51,7 @@ export function serveWork(host: FacetHost<PiRoamPrincipal>): void {
 				const landed = await landCard(await ctx.get(Things, {}), keep.value, row, stored, ctx);
 				// The landing read the card before the merge; its own fields go over the card as it stands now, so a
 				// comment or edit made while the merge ran survives.
-				const fresh = await store.card({ board, card: id }, ctx);
-				if (fresh === null) return landed;
-				const body: Card = {
-					...fresh.body,
-					status: landed.status,
-					progress: landed.progress,
-					progressAt: landed.progressAt,
-					problem: landed.problem,
-					job: landed.job,
-					session: landed.session,
-					branch: landed.branch,
-					worktree: landed.worktree,
-					baseCommit: landed.baseCommit,
-					updatedAt: landed.updatedAt,
-				};
-				return (await store.putCard({ board, card: id, body, expectedRev: fresh.rev }, ctx)).body;
+				return (await changeCard(store, { board, card: id }, (card) => withLanding(card, landed), ctx)) ?? landed;
 			},
 		};
 	});

@@ -20,6 +20,14 @@ afterEach(async () => {
 	await k.close();
 });
 
+/** Runs `body` as an Editor of a new board. */
+async function asEditor(body: Parameters<typeof k.holding>[3]): Promise<void> {
+	const ann = await k.person("Ann");
+	const board = await k.thingIn(k.pi, "Board", {});
+	await k.role(k.pi, board, { kind: "person", person: ann.person }, "editor");
+	await k.holding(ann, k.pi, board, body);
+}
+
 describe("board cards", () => {
 	it("creates numbered cards, cleans labels, edits, moves and comments on them", async () => {
 		const ann = await k.person("Ann");
@@ -182,6 +190,75 @@ describe("board cards", () => {
 			assert.equal(queued.autoStart, true);
 			const moved = await ref.move!({ card: first.id, status: "working" }, ctx);
 			assert.equal(moved.autoStart, false);
+		});
+	});
+
+	it("keeps every change made to a card at the same time", async () => {
+		await asEditor(async (ref, ctx) => {
+			const { id } = await ref.create!({ title: "Busy" }, ctx);
+			await Promise.all([
+				...Array.from({ length: 10 }, (_, at) => ref.comment!({ card: id, text: `Comment ${at}` }, ctx)),
+				ref.edit!({ card: id, title: "Busier" }, ctx),
+				ref.move!({ card: id, status: "review" }, ctx),
+			]);
+			const now = await ref.edit!({ card: id, labels: ["all"] }, ctx);
+			assert.equal(new Set(now.comments.map((comment) => comment.text)).size, 10);
+			assert.deepEqual([now.title, now.status], ["Busier", "review"]);
+			await Promise.all([ref.configure!({ atOnce: 2 }, ctx), ref.configure!({ steward: true }, ctx)]);
+			await until(ref.config!, (config) => config.atOnce === 2 && config.steward, within("both settings", ctx));
+		});
+	});
+
+	it("never starts more cards than the board takes, however many are started at once", async () => {
+		await asEditor(async (ref, ctx) => {
+			await ref.configure!({ atOnce: 2 }, ctx);
+			const cards = [];
+			for (const title of ["One", "Two", "Three", "Four"]) cards.push(await ref.create!({ title }, ctx));
+			const now = await Promise.all(cards.map((card) => ref.start!({ card: card.id }, ctx)));
+			assert.equal(now.filter((card) => card.job !== null).length, 2);
+			const queued = now.filter((card) => card.job === null);
+			assert.deepEqual(
+				queued.map((card) => [card.status, card.autoStart]),
+				[
+					["backlog", true],
+					["backlog", true],
+				],
+			);
+		});
+	});
+
+	it("takes a card's agent off it when a person archives it or takes it out of work", async () => {
+		await asEditor(async (ref, ctx) => {
+			await ref.configure!({ atOnce: 1 }, ctx);
+			const first = await ref.create!({ title: "First" }, ctx);
+			await ref.start!({ card: first.id }, ctx);
+			const archived = await ref.archive!({ card: first.id, archived: true }, ctx);
+			assert.deepEqual([archived.job, archived.session, archived.progress], [null, null, "Stopped"]);
+			const second = await ref.create!({ title: "Second" }, ctx);
+			assert.notEqual((await ref.start!({ card: second.id }, ctx)).job, null, "its place is free");
+			const back = await ref.move!({ card: second.id, status: "backlog" }, ctx);
+			assert.deepEqual([back.job, back.autoStart], [null, false]);
+			const third = await ref.create!({ title: "Third" }, ctx);
+			assert.notEqual((await ref.start!({ card: third.id }, ctx)).job, null);
+			assert.equal((await ref.move!({ card: third.id, status: "done" }, ctx)).job, null);
+		});
+	});
+
+	it("lets an agent close a card nobody worked on, but not work that was never landed", async () => {
+		const ann = await k.person("Ann");
+		const session = ids.session("agent");
+		const place = await k.workspace(session);
+		const board = await k.thingIn(place, "Board", {});
+		await k.role(place, board, { kind: "person", person: ann.person }, "editor");
+		const [idle, started] = await k.holding(ann, place, board, async (ref, ctx) => {
+			const one = await ref.create!({ title: "Idle" }, ctx);
+			const two = await ref.create!({ title: "Started" }, ctx);
+			await ref.start!({ card: two.id }, ctx);
+			return [one.id, two.id] as const;
+		});
+		await k.holding({ kind: "worker", session } as const, place, board, async (ref, ctx) => {
+			await assert.rejects(ref.move!({ card: started, status: "done" }, ctx), /reaches Done by landing/);
+			assert.equal((await ref.move!({ card: idle, status: "done" }, ctx)).status, "done");
 		});
 	});
 

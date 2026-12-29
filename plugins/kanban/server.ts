@@ -45,7 +45,7 @@ import {
 	stageOf,
 	unfinishedBlockers,
 } from "./rules.ts";
-import { KanbanStore, type Store, serveStore } from "./store.ts";
+import { changeCard, KanbanStore, type Store, serveStore } from "./store.ts";
 import { KanbanWork, serveWork } from "./work.ts";
 
 /** A plain snapshot of `card`, safe to keep after its write commits. */
@@ -88,10 +88,9 @@ function targetStatus(statuses: readonly Status[], asked: string | undefined): S
 	return backlog;
 }
 
-function cardOf(cards: readonly Card[], id: string): Card {
-	const found = cards.find((card) => card.id === id);
-	if (found === undefined) throw invalid("args", `kanban: no card ${id} on this board`);
-	return copyCard(found);
+/** What a stop writes on `before`: its session is let go, or a stopped card would hold a place on the board forever. */
+function stoppedNow(before: Card): Pick<Card, "job" | "session" | "oldSessions" | "progress" | "progressAt"> {
+	return { job: null, session: null, oldSessions: letGo(before), progress: "Stopped", progressAt: epochNow() };
 }
 
 function checkBlockers(cards: readonly Card[], card: string | undefined, blockedBy: readonly string[]): string[] {
@@ -163,8 +162,44 @@ export default defineFacet((host, self) => {
 				return { kind: "server", id: "", name: "Server" };
 			};
 
-			const save = async (card: Card, ctx: Ctx<PiRoamPrincipal>) =>
-				copyCard((await store.putCard({ board, card: card.id, body: card }, ctx)).body);
+			/** Changes card `id` (see `changeCard`); `make` answers `before` itself to leave the card as it is. */
+			const change = async (
+				id: Card["id"],
+				make: (before: Card, cards: readonly Card[]) => Card,
+				ctx: Ctx<PiRoamPrincipal>,
+				slot?: { readonly atOnce: number; readonly full: (before: Card, cards: readonly Card[]) => Card },
+			): Promise<Card> => {
+				let kept = false;
+				const asked = (how: typeof make) => async (body: Card) => {
+					const cards = await store.cardsNow({ board }, ctx);
+					const before = copyCard(body);
+					const next = how(before, cards);
+					kept = next === before;
+					return next;
+				};
+				const saved = await changeCard(
+					store,
+					{ board, card: id },
+					async (body) => {
+						const next = await asked(make)(body);
+						return kept ? undefined : next;
+					},
+					ctx,
+					slot === undefined ? undefined : { atOnce: slot.atOnce, full: asked(slot.full) },
+				);
+				if (saved === null) throw invalid("args", `kanban: no card ${id} on this board`);
+				return copyCard(saved);
+			};
+
+			/** Whether an agent is on `card`, or being put on it. */
+			const isAtWork = (card: Card, statuses: readonly Status[]) =>
+				card.job !== null || (card.session !== null && stageOf(statuses, card.status) === "working");
+
+			/** Stops the run of a session its card let go of. One that is gone already needs no stopping. */
+			const stopRun = async (session: SessionId | null, ctx: Ctx<PiRoamPrincipal>) => {
+				if (session === null) return;
+				await controlled(session, (control, root) => control.stop({}, root), ctx).catch(() => undefined);
+			};
 
 			return {
 				config: () => self.derive([boardLive], ([{ rows }]) => rows[0]?.config ?? FIRST_CONFIG),
@@ -215,43 +250,73 @@ export default defineFacet((host, self) => {
 					return copyCard((await store.addCard({ board, body }, ctx)).body);
 				},
 
-				edit: async ({ card: id, ...change }: CardChange, ctx) => {
-					const cards = await store.cardsNow({ board }, ctx);
-					const before = cardOf(cards, id);
-					const title = change.title === undefined ? before.title : titleOf(change.title);
-					const description =
-						change.description === undefined ? before.description : descriptionOf(change.description);
-					const labels = change.labels === undefined ? before.labels : cleanLabels(change.labels);
-					const blockedBy =
-						change.blockedBy === undefined ? before.blockedBy : checkBlockers(cards, id, change.blockedBy);
-					return save({ ...before, title, description, labels, blockedBy, updatedAt: epochNow() }, ctx);
-				},
+				edit: ({ card: id, ...asked }: CardChange, ctx) =>
+					change(
+						id,
+						(before, cards) => ({
+							...before,
+							title: asked.title === undefined ? before.title : titleOf(asked.title),
+							description:
+								asked.description === undefined ? before.description : descriptionOf(asked.description),
+							labels: asked.labels === undefined ? before.labels : cleanLabels(asked.labels),
+							blockedBy:
+								asked.blockedBy === undefined ? before.blockedBy : checkBlockers(cards, id, asked.blockedBy),
+							updatedAt: epochNow(),
+						}),
+						ctx,
+					),
 
 				move: async ({ card: id, status: statusId }, ctx) => {
-					const row = await boardRow(ctx);
-					const cards = await store.cardsNow({ board }, ctx);
-					const before = cardOf(cards, id);
-					const target = row.statuses.find((status) => status.id === statusId);
+					const { statuses } = await boardRow(ctx);
+					const target = statuses.find((status) => status.id === statusId);
 					if (target === undefined) throw invalid("args", `kanban: no column ${statusId}`);
-					if (before.status === target.id) return before;
-					if (target.stage !== "backlog") {
-						const blockers = unfinishedBlockers(before, cards, row.statuses);
-						if (blockers.length > 0) {
-							const numbers = blockers.map((blocker) => `#${blocker.number}`).join(", ");
-							throw invalid("args", `kanban: card #${before.number} is blocked by ${numbers}`);
-						}
-					}
-					return save(
-						{
-							...before,
-							status: target.id,
-							order: orderAtEnd(cards, target.id),
-							// Only Backlog holds a queue: a card moved out of it is no longer waiting for room.
-							autoStart: target.stage === "backlog" && before.autoStart,
-							updatedAt: epochNow(),
+					let stopped: SessionId | null = null;
+					const moved = await change(
+						id,
+						(before, cards) => {
+							stopped = null;
+							if (before.status === target.id) return before;
+							// Checked here and not only on the page: Done by an agent's own hand would skip the review.
+							if (
+								caller.kind !== "person" &&
+								target.stage === "done" &&
+								stageOf(statuses, before.status) !== "done" &&
+								(before.worktree !== "" || before.session !== null || before.job !== null)
+							) {
+								throw invalid(
+									"args",
+									"kanban: work on a card reaches Done by landing: offer it with `ready`, or call `finish` when it needed no code",
+								);
+							}
+							if (target.stage !== "backlog") {
+								const blockers = unfinishedBlockers(before, cards, statuses);
+								if (blockers.length > 0) {
+									const numbers = blockers.map((blocker) => `#${blocker.number}`).join(", ");
+									throw invalid("args", `kanban: card #${before.number} is blocked by ${numbers}`);
+								}
+							}
+							// A card taken out of work takes its agent off it, or the agent would run on unseen and uncounted.
+							// An agent that puts its own card back isn't cut off in the middle of its step.
+							const own = caller.kind === "agent" && before.session === caller.session;
+							const stops =
+								(target.stage === "backlog" || target.stage === "done") && !own && isAtWork(before, statuses);
+							if (stops) stopped = before.session;
+							return {
+								...before,
+								...(stops
+									? { job: null, session: null, oldSessions: letGo(before), progress: "", progressAt: null }
+									: {}),
+								status: target.id,
+								order: orderAtEnd(cards, target.id),
+								// Only Backlog holds a queue: a card moved out of it is no longer waiting for room.
+								autoStart: target.stage === "backlog" && before.autoStart,
+								updatedAt: epochNow(),
+							};
 						},
 						ctx,
 					);
+					await stopRun(stopped, ctx);
+					return moved;
 				},
 
 				comment: async ({ card: id, text: raw, files: brought = [] }, ctx) => {
@@ -259,11 +324,6 @@ export default defineFacet((host, self) => {
 					if (text === "" && brought.length === 0) throw invalid("args", "kanban: a comment needs text or a file");
 					if (text.length > CARD_COMMENT_MAX) {
 						throw invalid("args", `kanban: a comment may have at most ${CARD_COMMENT_MAX} characters`);
-					}
-					const cards = await store.cardsNow({ board }, ctx);
-					const before = cardOf(cards, id);
-					if (before.comments.length >= CARD_COMMENTS_MAX) {
-						throw invalid("args", "kanban: this card has too many comments");
 					}
 					const kept = brought.length === 0 ? [] : await store.attachmentsOf({ board, card: id }, ctx);
 					const files = [...new Set(brought)].map((attachment) => {
@@ -280,18 +340,27 @@ export default defineFacet((host, self) => {
 						at,
 						...(files.length === 0 ? {} : { files: files.map((file) => file.attachment) }),
 					};
-					const saved = await save({ ...before, updatedAt: at, comments: [...before.comments, comment] }, ctx);
+					const saved = await change(
+						id,
+						(before) => {
+							if (before.comments.length >= CARD_COMMENTS_MAX) {
+								throw invalid("args", "kanban: this card has too many comments");
+							}
+							return { ...before, updatedAt: at, comments: [...before.comments, comment] };
+						},
+						ctx,
+					);
 					// The comment is on the card first; a person's comment then reaches the card's agent as one input, so
 					// the doer reads it at its next step. A refused send leaves the comment standing.
-					if (before.session !== null && author.kind === "person") {
+					if (saved.session !== null && author.kind === "person") {
 						try {
 							await controlled(
-								before.session,
+								saved.session,
 								(control, root) =>
 									control.send(
 										{
 											text: [
-												`Comment on your card #${before.number} ${before.title}:`,
+												`Comment on your card #${saved.number} ${saved.title}:`,
 												text,
 												filesSaid(board, id, files),
 											]
@@ -313,156 +382,163 @@ export default defineFacet((host, self) => {
 				},
 
 				archive: async ({ card: id, archived }, ctx) => {
-					const cards = await store.cardsNow({ board }, ctx);
-					const before = cardOf(cards, id);
-					return save({ ...before, archived, updatedAt: epochNow() }, ctx);
+					const { statuses } = await boardRow(ctx);
+					let stopped: SessionId | null = null;
+					const saved = await change(
+						id,
+						(before) => {
+							const stops = archived && isAtWork(before, statuses);
+							stopped = stops ? before.session : null;
+							return {
+								...before,
+								...(stops ? stoppedNow(before) : {}),
+								...(archived ? { autoStart: false } : {}),
+								archived,
+								updatedAt: epochNow(),
+							};
+						},
+						ctx,
+					);
+					await stopRun(stopped, ctx);
+					return saved;
 				},
 
 				start: async ({ card: id }, ctx) => {
-					const row = await boardRow(ctx);
-					const cards = await store.cardsNow({ board }, ctx);
-					const before = cardOf(cards, id);
-					if (before.archived) throw invalid("args", "kanban: an archived card cannot start");
-					if (before.worker !== "agent") throw invalid("args", "kanban: this card is assigned to a person to do");
-					if (before.job !== null) return before;
-					const stage = stageOf(row.statuses, before.status);
-					if (stage === "review" || stage === "done")
-						throw invalid("args", "kanban: this card has already started");
-					// A card that is already running is left alone: starting it again would queue a second job and re-run
-					// the setup in a live worktree. A stopped card (no session) may start again.
-					if (before.session !== null && before.problem === null && stage === "working") return before;
-					const blockers = unfinishedBlockers(before, cards, row.statuses);
-					if (blockers.length > 0) {
-						const numbers = blockers.map((blocker) => `#${blocker.number}`).join(", ");
-						throw invalid("args", `kanban: card #${before.number} is blocked by ${numbers}`);
-					}
-					if (row.config.paused) throw invalid("args", "kanban: the board is paused");
-					const busy = cards.filter(
-						(other) =>
-							other.id !== before.id &&
-							!other.archived &&
-							other.worker === "agent" &&
-							(other.job?.kind === "start" ||
-								(other.session !== null &&
-									other.problem === null &&
-									stageOf(row.statuses, other.status) === "working")),
-					).length;
-					const now = epochNow();
-					if (busy >= row.config.atOnce) {
-						// The queue is filled from Backlog alone, so a stopped or failed card waits there: left in its
-						// working column it would say Queued and never start.
-						const backlog = targetStatus(row.statuses, undefined);
-						return save(
-							{
-								...before,
-								status: backlog.id,
-								order: stage === "backlog" ? before.order : orderAtEnd(cards, backlog.id),
-								autoStart: true,
-								problem: null,
-								progress: "Queued",
-								progressAt: null,
-								updatedAt: now,
-							},
-							ctx,
-						);
-					}
-					const working = row.statuses.find((status) => status.stage === "working");
-					if (working === undefined) throw invalid("args", "kanban: the board has no In progress column");
-					return save(
-						{
+					const { statuses, config } = await boardRow(ctx);
+					const start = (before: Card, cards: readonly Card[]): Card => {
+						if (before.archived) throw invalid("args", "kanban: an archived card cannot start");
+						if (before.worker !== "agent") {
+							throw invalid("args", "kanban: this card is assigned to a person to do");
+						}
+						if (before.job !== null) return before;
+						const stage = stageOf(statuses, before.status);
+						if (stage === "review" || stage === "done") {
+							throw invalid("args", "kanban: this card has already started");
+						}
+						// A card that is already running is left alone: starting it again would queue a second job and re-run
+						// the setup in a live worktree. A stopped card (no session) may start again.
+						if (before.session !== null && before.problem === null && stage === "working") return before;
+						const blockers = unfinishedBlockers(before, cards, statuses);
+						if (blockers.length > 0) {
+							const numbers = blockers.map((blocker) => `#${blocker.number}`).join(", ");
+							throw invalid("args", `kanban: card #${before.number} is blocked by ${numbers}`);
+						}
+						if (config.paused) throw invalid("args", "kanban: the board is paused");
+						const working = statuses.find((status) => status.stage === "working");
+						if (working === undefined) throw invalid("args", "kanban: the board has no In progress column");
+						const now = epochNow();
+						return {
 							...before,
 							status: working.id,
 							order: orderAtEnd(cards, working.id),
 							autoStart: false,
 							problem: null,
 							progress: "Queued",
-							progressAt: epochNow(),
+							progressAt: now,
 							job: { kind: "start", step: "queued", since: now },
 							updatedAt: now,
-						},
-						ctx,
-					);
+						};
+					};
+					// The queue is filled from Backlog alone, so a stopped or failed card waits there: left in its working
+					// column it would say Queued and never start.
+					const queue = (before: Card, cards: readonly Card[]): Card => {
+						const backlog = targetStatus(statuses, undefined);
+						return {
+							...before,
+							status: backlog.id,
+							order: before.status === backlog.id ? before.order : orderAtEnd(cards, backlog.id),
+							autoStart: true,
+							problem: null,
+							progress: "Queued",
+							progressAt: null,
+							updatedAt: epochNow(),
+						};
+					};
+					return change(id, start, ctx, { atOnce: config.atOnce, full: queue });
 				},
 
 				stop: async ({ card: id }, ctx) => {
-					const cards = await store.cardsNow({ board }, ctx);
-					const before = cardOf(cards, id);
-					if (before.session !== null) {
-						try {
-							await controlled(before.session, (control, root) => control.stop({}, root), ctx);
-						} catch {
-							// The session may already be gone; the card still records the stop.
-						}
-					}
-					return save(
-						{
-							...before,
-							job: null,
-							// The session is let go with the stop: a stopped card must not hold a place in the board's
-							// capacity forever. Starting again makes or assigns one as usual.
-							session: null,
-							oldSessions: letGo(before),
-							autoStart: false,
-							problem: null,
-							progress: "Stopped",
-							progressAt: epochNow(),
-							updatedAt: epochNow(),
+					let stopped: SessionId | null = null;
+					const saved = await change(
+						id,
+						(before) => {
+							stopped = before.session;
+							return {
+								...before,
+								...stoppedNow(before),
+								autoStart: false,
+								problem: null,
+								updatedAt: epochNow(),
+							};
 						},
 						ctx,
 					);
+					await stopRun(stopped, ctx);
+					return saved;
 				},
 
-				progress: async ({ card: id, text }, ctx) => {
-					const cards = await store.cardsNow({ board }, ctx);
-					const before = cardOf(cards, id);
-					if (caller.kind !== "agent" || before.session !== caller.session) {
-						throw forbidden("kanban: only the card's own agent may report progress");
-					}
-					const at = epochNow();
-					return save({ ...before, progress: text.trim().slice(0, 200), progressAt: at, updatedAt: at }, ctx);
-				},
+				progress: ({ card: id, text }, ctx) =>
+					change(
+						id,
+						(before) => {
+							if (caller.kind !== "agent" || before.session !== caller.session) {
+								throw forbidden("kanban: only the card's own agent may report progress");
+							}
+							const at = epochNow();
+							return { ...before, progress: text.trim().slice(0, 200), progressAt: at, updatedAt: at };
+						},
+						ctx,
+					),
 
-				block: async ({ card: id, blockedBy }, ctx) => {
-					const cards = await store.cardsNow({ board }, ctx);
-					const before = cardOf(cards, id);
-					if (caller.kind !== "agent" || before.session !== caller.session) {
-						throw forbidden("kanban: only the card's own agent may block its card");
-					}
-					const wanted = checkBlockers(cards, id, [...before.blockedBy, ...blockedBy]);
-					if (wanted.length > 50) {
-						throw invalid("args", "kanban: a card waits for at most 50 others; move the rest to another card");
-					}
-					return save({ ...before, blockedBy: wanted, updatedAt: epochNow() }, ctx);
-				},
+				block: ({ card: id, blockedBy }, ctx) =>
+					change(
+						id,
+						(before, cards) => {
+							if (caller.kind !== "agent" || before.session !== caller.session) {
+								throw forbidden("kanban: only the card's own agent may block its card");
+							}
+							const wanted = checkBlockers(cards, id, [...before.blockedBy, ...blockedBy]);
+							if (wanted.length > 50) {
+								throw invalid(
+									"args",
+									"kanban: a card waits for at most 50 others; move the rest to another card",
+								);
+							}
+							return { ...before, blockedBy: wanted, updatedAt: epochNow() };
+						},
+						ctx,
+					),
 
 				ready: async ({ card: id, summary, tests, request }, ctx) => {
-					const row = await boardRow(ctx);
-					const cards = await store.cardsNow({ board }, ctx);
-					const before = cardOf(cards, id);
-					if (caller.kind !== "agent" || before.session !== caller.session) {
-						throw forbidden("kanban: only the card's own agent may offer it for review");
-					}
-					const stage = stageOf(row.statuses, before.status);
-					if (stage !== "working") throw invalid("args", "kanban: only a working card can be offered for review");
-					const review = row.statuses.find((status) => status.stage === "review");
-					if (review === undefined) throw invalid("args", "kanban: the board has no Review column");
-					const at = epochNow();
+					const { statuses } = await boardRow(ctx);
 					const author = authorOf(ctx);
-					const saved = await save(
-						{
-							...before,
-							status: review.id,
-							order: orderAtEnd(cards, review.id),
-							progress: "",
-							progressAt: null,
-							problem: null,
-							updatedAt: at,
-							comments: roomForComments(before.comments, {
-								id: uuidv7(),
-								author,
-								text: `Review: ${summary}\n\nTests: ${tests}`,
-								at,
-							}),
+					const saved = await change(
+						id,
+						(before, cards) => {
+							if (caller.kind !== "agent" || before.session !== caller.session) {
+								throw forbidden("kanban: only the card's own agent may offer it for review");
+							}
+							if (stageOf(statuses, before.status) !== "working") {
+								throw invalid("args", "kanban: only a working card can be offered for review");
+							}
+							const review = statuses.find((status) => status.stage === "review");
+							if (review === undefined) throw invalid("args", "kanban: the board has no Review column");
+							const at = epochNow();
+							return {
+								...before,
+								status: review.id,
+								order: orderAtEnd(cards, review.id),
+								progress: "",
+								progressAt: null,
+								problem: null,
+								updatedAt: at,
+								comments: roomForComments(before.comments, {
+									id: uuidv7(),
+									author,
+									text: `Review: ${summary}\n\nTests: ${tests}`,
+									at,
+								}),
+							};
 						},
 						ctx,
 					);
@@ -471,26 +547,27 @@ export default defineFacet((host, self) => {
 				},
 
 				finish: async ({ card: id, summary }, ctx) => {
-					const row = await boardRow(ctx);
-					const cards = await store.cardsNow({ board }, ctx);
-					const before = cardOf(cards, id);
-					if (caller.kind !== "agent" || before.session !== caller.session) {
-						throw forbidden("kanban: only the card's own agent may finish it");
-					}
-					const stage = stageOf(row.statuses, before.status);
-					if (stage !== "working") throw invalid("args", "kanban: only a working card can finish");
-					if (before.job !== null) throw invalid("args", "kanban: the card is busy");
-					const saved = await save(
-						{
-							...before,
-							job: { kind: "finish", step: "queued", since: epochNow() },
-							finishSummary: summary,
-							problem: null,
-							updatedAt: epochNow(),
+					const { statuses } = await boardRow(ctx);
+					return change(
+						id,
+						(before) => {
+							if (caller.kind !== "agent" || before.session !== caller.session) {
+								throw forbidden("kanban: only the card's own agent may finish it");
+							}
+							if (stageOf(statuses, before.status) !== "working") {
+								throw invalid("args", "kanban: only a working card can finish");
+							}
+							if (before.job !== null) throw invalid("args", "kanban: the card is busy");
+							return {
+								...before,
+								job: { kind: "finish", step: "queued", since: epochNow() },
+								finishSummary: summary,
+								problem: null,
+								updatedAt: epochNow(),
+							};
 						},
 						ctx,
 					);
-					return saved;
 				},
 
 				reviews: async (_args, ctx) => {
@@ -582,7 +659,7 @@ export default defineFacet((host, self) => {
 				},
 
 				configure: async (change: ConfigChange, ctx) => {
-					const row = await boardRow(ctx);
+					await boardRow(ctx);
 					const worktrees = change.worktrees?.trim();
 					if (worktrees !== undefined && worktrees === "")
 						throw invalid("args", "kanban: the worktree folder cannot be empty");
@@ -590,8 +667,7 @@ export default defineFacet((host, self) => {
 						throw invalid("args", "kanban: only a person may let agents land work");
 					}
 					// Every field the change names is merged; a field left out stays as it was.
-					const config = {
-						...row.config,
+					const named = {
 						...(change.base === undefined ? {} : { base: change.base.trim() }),
 						...(worktrees === undefined ? {} : { worktrees }),
 						...(change.setup === undefined
@@ -607,7 +683,7 @@ export default defineFacet((host, self) => {
 						...(change.steward === undefined ? {} : { steward: change.steward }),
 						...(change.agentsLand === undefined ? {} : { agentsLand: change.agentsLand }),
 					};
-					const saved = await store.putBoard({ board, config, statuses: row.statuses }, ctx);
+					const saved = await store.putBoard({ board, change: named }, ctx);
 					return saved.config;
 				},
 			};

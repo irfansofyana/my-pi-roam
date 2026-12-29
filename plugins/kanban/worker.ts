@@ -272,7 +272,8 @@ function move() {
 		name: "move",
 		description:
 			`Moves a card to another column at the end (${BOARD_FROM}; \`status\` is a column id from the board or ` +
-			"`cards`). Refused while the card waits for an unfinished blocker. Answers the updated card.",
+			"`cards`). Refused while the card waits for an unfinished blocker, and for Done once it was worked on: that takes `ready` " +
+			"or `finish`. Answers the updated card.",
 		parameters: obj({ ...BOARD_ARG, card: CardId, status: StatusId }),
 		structuredOutputSchema: Card,
 		execute: async ({ board, card: id, status }, _api, context) =>

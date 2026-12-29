@@ -75,6 +75,16 @@ export function isIdle(card: Card, statuses: readonly Status[]): boolean {
 	);
 }
 
+/** Whether `card` takes one of the board's places for agents at work: it is starting, or its agent is on it. */
+export function holdsSlot(card: Card, statuses: readonly Status[]): boolean {
+	return (
+		!card.archived &&
+		card.worker === "agent" &&
+		(card.job?.kind === "start" ||
+			(card.session !== null && card.problem === null && stageOf(statuses, card.status) === "working"))
+	);
+}
+
 /** Whether a card's column is in the Done stage. */
 export function isDone(card: Card, statuses: readonly Status[]): boolean {
 	return stageOf(statuses, card.status) === "done";
