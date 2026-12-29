@@ -21,6 +21,7 @@ import {
 	piModelOf,
 	resolveModel,
 	streamCostOf,
+	thinkingLevelsOf,
 } from "../gateway.ts";
 
 it("normalises a gateway's address", () => {
@@ -224,4 +225,34 @@ it("checks an override's numbers and compares model ids", () => {
 	assert.equal(checkedOverride({ cost: { input: -1, output: 0, cacheRead: 0, cacheWrite: 0 } }), undefined);
 	assert.equal(comparableId("anthropic/claude-sonnet-4-5-20250929"), comparableId("claude-sonnet-4-5"));
 	assert.equal(comparableId("gpt-4o"), comparableId("GPT4o"));
+	for (const id of [
+		"bedrock/eu.anthropic.claude-sonnet-4-5-20250929-v1:0",
+		"vertex_ai/claude-sonnet-4-5@20250929",
+		"team-claude-sonnet-4.5",
+	])
+		assert.equal(comparableId(id), comparableId("claude-sonnet-4-5"));
+	assert.notEqual(comparableId("deepseek-v3"), comparableId("deepseek"));
+});
+
+it("reads the thinking levels a gateway tells of", () => {
+	assert.equal(thinkingLevelsOf({ supports_reasoning: true }), undefined);
+	assert.deepEqual(
+		thinkingLevelsOf({ supports_xhigh_reasoning_effort: true, supports_minimal_reasoning_effort: false }),
+		{
+			xhigh: "xhigh",
+			minimal: null,
+		},
+	);
+	assert.deepEqual(
+		thinkingLevelsOf({ reasoning_effort_levels: ["low", "max"], supports_high_reasoning_effort: true }),
+		{
+			off: null,
+			minimal: null,
+			low: "low",
+			medium: null,
+			high: null,
+			xhigh: null,
+			max: "max",
+		},
+	);
 });

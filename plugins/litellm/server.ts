@@ -161,25 +161,30 @@ const PI_PROVIDER_BY_PREFIX: Record<string, string> = {
 	huggingface: "huggingface",
 };
 
-/** Which of pi-ai's providers a model id (upstream or as LiteLLM lists it) looks like, or none. */
-function piProviderOf(id: string): string | undefined {
+// pi-ai's providers by how the names of their models start.
+const PI_PROVIDER_BY_NAME: readonly (readonly [RegExp, string])[] = [
+	[/^(gpt|o[134]|chatgpt|codex)/, "openai"],
+	[/^gemini/, "google"],
+	[/^deepseek/, "deepseek"],
+	[/^(mistral|magistral|codestral|pixtral|devstral)/, "mistral"],
+	[/^grok/, "xai"],
+	[/^(kimi|moonshot)/, "moonshotai"],
+];
+
+/**
+ * Which of pi-ai's providers may know a model id (upstream or as LiteLLM lists it), the likeliest first: the one
+ * of its prefix, then the one its name tells. A Claude is looked up at Anthropic first, wherever it runs.
+ */
+function piProvidersOf(id: string): string[] {
 	const segments = id
 		.toLowerCase()
 		.split("/")
 		.filter((part) => part !== "");
-	for (const part of segments.slice(0, -1)) {
-		const found = PI_PROVIDER_BY_PREFIX[part];
-		if (found !== undefined) return found;
-	}
+	const prefixed = segments.slice(0, -1).flatMap((part) => PI_PROVIDER_BY_PREFIX[part.replaceAll("_", "-")] ?? []);
 	const name = segments[segments.length - 1] ?? "";
-	if (name.startsWith("claude")) return "anthropic";
-	if (/^(gpt|o[134]|chatgpt|codex)/.test(name)) return "openai";
-	if (name.startsWith("gemini")) return "google";
-	if (name.startsWith("deepseek")) return "deepseek";
-	if (/^(mistral|magistral|codestral|pixtral|devstral)/.test(name)) return "mistral";
-	if (name.startsWith("grok")) return "xai";
-	if (/^(kimi|moonshot)/.test(name)) return "moonshotai";
-	return undefined;
+	if (name.includes("claude-")) return ["anthropic", ...prefixed];
+	const named = PI_PROVIDER_BY_NAME.flatMap(([pattern, provider]) => (pattern.test(name) ? [provider] : []));
+	return [...prefixed, ...named];
 }
 
 type PiModel = { readonly id: string } & PiMatch;
@@ -208,6 +213,9 @@ function piModels(providerType: string): Promise<readonly PiModel[]> {
 						cacheRead: model.cost.cacheRead,
 						cacheWrite: model.cost.cacheWrite,
 					},
+					...(model.thinkingLevelMap === undefined ? {} : { thinkingLevels: { ...model.thinkingLevelMap } }),
+					adaptiveThinking:
+						(model.compat as { forceAdaptiveThinking?: boolean } | undefined)?.forceAdaptiveThinking === true,
 				}));
 			} catch {
 				return [];
@@ -221,14 +229,15 @@ function piModels(providerType: string): Promise<readonly PiModel[]> {
 /** What pi-ai's shipped catalog says of model `id` (or its upstream), for the fields a LiteLLM model takes from it. */
 async function matchPi(id: string, upstream: string | undefined): Promise<PiMatch | undefined> {
 	const source = upstream ?? id;
-	const providerType = piProviderOf(source);
-	if (providerType === undefined) return undefined;
-	const models = await piModels(providerType);
-	const wanted = comparableId(id);
-	const also = comparableId(source);
-	const found =
-		models.find((model) => comparableId(model.id) === wanted) ??
-		models.find((model) => comparableId(model.id) === also);
+	// The model behind a name counts before the name: a team may call any model what it likes.
+	const wanted = [comparableId(source), comparableId(id)];
+	const providers = new Set([...piProvidersOf(source), ...piProvidersOf(id)]);
+	let found: PiModel | undefined;
+	for (const provider of providers) {
+		const models = await piModels(provider);
+		for (const name of wanted) found ??= models.find((model) => comparableId(model.id) === name);
+		if (found !== undefined) break;
+	}
 	if (found === undefined) return undefined;
 	return {
 		...(found.name === undefined ? {} : { name: found.name }),
@@ -237,6 +246,8 @@ async function matchPi(id: string, upstream: string | undefined): Promise<PiMatc
 		...(found.contextWindow === undefined ? {} : { contextWindow: found.contextWindow }),
 		...(found.maxTokens === undefined ? {} : { maxTokens: found.maxTokens }),
 		...(found.cost === undefined ? {} : { cost: found.cost }),
+		...(found.thinkingLevels === undefined ? {} : { thinkingLevels: found.thinkingLevels }),
+		...(found.adaptiveThinking === undefined ? {} : { adaptiveThinking: found.adaptiveThinking }),
 	};
 }
 
@@ -371,15 +382,18 @@ export default defineFacet((host, self) => {
 					return await fail(`Could not reach ${before.baseUrl}: ${errorText(error)}`);
 				}
 				let facts: Record<string, ModelFacts> = {};
+				// The API key may read /model/info too, of the models it has: it is asked when no admin key answers.
 				const adminKey = await readKey(before.adminToken, ctx);
-				if (adminKey !== "") {
+				for (const infoKey of adminKey === "" ? [key] : [adminKey, key]) {
 					try {
 						const res = await getJson(
 							`${before.baseUrl}/model/info`,
-							{ Authorization: `Bearer ${adminKey}`, Accept: "application/json" },
+							{ Authorization: `Bearer ${infoKey}`, Accept: "application/json" },
 							ctx.abortSignal,
 						);
-						if (res.ok) facts = parseModelInfo(res.body);
+						if (!res.ok) continue;
+						facts = parseModelInfo(res.body);
+						break;
 					} catch {
 						// No facts: the list and pi-ai's catalog still resolve the models.
 					}
@@ -552,8 +566,10 @@ export default defineFacet((host, self) => {
 						);
 					}
 					if (key === "") throw invalid("args", "litellm: this gateway has no API key yet.");
-					const api = (model === undefined ? undefined : apiOfModel(config, model)) ?? "openai-completions";
-					const baseUrl = config.baseUrl === "" ? undefined : baseUrlFor(api, config.baseUrl);
+					// Pi names no model for most requests. Its definition has the address its API takes: none is given here then,
+					// as one would replace it, and be wrong for a model of another API.
+					const api = model === undefined ? undefined : (apiOfModel(config, model) ?? "openai-completions");
+					const baseUrl = api === undefined || config.baseUrl === "" ? undefined : baseUrlFor(api, config.baseUrl);
 					return {
 						auth: { apiKey: key, ...(baseUrl === undefined ? {} : { baseUrl }) },
 						source: "API key",

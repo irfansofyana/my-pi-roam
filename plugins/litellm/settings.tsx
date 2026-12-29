@@ -477,7 +477,7 @@ const NEXT_API: Record<string, string> = {
 	"openai-responses": "openai-completions",
 };
 
-/** One model: its name and API, the API cycle and Hide/Show buttons, the cost editor and Reset. */
+/** One model: its name and API, the API cycle, thinking and Hide/Show buttons, the cost editor and Reset. */
 function ModelRow({
 	admin,
 	detail,
@@ -514,6 +514,7 @@ function ModelRow({
 				{model.api} · {t("costSummary", price(model.cost.input), price(model.cost.output))}
 				{" · "}
 				{t("limitsSummary", tokens(model.contextWindow), tokens(model.maxTokens))}
+				{model.reasoning ? ` · ${t("thinking")}` : null}
 			</p>
 			<div className={styles.modelActions}>
 				<Button
@@ -523,6 +524,14 @@ function ModelRow({
 					pending={action.pending}
 				>
 					{t("useApi", nextApi)}
+				</Button>
+				<Button
+					density="compact"
+					hierarchy="tertiary"
+					onClick={() => void patch({ reasoning: !model.reasoning })}
+					pending={action.pending}
+				>
+					{model.reasoning ? t("thinkingOff") : t("thinkingOn")}
 				</Button>
 				<Button
 					density="compact"

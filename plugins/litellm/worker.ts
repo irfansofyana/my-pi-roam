@@ -97,7 +97,7 @@ function captured(inner: AssistantMessageEventStream, seen: Seen): AssistantMess
 }
 
 /** The LiteLLM kind's request code: each request through the code of its model's API, cost watched. */
-function litellmProvider(): Provider {
+export function litellmProvider(): Provider {
 	const made = new Map<string, ProviderStreams>();
 	const streams = (api: Api): ProviderStreams => {
 		let found = made.get(api);

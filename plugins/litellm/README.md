@@ -8,15 +8,18 @@ cost overrides, and the key's spend read from the gateway's ledger when an admin
 
 - **A gateway** (`litellm.models`, implementing `pi.providers.model-provider`, named "LiteLLM"): made by the plugin at
   Settings → This Pi → LiteLLM gateways, one per gateway, named as the person named it. Its models are the gateway's
-  `GET /v1/models` list (chat models only), resolved at refresh time: facts from `/model/info` when the admin key may
-  read it, then pi-ai's shipped catalog for a model of the same name, then the defaults (128k context, 8k output, no
+  `GET /v1/models` list (chat models only), resolved at refresh time: facts from `/model/info` (read with the
+  admin key, or else the API key), then pi-ai's shipped catalog for a model of the same name, then the defaults (128k context, 8k output, no
   price). `Refresh models` refetches (on a gateway's Settings, or the model provider's own Refresh).
 - **Which API a model speaks**, from its name: `anthropic/...` or a `claude...` model speaks `anthropic-messages`
   (LiteLLM's `/v1/messages`), everything else `openai-completions` (`/v1/chat/completions`); `openai-responses` may be
   chosen per model. Overrides in Settings.
+- **Thinking levels**: the ones the gateway tells of, then the ones in Pi's catalog, sent in the form each API and model
+  takes (`reasoning_effort`, `reasoning.effort`, or a Claude's effort or token budget). Settings turns a model's thinking
+  on or off. See [docs/litellm.md](../../docs/litellm.md#thinking).
 - **Per-model overrides**: the API, the name, reasoning, context window, output tokens, and the price per million tokens
   (input, output, cache read, cache write), or Hide. An override survives refreshes; Reset returns to the catalog's. Settings edits the context window, output and name under a model's Limits, the price under Cost, and the API under its button.
-- **Keys in Pi's vault**: the API key (requests) and an optional admin key (`/model/info`, `/key/info` only), saved
+- **Keys in Pi's vault**: the API key (requests) and an optional admin key (only for `/model/info` and `/key/info`), saved
   through the server's own settings object; a key is never sent to a page or a worker, logged, or answered back.
 - **Usage and cost**: pi-ai's usage flows into Pi's own session spend with the model's prices (the catalog's or an
   override's). The plugin's worker adapter also watches each call: LiteLLM's `x-litellm-response-cost` header (trusted
@@ -28,4 +31,5 @@ cost overrides, and the key's spend read from the gateway's ledger when an admin
 ## Settings
 
 This Pi → LiteLLM gateways: add a gateway (name, address, API key, optional admin key); per gateway, change its address
-or keys, Refresh models, see the key's usage, and per model change its API, Hide/Show it or set its cost.
+or keys, Refresh models, see the key's usage, and per model change its API, turn its thinking on or off, Hide/Show it,
+or set its cost and limits.

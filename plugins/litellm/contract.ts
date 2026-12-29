@@ -2,7 +2,7 @@
 // the APIs its models speak, and the shapes its gateway configuration and model overrides have. Data only: every facet
 // imports it.
 
-import { arr, bool, map, num, obj, oneOf, opt, type Static, str } from "@earendil-works/pi-roam/v1";
+import { arr, bool, map, nul, num, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-roam/v1";
 import { ModelProvider, type ProviderTypeId } from "@earendil-works/pi-roam/v1/providers";
 import { litellmPlugin } from "./plugin.ts";
 
@@ -52,6 +52,10 @@ export const CatalogModel = obj({
 	contextWindow: num(),
 	maxTokens: num(),
 	cost: ModelCost,
+	/** By Pi's thinking level, the effort the model takes for it; null: not offered. None saved: the usual levels. */
+	thinkingLevels: opt(map(union([str(), nul()]))),
+	/** Whether a Claude takes an effort (adaptive thinking) in place of a budget of tokens, which newer ones refuse. */
+	adaptiveThinking: opt(bool()),
 });
 
 /** One catalog model (see `CatalogModel`). */
@@ -77,7 +81,7 @@ export const GatewayConfig = obj({
 	baseUrl: str(),
 	/** The Secrets token of the gateway's API key, the one requests use (`""`: none saved). */
 	keyToken: str(),
-	/** The Secrets token of the gateway's admin key, used only for `/model/info`, `/key/info` and spend logs (`""`: none). */
+	/** The Secrets token of the gateway's admin key, used only for `/model/info` and `/key/info` (`""`: none). */
 	adminToken: str(),
 	/** The models the last refresh listed and resolved, before overrides. */
 	catalog: arr(CatalogModel),

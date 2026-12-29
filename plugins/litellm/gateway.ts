@@ -126,7 +126,38 @@ export function parseModelIds(payload: unknown): string[] {
 	return ids;
 }
 
-/** What a gateway's `/model/info` says of one model, when the admin key may read it. */
+/** Pi's thinking levels by the name LiteLLM has for each, weakest first. */
+const LEVEL_OF_EFFORT: Record<string, string> = {
+	none: "off",
+	minimal: "minimal",
+	low: "low",
+	medium: "medium",
+	high: "high",
+	xhigh: "xhigh",
+	max: "max",
+};
+
+/** By Pi's thinking level, the effort a model takes for it; null: the model does not take that level. */
+export type ThinkingLevels = Readonly<Record<string, string | null>>;
+
+/**
+ * The thinking levels a gateway's `model_info` tells of: the ones `reasoning_effort_levels` lists and no others, or
+ * else what each `supports_<effort>_reasoning_effort` flag says of its own. `undefined`: it tells of none.
+ */
+export function thinkingLevelsOf(info: Readonly<Record<string, unknown>>): ThinkingLevels | undefined {
+	const listed = info.reasoning_effort_levels;
+	const levels: Record<string, string | null> = {};
+	for (const [effort, level] of Object.entries(LEVEL_OF_EFFORT)) {
+		const taken =
+			Array.isArray(listed) && listed.length > 0
+				? listed.includes(effort)
+				: info[`supports_${effort}_reasoning_effort`];
+		if (typeof taken === "boolean") levels[level] = taken ? effort : null;
+	}
+	return Object.keys(levels).length === 0 ? undefined : levels;
+}
+
+/** What a gateway's `/model/info` says of one model. */
 export type ModelFacts = {
 	readonly upstream?: string;
 	readonly cost?: Partial<ModelCost>;
@@ -134,6 +165,7 @@ export type ModelFacts = {
 	readonly maxTokens?: number;
 	readonly vision?: boolean;
 	readonly reasoning?: boolean;
+	readonly thinkingLevels?: ThinkingLevels;
 };
 
 function finiteNumber(value: unknown): number | undefined {
@@ -178,6 +210,7 @@ export function parseModelInfo(payload: unknown): Record<string, ModelFacts> {
 		const maxTokens = finiteNumber(pick("max_tokens"));
 		const vision = pick("supports_vision");
 		const reasoning = pick("supports_reasoning");
+		const thinkingLevels = thinkingLevelsOf(info);
 		const known: ModelFacts = {
 			...(upstream === undefined ? {} : { upstream }),
 			...(Object.keys(cost).length === 0 ? {} : { cost }),
@@ -185,6 +218,7 @@ export function parseModelInfo(payload: unknown): Record<string, ModelFacts> {
 			...(maxTokens === undefined || maxTokens === 0 ? {} : { maxTokens }),
 			...(typeof vision === "boolean" ? { vision } : {}),
 			...(typeof reasoning === "boolean" ? { reasoning } : {}),
+			...(thinkingLevels === undefined ? {} : { thinkingLevels }),
 		};
 		facts[name] = known;
 	}
@@ -199,11 +233,25 @@ export type PiMatch = {
 	readonly contextWindow?: number;
 	readonly maxTokens?: number;
 	readonly cost?: ModelCost;
+	readonly thinkingLevels?: ThinkingLevels;
+	readonly adaptiveThinking?: boolean;
 };
 
-/** How a model id is compared with pi-ai's catalogs: lower case, letters and digits only, a trailing date dropped. */
+/**
+ * How a model id is compared with pi-ai's catalogs: lower case, letters and digits only, a trailing date dropped. Of a
+ * Claude, also what a cloud or a team puts around its name (`eu.anthropic.claude-opus-4-6-v1:0`, `claude-opus-4-6@default`).
+ */
 export function comparableId(id: string): string {
-	return bareModelName(id.toLowerCase())
+	const name = bareModelName(id.toLowerCase());
+	const claude = name.indexOf("claude-");
+	return (
+		claude < 0
+			? name
+			: name
+					.slice(claude)
+					.replace(/@.*$/, "")
+					.replace(/-v\d+(:\d+)?$/, "")
+	)
 		.replace(/-(20\d{6}|\d{8})$/, "")
 		.replace(/[^a-z0-9]/g, "");
 }
@@ -217,6 +265,8 @@ export function resolveModel(id: string, facts: ModelFacts, match: PiMatch | und
 	const cost: ModelCost = { ...FREE_COST, ...(match?.cost ?? {}), ...(facts.cost ?? {}) };
 	const input =
 		facts.vision === true ? ["text", "image"] : facts.vision === false ? ["text"] : [...(match?.input ?? ["text"])];
+	// A level the gateway tells of wins over the catalog's.
+	const thinkingLevels = { ...match?.thinkingLevels, ...facts.thinkingLevels };
 	return {
 		id,
 		name: match?.name ?? bareModelName(id),
@@ -226,6 +276,8 @@ export function resolveModel(id: string, facts: ModelFacts, match: PiMatch | und
 		contextWindow: facts.contextWindow ?? match?.contextWindow ?? 128_000,
 		maxTokens: facts.maxTokens ?? match?.maxTokens ?? 8_192,
 		cost,
+		...(Object.keys(thinkingLevels).length === 0 ? {} : { thinkingLevels }),
+		...(match?.adaptiveThinking === true ? { adaptiveThinking: true } : {}),
 	};
 }
 
@@ -233,11 +285,10 @@ export function resolveModel(id: string, facts: ModelFacts, match: PiMatch | und
 export function applyOverride(model: CatalogModel, override: ModelOverride | undefined): CatalogModel {
 	if (override === undefined) return model;
 	return {
-		id: model.id,
+		...model,
 		name: override.name ?? model.name,
 		api: override.api ?? model.api,
 		reasoning: override.reasoning ?? model.reasoning,
-		input: model.input,
 		contextWindow: override.contextWindow ?? model.contextWindow,
 		maxTokens: override.maxTokens ?? model.maxTokens,
 		cost: override.cost ?? model.cost,
@@ -280,7 +331,11 @@ export function apiOfModel(config: GatewayConfig, id: string): LitellmApi | unde
 	return found?.api ?? (config.catalog.length === 0 ? apiForModel(id) : undefined);
 }
 
-/** A pi-ai model definition (plain JSON) of `model`, at the address its API takes from gateway `origin`. */
+/**
+ * A pi-ai model definition (plain JSON) of `model`, at the address its API takes from gateway `origin`. A thinking level
+ * goes to LiteLLM as `reasoning_effort` (Chat Completions), `reasoning.effort` (Responses) or, on Anthropic's API, as the
+ * `thinking` the model takes, which LiteLLM passes on as it is: an effort for the newer Claudes, tokens for the older.
+ */
 export function piModelOf(model: CatalogModel, origin: string, provider: string) {
 	return {
 		id: model.id,
@@ -293,6 +348,10 @@ export function piModelOf(model: CatalogModel, origin: string, provider: string)
 		cost: { ...model.cost },
 		contextWindow: model.contextWindow,
 		maxTokens: model.maxTokens,
+		...(model.thinkingLevels === undefined ? {} : { thinkingLevelMap: { ...model.thinkingLevels } }),
+		...(model.api === "anthropic-messages" && model.adaptiveThinking === true
+			? { compat: { forceAdaptiveThinking: true } }
+			: {}),
 	};
 }
 

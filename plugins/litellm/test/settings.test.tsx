@@ -1,4 +1,4 @@
-// The LiteLLM sheet in a page of a real browser on a real Pi: adding a gateway, its page, and hiding a model.
+// The LiteLLM sheet in a page of a real browser on a real Pi: adding a gateway, its page, turning a model's thinking on, and hiding one.
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
@@ -12,7 +12,7 @@ function Page() {
 	return <PageView current page={usePageView()} />;
 }
 
-it("adds a gateway, opens its page without list bullets, hides a model and goes back to the list", async () => {
+it("adds a gateway, opens its page without list bullets, turns thinking on, hides a model and goes back to the list", async () => {
 	const page = await componentPage({
 		as: "owner",
 		address: async ({ pi }) => targetPath([pi], { kind: "workspace", workspace: pi }, { kind: "settings" }),
@@ -39,6 +39,13 @@ it("adds a gateway, opens its page without list bullets, hides a model and goes 
 		assert.equal(item.parentElement!.tagName, "UL");
 		assert.equal(getComputedStyle(item).listStyleType, "none");
 	}
+
+	const second = document.querySelectorAll("[data-litellm-model]")[1]!;
+	assert.doesNotMatch(second.textContent!, / · thinking/);
+	await page.user.click(
+		[...second.querySelectorAll("button")].find((each) => each.textContent === "Turn thinking on")!,
+	);
+	await waitFor(() => assert.match(second.textContent!, / · thinking.*Turn thinking off/));
 
 	await page.user.click(button("Hide"));
 	await waitFor(() => assert.match(one("[data-litellm-model]")!.textContent!, /Hidden/));
