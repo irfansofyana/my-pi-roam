@@ -1126,7 +1126,14 @@
 			[data-coding-inbox-list],
 			[data-me-profile],
 			[data-preferences] > section,
-			[data-sign-in-group]
+			[data-sign-in-group],
+			[data-memory-settings],
+			[data-memory-tools-settings],
+			[data-skills-settings],
+			[data-skills-tools-settings],
+			[data-litellm-gateways-sheet],
+			[data-litellm-gateway],
+			[data-litellm-form]
 		)
 		> ul {
 		--semantic-dimension-size-icon: 1rem;

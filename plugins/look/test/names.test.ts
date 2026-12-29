@@ -21,7 +21,7 @@ const withoutComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|^\s*\/\
 const css = withoutComments(read(LOOK, "*.css"));
 const code = withoutComments(read(LOOK, "*.tsx"));
 /** The suite's other plugins: the look names parts of theirs too. */
-const ours = read(PLUGINS, "{kanban,threads,todos}/*.{ts,tsx}");
+const ours = read(PLUGINS, "{kanban,learned-skills,litellm,memory,threads,todos}/*.{ts,tsx}");
 const theirs = {
 	styles: [
 		read(PACKAGES, "pi-roam/{src,plugins}/**/*.css"),

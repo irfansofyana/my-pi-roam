@@ -27,7 +27,8 @@ export const messages = learnedSkillsPlugin.messages({
 		indexLimitNote: "Characters the learned skills index may take in the prompt.",
 		skills: (count: number) => `${count} ${count === 1 ? "skill" : "skills"}`,
 		chars: (count: number) => `${count.toLocaleString("en")} chars`,
-		used: (used: number, limit: number) => `${used.toLocaleString("en")} / ${limit.toLocaleString("en")}`,
+		used: (used: number, limit: number) => `${used.toLocaleString("en")} of ${limit.toLocaleString("en")} used.`,
+		limitsHeading: "Limits",
 		toolsNote:
 			"Agents can save procedures as learned skills and read them on demand. New skills and revisions wait for your review unless set otherwise.",
 		toolsHidden: "Disabled here: agents here and below get no learned skills tools.",

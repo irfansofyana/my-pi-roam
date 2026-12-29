@@ -17,7 +17,7 @@ Adapted from [`svensvx/pi-roam-modern-design`](https://github.com/svensvx/pi-roa
 
 ## With the suite's other plugins
 
-Threads' groups, rows and search and Todos' card are styled from here, by their `data-*` names, so those plugins look as they always did where Look is off. Kanban (but for the outline of its filter and open card), Artifacts and Automations take their colors and font from Pi Roam's tokens, which Look sets.
+Threads' groups, rows and search, Todos' card and the frames around the groups in Memory, Learned skills and LiteLLM are styled from here, by their `data-*` names, so those plugins look as they always did where Look is off. Kanban (but for the outline of its filter and open card), Artifacts and Automations take their colors and font from Pi Roam's tokens, which Look sets.
 
 ## Turning it off
 

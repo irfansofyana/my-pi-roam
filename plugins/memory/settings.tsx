@@ -1,7 +1,7 @@
 // The memory plugin's page parts: the memory store's Settings (pending drafts to approve or reject, the entries,
 // the two budgets) and the memory tools kind's Settings and make form (its switches and the approval mode).
 
-import { Button, Stack, Text } from "@earendil-works/elanor-react";
+import { Button, Stack } from "@earendil-works/elanor-react";
 import type { ThingId } from "@earendil-works/pi-roam/v1";
 import { MANAGE } from "@earendil-works/pi-roam/v1/harness";
 import {
@@ -9,6 +9,7 @@ import {
 	ErrorLine,
 	type MakeProps,
 	PickRow,
+	RowHeading,
 	RowList,
 	RowNote,
 	SwitchRow,
@@ -20,7 +21,7 @@ import {
 	useWatch,
 } from "@earendil-works/pi-roam/v1/web";
 import { LimitRow, ManageRow } from "@earendil-works/pi-roam/v1/web/harness";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
 	APPROVALS,
 	type Approval,
@@ -33,8 +34,10 @@ import {
 	type MemoryTarget,
 	type MemoryTool,
 	MemoryToolsKind,
+	type MemoryType,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
+import styles from "./settings.module.css";
 
 /** What the store's Settings part reads. */
 export const MEMORY_SETTINGS_READ = ["entries", "pending", "memoryLimit", "userLimit"] as const;
@@ -64,10 +67,14 @@ const APPROVAL_LABELS = {
 	off: "approvalOff",
 } as const satisfies Record<Approval, string>;
 
-/** A target's label. */
-function targetLabel(t: (key: "notesLabel" | "profileLabel") => string, target: MemoryTarget): string {
-	return target === "user" ? t("profileLabel") : t("notesLabel");
-}
+/** Each entry type's label key. */
+const TYPE_LABELS = {
+	fact: "typeFact",
+	preference: "typePreference",
+	convention: "typeConvention",
+	lesson: "typeLesson",
+	correction: "typeCorrection",
+} as const satisfies Record<MemoryType, string>;
 
 /** Sum of the texts' characters for `target`. */
 function used(list: readonly MemoryEntry[], target: MemoryTarget): number {
@@ -89,87 +96,70 @@ export function MemorySettings({ held, readOnly }: ThingSettingsProps<typeof Mem
 	const noteUsed = used(entries, "memory") + used(pending, "memory");
 	const profileUsed = used(entries, "user") + used(pending, "user");
 	return (
-		<Stack gap="small" data-memory-settings>
+		<div data-memory-settings>
 			<RowNote>{t("settingsNote")}</RowNote>
-			<RowList data={{ "data-memory-pending-list": "" }}>
-				<li>
-					<RowNote>{t("pendingHeading")}</RowNote>
-				</li>
-				{pending.length === 0 ? (
-					<li>
-						<Text data-memory-pending-none>{t("pendingNone")}</Text>
-					</li>
-				) : (
-					pending.map((entry) => (
-						<li key={entry.id} data-memory-pending={entry.id}>
-							<Stack gap="xxSmall">
-								<Text data-memory-entry-target>{targetLabel(t, entry.target)}</Text>
-								<Text data-memory-entry-text>{entry.text}</Text>
-								{curate === undefined ? null : (
-									<Stack direction="row" gap="xSmall">
-										<Button
-											data-memory-approve
-											density="compact"
-											hierarchy="secondary"
-											semantic="positive"
-											pending={action.pending}
-											onClick={() => void action.run((ctx) => curate.approve({ entry: entry.id }, ctx))}
-										>
-											{t("approve")}
-										</Button>
-										<Button
-											data-memory-reject
-											density="compact"
-											hierarchy="secondary"
-											pending={action.pending}
-											onClick={() => void action.run((ctx) => curate.reject({ entry: entry.id }, ctx))}
-										>
-											{t("reject")}
-										</Button>
-									</Stack>
-								)}
-							</Stack>
-						</li>
-					))
-				)}
-			</RowList>
-			<RowList data={{ "data-memory-entries-list": "" }}>
-				<li>
-					<RowNote>{t("entriesHeading")}</RowNote>
-				</li>
-				{entries.length === 0 ? (
-					<li>
-						<Text data-memory-entries-none>{t("entriesNone")}</Text>
-					</li>
-				) : (
-					entries.map((entry) => (
-						<li key={entry.id} data-memory-entry={entry.id}>
-							<Stack gap="xxSmall">
-								<Text data-memory-entry-target>{targetLabel(t, entry.target)}</Text>
-								<Text data-memory-entry-text>{entry.text}</Text>
-								{curate === undefined ? null : (
+			<RowHeading>{t("pendingHeading")}</RowHeading>
+			{pending.length === 0 ? (
+				<RowNote data={{ "data-memory-pending-none": "" }}>{t("pendingNone")}</RowNote>
+			) : (
+				<RowList data={{ "data-memory-pending-list": "" }}>
+					{pending.map((entry) => (
+						<Entry data={{ "data-memory-pending": entry.id }} entry={entry} key={entry.id}>
+							{curate === undefined ? null : (
+								<>
 									<Button
-										data-memory-remove
+										data-memory-reject
 										density="compact"
 										hierarchy="tertiary"
-										semantic="negative"
 										pending={action.pending}
-										onClick={() => void action.run((ctx) => curate.remove({ entry: entry.id }, ctx))}
+										onClick={() => void action.run((ctx) => curate.reject({ entry: entry.id }, ctx))}
 									>
-										{t("remove")}
+										{t("reject")}
 									</Button>
-								)}
-							</Stack>
-						</li>
-					))
-				)}
-			</RowList>
+									<Button
+										data-memory-approve
+										density="compact"
+										hierarchy="secondary"
+										pending={action.pending}
+										onClick={() => void action.run((ctx) => curate.approve({ entry: entry.id }, ctx))}
+									>
+										{t("approve")}
+									</Button>
+								</>
+							)}
+						</Entry>
+					))}
+				</RowList>
+			)}
+			<RowHeading>{t("entriesHeading")}</RowHeading>
+			{entries.length === 0 ? (
+				<RowNote data={{ "data-memory-entries-none": "" }}>{t("entriesNone")}</RowNote>
+			) : (
+				<RowList data={{ "data-memory-entries-list": "" }}>
+					{entries.map((entry) => (
+						<Entry data={{ "data-memory-entry": entry.id }} entry={entry} key={entry.id}>
+							{curate === undefined ? null : (
+								<Button
+									data-memory-remove
+									density="compact"
+									hierarchy="tertiary"
+									pending={action.pending}
+									onClick={() => void action.run((ctx) => curate.remove({ entry: entry.id }, ctx))}
+								>
+									{t("remove")}
+								</Button>
+							)}
+						</Entry>
+					))}
+				</RowList>
+			)}
 			<ErrorLine text={action.error} />
+			<RowHeading>{t("limitsHeading")}</RowHeading>
 			<RowList>
 				<LimitRow
 					data={{ "data-memory-limit": "" }}
 					label={t("memoryLimit")}
-					description={t("memoryLimitNote")}
+					description={`${t("memoryLimitNote")} ${t("used", noteUsed, memoryLimit)}`}
 					format={(count) => t("chars", count)}
 					presets={MEMORY_LIMIT_PRESETS}
 					value={memoryLimit}
@@ -183,7 +173,7 @@ export function MemorySettings({ held, readOnly }: ThingSettingsProps<typeof Mem
 				<LimitRow
 					data={{ "data-user-limit": "" }}
 					label={t("userLimit")}
-					description={t("userLimitNote")}
+					description={`${t("userLimitNote")} ${t("used", profileUsed, userLimit)}`}
 					format={(count) => t("chars", count)}
 					presets={USER_LIMIT_PRESETS}
 					value={userLimit}
@@ -195,9 +185,34 @@ export function MemorySettings({ held, readOnly }: ThingSettingsProps<typeof Mem
 					}
 				/>
 			</RowList>
-			<RowNote>{`${t("used", noteUsed, memoryLimit)} · ${t("used", profileUsed, userLimit)}`}</RowNote>
 			<ErrorLine text={limit.error} />
-		</Stack>
+		</div>
+	);
+}
+
+/** One entry: its text, whose it is and its type below, and at its end what the person may do with it. */
+function Entry({
+	entry,
+	data,
+	children,
+}: {
+	readonly entry: MemoryEntry;
+	readonly data: Readonly<Record<`data-${string}`, string>>;
+	readonly children: ReactNode;
+}) {
+	const { t } = useMessages(messages);
+	return (
+		<li className={styles.entry} {...data}>
+			<div className={styles.words}>
+				<span className={styles.text} data-memory-entry-text>
+					{entry.text}
+				</span>
+				<span className={styles.meta} data-memory-entry-target>
+					{t(entry.target === "user" ? "profileLabel" : "notesLabel")} · {t(TYPE_LABELS[entry.type])}
+				</span>
+			</div>
+			{children === null ? null : <div className={styles.actions}>{children}</div>}
+		</li>
 	);
 }
 
