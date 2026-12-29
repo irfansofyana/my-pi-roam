@@ -1,0 +1,1243 @@
+/* The look of Pi Roam: flat, quiet, one size of text. The list and the content are two plain areas with one line
+ * between them. Order comes from the color of the text and from space. Only the message box, menus and dialogs float.
+ *
+ * Rules for an edit:
+ * - A token first. A rule on a `data-*` name or a role only where no token reaches. Never a class name: Pi Roam hashes
+ *   them. `test/names.test.ts` names each token and each `data-*` name that a new Pi Roam no longer has.
+ * - No color of its own. Each color comes from a token, so the look follows Pi's own light and dark theme, and
+ *   also a plugin with other colors, such as a palette.
+ * - All rules are inside `:root:root:root:root`. So they win over the rules of Pi Roam's plugins, without `!important`.
+ * - Sizes in rem, so the text size in the settings still works.
+ * - The parts that the look draws itself have their styles in a module beside them (`footer.module.css`). */
+
+/* `optional`: a font that is not there at once does not change the text later. The page has Inter from the first text
+ * (`web.tsx` loads it early), or it keeps the system font until the next page load. So nothing jumps. */
+@font-face {
+	font-family: "Inter Look";
+	src: url("./fonts/inter.woff2") format("woff2");
+	font-weight: 100 900;
+	font-display: optional;
+}
+
+/* ---- 1. Tokens ---- */
+
+:root:root:root:root {
+	--primitive-font-family-sans-serif:
+		"Inter Look", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+	--semantic-font-family-prose: var(--primitive-font-family-sans-serif);
+	--primitive-font-weight-500: 500;
+	--primitive-font-weight-600: 590;
+	/* Rows and buttons, small boxes, cards. */
+	--primitive-dimension-radius-100: 0.5rem;
+	--primitive-dimension-radius-200: 0.75rem;
+	--primitive-dimension-radius-300: 0.875rem;
+
+	/* The list is darker than the content, in a dark theme too. */
+	--look-ground: light-dark(
+		color-mix(in srgb, var(--semantic-color-text-primary) 8%, var(--semantic-color-background-canvas)),
+		color-mix(in srgb, black 32%, var(--semantic-color-background-canvas))
+	);
+	/* The ground of the content, also inside the list, where the token of the canvas is the ground of the list. */
+	--look-canvas: var(--semantic-color-background-canvas);
+	/* Quiet text on the ground or on a fill needs one step more than on the canvas. */
+	--look-quiet: color-mix(
+		in srgb,
+		var(--semantic-color-text-primary) 8%,
+		var(--semantic-color-text-on-secondary-fill)
+	);
+	/* The line of a card, and the stronger one between two areas and around the message box. */
+	--look-line: color-mix(in srgb, var(--semantic-color-text-primary) 9%, transparent);
+	--look-edge: color-mix(in srgb, var(--semantic-color-text-primary) 15%, transparent);
+	--look-fill: color-mix(in srgb, var(--semantic-color-text-primary) 5%, transparent);
+	--look-fill-strong: color-mix(in srgb, var(--semantic-color-text-primary) 11%, transparent);
+	--look-shade: light-dark(var(--semantic-color-text-primary), black);
+	--look-float: 0 4px 20px color-mix(in srgb, var(--look-shade) 6%, transparent);
+
+	--semantic-color-border-secondary: var(--look-line);
+	--semantic-color-background-fill-ghost-neutral-hover: var(--look-fill);
+	--semantic-color-background-fill-ghost-neutral-active: var(--look-fill-strong);
+	--semantic-shadow-popup:
+		0 0 0 0.5px var(--look-line), 0 6px 24px color-mix(in srgb, var(--look-shade) 12%, transparent);
+
+	/* The main button is dark: the color of the text, with the canvas as its text. */
+	--semantic-color-background-fill-primary: var(--semantic-color-text-primary);
+	--semantic-color-background-fill-primary-hover: color-mix(
+		in srgb,
+		var(--semantic-color-text-primary) 86%,
+		var(--semantic-color-background-canvas)
+	);
+	--semantic-color-background-fill-primary-active: color-mix(
+		in srgb,
+		var(--semantic-color-text-primary) 76%,
+		var(--semantic-color-background-canvas)
+	);
+	--semantic-color-text-on-primary-fill: var(--semantic-color-background-canvas);
+	--semantic-color-icon-on-primary-fill: var(--semantic-color-background-canvas);
+
+	/* Times, counts and other small facts do not compete with the text. */
+	--semantic-typography-ui-tertiary-font-weight: 400;
+	/* A clear, thin ring for the keyboard, in place of a wide pale one. */
+	--semantic-dimension-border-width-focus-halo: 2px;
+	--semantic-color-focus-halo: color-mix(in srgb, var(--semantic-color-focus-ring) 85%, transparent);
+	--semantic-color-focus-halo-negative: color-mix(in srgb, var(--semantic-color-focus-ring-negative) 85%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	:root:root:root:root {
+		--semantic-transition-feedback-duration: 100ms;
+	}
+}
+
+/* A desktop: one size for what a person reads (15 px, line 21 px), one for the controls (14 px). A phone keeps the
+ * sizes of Pi Roam. */
+@media (width >= 48rem) {
+	:root:root:root:root {
+		--primitive-dimension-font-size-300: 0.8125rem;
+		--primitive-dimension-font-size-400: 0.9375rem;
+		--primitive-dimension-font-size-500: 1rem;
+		--primitive-dimension-font-size-600: 1.125rem;
+		--primitive-dimension-font-size-700: 1.3125rem;
+		--primitive-dimension-font-size-800: 1.5rem;
+		--primitive-number-line-height-300: 1.384615;
+		--primitive-number-line-height-400: 1.4;
+		--semantic-typography-ui-primary-font-size: 0.875rem;
+		--semantic-typography-ui-primary-line-height: 1.428571;
+		--semantic-typography-ui-label-font-size: 0.875rem;
+		--semantic-typography-ui-label-line-height: 1.428571;
+	}
+}
+
+/* ---- 2. The window: two plain areas and one line ---- */
+
+:root:root:root:root {
+	/* Two forms of Inter that are easier to read: the straight l, and round quotes. */
+	& body {
+		font-feature-settings: "cv11", "ss03";
+		letter-spacing: -0.008em;
+	}
+	& :is(pre, code, kbd, samp) {
+		font-feature-settings: normal;
+		letter-spacing: 0;
+	}
+
+	& :is([data-coding-app="desktop"] > main, [data-coding-app="phone"], [data-frame][data-area="main"]) {
+		background: var(--semantic-color-background-canvas);
+	}
+	& [data-frame] > [data-title-bar]:not([data-top-bar="row"]),
+	& [data-coding-app="desktop"] [data-coding-title-row] {
+		border-block-end-color: transparent;
+	}
+
+	& :is([data-coding-sidebar], [data-coding-drawer-kept]) {
+		background: var(--look-ground);
+	}
+	& [data-coding-sidebar] {
+		border-inline-end: 1px solid var(--look-edge);
+	}
+	/* The width comes from the page once a person drags the splitter (`--rail-width` in the style of the element). In the
+	 * desktop app the list ends after the controls of the window, so that its line does not cross them. */
+	& [data-coding-sidebar]:not([data-collapsed]) {
+		--rail-width: clamp(17.9375rem, var(--titlebar-area-x, 0px), 22.5rem);
+		padding-block-end: 0;
+	}
+	/* The small list is narrower than the buttons of the window. So they stand in the head, which goes over the list. */
+	& [data-coding-sidebar][data-collapsed] > [data-coding-title-row] {
+		position: relative;
+		box-sizing: border-box;
+		margin-inline-end: -1px;
+		border-block-end: 1px solid var(--look-edge);
+		background: var(--look-canvas);
+	}
+	& [data-coding-splitter]:not(:hover, :focus-visible) {
+		background: transparent;
+	}
+
+	/* Two panes: one line, and it is the handle. */
+	& [data-pane-divider]:not(:hover, :focus-visible) {
+		background: var(--look-edge);
+	}
+}
+
+/* ---- 3. The chat ---- */
+
+:root:root:root:root {
+	@media (width >= 48rem) {
+		/* The column of the chat and of its box: 735 px. */
+		& [data-attach-drop] {
+			--semantic-dimension-size-max-width-content-medium: 45.9375rem;
+			--semantic-dimension-size-max-width-content-small: 36rem;
+		}
+		/* Text ends a little earlier than cards and tables. */
+		& [data-transcript-markdown] :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) {
+			max-inline-size: 42.75rem;
+		}
+	}
+	/* The rows go straight under the head, without a fade. */
+	& [data-transcript-scroller] ~ [aria-hidden="true"] {
+		display: none;
+	}
+	& [data-row-key="edge"]:has([data-transcript-edge="start"]) {
+		block-size: 0;
+		padding: 0;
+		overflow: hidden;
+	}
+
+	/* The space between two turns. Under an answer there is already the row of its buttons (24 px). */
+	& [data-row-key]:has([data-transcript-user="own"]) {
+		padding-block: 1.5rem 2rem;
+	}
+	&
+		[data-row-key]:not(:has([data-transcript-answer-foot]), [data-row-key="edge"])
+		+ :has([data-transcript-user="own"]) {
+		padding-block-start: 3rem;
+	}
+
+	/* An answer: small, even spaces. */
+	& [data-transcript-markdown] > * > * {
+		margin-block: 0.6875rem 0;
+	}
+	& [data-transcript-markdown] > * > :is(ul, ol, div, table) + * {
+		margin-block-start: 1.25rem;
+	}
+	& [data-transcript-markdown] > * > :is(h1, h2, h3, h4, h5, h6) {
+		margin-block-start: 1.5rem;
+		font-size: 0.9375rem;
+		font-weight: 590;
+		line-height: 1.4;
+	}
+	& [data-transcript-markdown] > * > :is(h1, h2) {
+		font-size: 1.0625rem;
+	}
+	& [data-transcript-markdown] > * > :is(h1, h2, h3, h4, h5, h6) + * {
+		margin-block-start: 0.5rem;
+	}
+	& [data-transcript-markdown] > * > :first-child {
+		margin-block-start: 0;
+	}
+	& [data-transcript-markdown] li {
+		margin-inline-start: 2.125rem;
+	}
+	& [data-transcript-markdown] li + li {
+		margin-block-start: 0.25rem;
+	}
+	& [data-transcript-markdown] li::marker {
+		color: inherit;
+	}
+	/* Copy, Quote and the time: under the pointer, with the keyboard, and always for a finger. They keep their place. */
+	@media (hover: hover) {
+		& [data-transcript-answer]:not(:hover, :focus-within) > [data-transcript-answer-foot] {
+			opacity: 0;
+		}
+	}
+	& [data-transcript-answer-foot] {
+		transition: opacity var(--semantic-transition-feedback);
+	}
+
+	/* A piece of code and a file in a sentence: the same chip. The icon of a file brings space of its own. */
+	& [data-chip-kind],
+	& [data-transcript] :not(pre) > code {
+		border-radius: 0.3125rem;
+	}
+	& [data-transcript] :not(pre) > code {
+		padding-inline: 0.25rem;
+		background: var(--look-fill);
+		color: var(--semantic-color-text-primary);
+		font-size: 0.8667em;
+	}
+	/* Pi Roam puts it at the top of its line. On a desktop its words then stand 2 px above the words of the sentence. */
+	@media (width >= 48rem) {
+		& [data-transcript] [data-chip-kind="mention"] {
+			inset-block-start: 0.125rem;
+		}
+	}
+	& [data-chip-kind="mention"] {
+		border-color: transparent;
+		background: var(--look-fill);
+		box-shadow: none;
+	}
+	& [data-chip-kind="mention"]:has(svg) {
+		padding-inline: 0.1875rem 0.375rem;
+	}
+
+	/* A piece of code and a notice: a thin line around them. Of a notice only the icon and the title have a color. */
+	& :is([data-code-snippet], :is([data-transcript], [data-composer]) :is([data-notice], [data-composer-state])) {
+		/* The place of the copy button of a piece of code takes this color too. */
+		--semantic-color-background-fill-secondary: var(--semantic-color-background-canvas);
+		border-radius: 0.75rem;
+		background: var(--semantic-color-background-canvas);
+		box-shadow: inset 0 0 0 1px var(--look-line);
+	}
+
+	/* WebKit, so also the desktop app, draws the see-through line of a table twice. This one is not see-through. */
+	& table {
+		--semantic-color-border-secondary: color-mix(
+			in srgb,
+			var(--semantic-color-text-primary) 10%,
+			var(--semantic-color-background-canvas)
+		);
+	}
+	& [data-transcript] th {
+		color: var(--semantic-color-text-secondary);
+		font-weight: 500;
+	}
+	/* Numbers in a table stand below each other. */
+	& [data-transcript] td {
+		font-variant-numeric: tabular-nums;
+	}
+
+	/* A message: a quiet fill. Its time stands beside it under the pointer. */
+	& [data-transcript-user] > :first-child {
+		--semantic-color-text-secondary: var(--look-quiet);
+		position: relative;
+		padding: 0.6875rem 1rem;
+		border-radius: 0.75rem;
+		background: var(--look-fill);
+		font: var(--semantic-typography-prose-primary);
+
+		& :is(p, li, div)::after {
+			content: none;
+		}
+		& > :has(> time) {
+			position: absolute;
+			inset: 50% auto auto calc(100% + 0.75rem);
+			translate: 0 -50%;
+		}
+	}
+	& [data-transcript-user="own"] > :first-child > :has(> time) {
+		inset-inline: auto calc(100% + 0.75rem);
+	}
+	& [data-transcript-user]:not(:hover) > :first-child > :has(> time) {
+		opacity: 0;
+	}
+	/* The agent that wrote a message: its icon does not touch its name. */
+	& [data-transcript-sender-open] {
+		gap: 0.25rem;
+	}
+	& [data-transcript-sender-open] > svg[role="img"] {
+		inline-size: 1rem;
+		block-size: 1rem;
+	}
+
+	/* The steps of a run: one line of quiet text, and a small chevron right behind it. */
+	& :has(> [data-transcript-activity]) {
+		--semantic-dimension-size-large: 1.5rem;
+		color: var(--semantic-color-text-secondary);
+		font: var(--semantic-typography-prose-primary);
+	}
+	& [data-transcript-activity] {
+		gap: 0;
+
+		& [data-current] span {
+			font-weight: inherit;
+		}
+		& [data-current] code {
+			padding: 0;
+			background: none;
+			color: inherit;
+		}
+	}
+	& [data-transcript-activity]:is(:hover, [aria-expanded="true"]) {
+		color: var(--semantic-color-text-primary);
+	}
+	& [data-transcript-activity]::before {
+		inset: 0 -0.375rem;
+		background: none;
+	}
+	/* Only as wide as the words. */
+	& button[data-transcript-activity] {
+		justify-self: start;
+		max-inline-size: 100%;
+	}
+	& [data-transcript-activity] > :has([data-semantic]):not([aria-hidden]) {
+		flex: 0 1 auto;
+		mask-image: none;
+
+		& > *,
+		& > * > [data-current] {
+			position: static;
+			transform: none;
+		}
+		& > * > :not([data-current]) {
+			display: none;
+		}
+	}
+	/* A run that is over: no count of steps, no time. What failed is said in the color of an error. */
+	& [data-transcript-activity][data-value="done"] {
+		& > [aria-hidden] > span,
+		& [data-current] > span:not([data-semantic]) {
+			display: none;
+		}
+	}
+	& [data-transcript-activity] > [aria-hidden]:last-child {
+		gap: 0.25rem;
+		margin-inline-start: 0.125rem;
+		color: inherit;
+		font: inherit;
+		line-height: 1.5rem;
+		font-variant-numeric: tabular-nums;
+	}
+	& [data-transcript-activity]:has([data-transcript-working]) > [aria-hidden]:last-child {
+		margin-inline-start: 0.5625rem;
+	}
+	& [data-transcript-activity] > [data-transcript-working] {
+		margin-inline-end: 0.75rem;
+	}
+
+	/* The mark of what works, in color here and in gray in the list (8): six dots, and a light that turns through them. The light is an image
+	 * that moves (`icons/turn.ts` makes it). All marks of a page then turn together, also one that starts later, and the
+	 * browser draws only the marks again. An animation has its own start in each mark, and costs a style in each frame. */
+	& [data-working] {
+		--look-light: var(--semantic-color-background-fill-data-viz-200);
+		--look-dot: 1.5px;
+		--look-dot-x: 17%;
+		--look-dot-y: 28%;
+		--look-dot-fill: #000 var(--look-dot), transparent calc(var(--look-dot) + 0.5px);
+		--look-dots:
+			radial-gradient(circle at calc(50% - var(--look-dot-x)) calc(50% - var(--look-dot-y)), var(--look-dot-fill)),
+			radial-gradient(circle at calc(50% + var(--look-dot-x)) calc(50% - var(--look-dot-y)), var(--look-dot-fill)),
+			radial-gradient(circle at calc(50% - var(--look-dot-x)) 50%, var(--look-dot-fill)),
+			radial-gradient(circle at calc(50% + var(--look-dot-x)) 50%, var(--look-dot-fill)),
+			radial-gradient(circle at calc(50% - var(--look-dot-x)) calc(50% + var(--look-dot-y)), var(--look-dot-fill)),
+			radial-gradient(circle at calc(50% + var(--look-dot-x)) calc(50% + var(--look-dot-y)), var(--look-dot-fill));
+		inline-size: 1.25rem;
+		block-size: 1.25rem;
+		background: var(--look-light);
+		mask:
+			url("./icons/turn.png") center / 100% 100% intersect,
+			var(--look-dots);
+		animation: none;
+
+		@media (prefers-reduced-motion: reduce) {
+			mask: var(--look-dots);
+		}
+	}
+}
+
+/* ---- 4. The message box: one line that grows ---- */
+
+:root:root:root:root {
+	& [data-composer] {
+		--composer-text-inset: 1.09375rem;
+	}
+	/* The look draws its own plus, larger and thinner, and its own square for Stop. */
+	& :is([data-composer-attach], [data-composer-stop]) > svg {
+		display: none;
+	}
+	& [data-composer-field] {
+		flex-direction: row;
+		align-items: flex-end;
+		gap: 0;
+		padding: 0 0.375rem;
+		border-color: var(--look-edge);
+		border-radius: 0.9375rem;
+		background: var(--semantic-color-background-canvas);
+		box-shadow: var(--look-float);
+
+		& > :has([data-message]) {
+			flex: 1 1 0;
+			min-inline-size: 0;
+			margin: 0;
+		}
+		& [data-icon-button] {
+			--semantic-dimension-size-icon: 1.125rem;
+			margin-block: 0.375rem;
+		}
+		/* The box of the buttons goes away, so they stand in the line of the text: "+" before it, the others behind it. */
+		& > :has(> :is([data-composer-send], [data-composer-stop]), > * > [data-composer-send]) {
+			display: contents;
+
+			& > * {
+				order: 1;
+			}
+			& > [data-composer-attach] {
+				order: -1;
+				margin-inline: 0;
+				background:
+					linear-gradient(currentColor, currentColor) center / 0.8125rem 1.25px no-repeat,
+					linear-gradient(currentColor, currentColor) center / 1.25px 0.8125rem no-repeat;
+			}
+		}
+	}
+	& [data-composer] [data-message] {
+		padding: 0.71875rem 0.375rem;
+		font: var(--semantic-typography-prose-primary);
+	}
+	& [data-composer] [data-message]::before {
+		inset-inline: 0.375rem;
+	}
+
+	/* Send: a quiet arrow while the box is empty, dark once there is something to send. */
+	& [data-composer-send] {
+		color: var(--semantic-color-icon-on-primary-fill);
+	}
+	& [data-composer-send]::before {
+		inline-size: 1.75rem;
+		block-size: 1.75rem;
+		background: var(--semantic-color-background-fill-primary);
+	}
+	& [data-composer-send][data-disabled] {
+		opacity: 1;
+		color: color-mix(in srgb, var(--semantic-color-text-secondary) 70%, transparent);
+	}
+	& [data-composer-send][data-disabled]::before {
+		background: none;
+	}
+	/* Stop: a small dark square. */
+	& [data-composer-stop] {
+		border: 0;
+		background: none;
+
+		&::after {
+			position: static;
+			inline-size: 0.8125rem;
+			block-size: 0.8125rem;
+			border-radius: 0.1875rem;
+			background: var(--semantic-color-text-primary);
+			content: "";
+		}
+	}
+}
+
+/* ---- 5. The row below the box: the parts of Pi Roam in it (`footer.tsx` has the others) ---- */
+
+:root:root:root:root {
+	& [data-composer-footer]:has([data-look-run]) {
+		flex-wrap: nowrap;
+		align-items: center;
+		gap: 1rem;
+		block-size: 1.5rem;
+		margin-inline: calc(var(--composer-hang, 0px) - 0.0625rem)
+			max(-0.1875rem, calc(var(--composer-hang, 0px) - 0.75rem));
+	}
+	/* The screen of a new session has only the model, at the same place. */
+	& [data-composer-footer]:not(:has([data-look-run])) {
+		justify-content: flex-end;
+		padding-block-start: 0.25rem;
+	}
+	& [data-look-run] [data-providers-picker] {
+		padding-inline: 0.1875rem;
+		color: var(--semantic-color-text-primary);
+		font: inherit;
+	}
+	& [data-composer-footer] [data-providers-thinking] {
+		color: var(--semantic-color-text-secondary);
+		text-transform: capitalize;
+	}
+	/* The model without the name of its provider: the list of models has it. */
+	& [data-composer-footer] [data-providers-name] ~ * {
+		display: none;
+	}
+
+	/* The meter of the context is a small capsule without a figure. Its popover also has the cache and the cost. */
+	& [data-look-run] [data-composer-figures] {
+		margin: 0;
+	}
+	& [data-look-run] :is([data-figure="cache"], [data-figure="cost"], [data-figure-value], [data-figure-loading]) {
+		display: none;
+	}
+	& [data-look-run] [data-figure="context"] {
+		align-self: center;
+		margin-inline-start: 0.125rem;
+		padding: 0.4375rem 0.25rem;
+
+		& [role="meter"] > :first-child {
+			box-sizing: content-box;
+			inline-size: 1.25rem;
+			block-size: 0.375rem;
+			border: 0.125rem solid transparent;
+			border-radius: 99px;
+			background: var(--look-fill-strong);
+
+			& > * {
+				min-inline-size: 0.375rem;
+				border-radius: 99px;
+			}
+		}
+		& [role="meter"][data-semantic="neutral"] > :first-child > * {
+			background: var(--semantic-color-background-fill-primary-information);
+		}
+	}
+	& [data-figure-detail] {
+		padding: 0.875rem 1rem;
+
+		& :is(h2, h3, [data-figure-headline]) {
+			font: 500 0.8125rem / 1.125rem var(--primitive-font-family-sans-serif);
+		}
+		& [data-part="used"] {
+			--part: var(--semantic-color-background-fill-primary-information);
+		}
+		& > section + section {
+			margin-block-start: 0.75rem;
+			padding-block-start: 0.75rem;
+			border-block-start: 1px solid var(--look-line);
+		}
+	}
+
+	/* The row ends 8 px above the edge of the window. */
+	@media (width >= 48rem) {
+		& [data-main-foot] {
+			padding-block-end: max(0.125rem, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+		}
+	}
+	/* While the keyboard of a phone is up, the box stands on it. */
+	& [data-composer][data-keyboard-up]:has([data-composer-field]:focus-within) [data-look-where] {
+		display: none;
+	}
+}
+
+/* ---- 6. Around the box ---- */
+
+:root:root:root:root {
+	/* "Share" for a session that nobody else is in: the menu of the session and the command menu have it. */
+	@media (width >= 48rem) {
+		& [data-coding-here-share] {
+			display: none;
+		}
+	}
+	& [data-subagents-summary] {
+		border-color: var(--look-line);
+		border-radius: 0.75rem;
+		background: var(--semantic-color-background-canvas);
+		box-shadow: none;
+	}
+	& [data-transcript-to-end] button,
+	& [data-transcript-to-end] button::before {
+		border-radius: 99px;
+	}
+	& [data-transcript-to-end] button::before {
+		background: var(--semantic-color-background-canvas);
+		box-shadow:
+			0 0 0 1px var(--look-edge),
+			var(--look-float);
+	}
+}
+
+/* ---- 7. Requests: a decision, a command to approve (`request-card.tsx`).---- */
+
+:root:root:root:root {
+	& [data-transcript] [data-reveal-border] {
+		gap: 0.75rem;
+		padding: 1rem 1.0625rem;
+		border-color: var(--look-line);
+		border-radius: 0.875rem;
+		box-shadow: none;
+
+		& textarea {
+			background: none;
+
+			/* It grows with the text, so nobody has to pull at its corner. */
+			@supports (field-sizing: content) {
+				resize: none;
+			}
+		}
+		& :is(h3, p) {
+			font-size: 0.9375rem;
+			font-weight: 400;
+			line-height: 1.4;
+		}
+		& h3 {
+			font-weight: 500;
+		}
+	}
+	/* An open one asks for something: it floats a little, as the message box does. */
+	& [data-look-request="open"] [data-reveal-border] {
+		border-color: var(--look-edge);
+		box-shadow: var(--look-float);
+
+		/* "Waiting for your answer": the words above the card say it already. */
+		& > :first-child > :nth-child(2) {
+			display: none;
+		}
+	}
+}
+
+/* ---- 8. The list ---- */
+
+:root:root:root:root {
+	& :is([data-coding-sidebar], [data-coding-drawer-kept]) {
+		--semantic-color-text-secondary: var(--look-quiet);
+		--semantic-color-icon-secondary: var(--semantic-color-text-primary);
+		/* What fades out at an end of the list fades into the ground. */
+		--semantic-color-background-canvas: var(--look-ground);
+	}
+	& [data-coding-sidebar]:not([data-collapsed]) {
+		--look-row: 2rem;
+		--rail-row-start: 0.625rem;
+		--rail-row-end: 0.5rem;
+		--semantic-dimension-size-medium: var(--look-row);
+		--semantic-dimension-size-icon: 1rem;
+		--semantic-dimension-space-control-gap-large: 0.625rem;
+		--semantic-typography-ui-primary: 400 0.875rem / 1.25rem var(--primitive-font-family-sans-serif);
+		--semantic-typography-ui-secondary: 400 0.875rem / 1.25rem var(--primitive-font-family-sans-serif);
+		--semantic-typography-ui-tertiary: 400 0.75rem / 1rem var(--primitive-font-family-sans-serif);
+
+		/* A finger needs more room than a pointer. */
+		@media (pointer: coarse) {
+			--look-row: 2.25rem;
+		}
+	}
+	/* The names are the content of the list, so they are dark, and the chosen one is not bold. */
+	& :is([data-coding-rail], [data-threads-tree]) [data-coding-row],
+	& [data-coding-rail-actions] [data-icon-start] {
+		color: var(--semantic-color-text-primary);
+		font-weight: 400;
+	}
+	& [data-coding-sidebar]:not([data-collapsed]) [data-coding-rail-actions] [data-icon-start] {
+		min-block-size: var(--look-row);
+	}
+	& [data-coding-sidebar] button svg {
+		inline-size: 1rem;
+		block-size: 1rem;
+	}
+	/* Two pixels between two rows, and more only between two groups. */
+	& [data-coding-sidebar] :is([data-coding-rail-actions], :is([data-coding-rail], [data-threads-tree]) ul) {
+		gap: 0.125rem;
+	}
+	& [data-coding-sidebar] :is(:is([data-coding-rail], [data-threads-tree]), [data-coding-browse]) {
+		gap: 1.125rem;
+	}
+	& [data-coding-sidebar] :is([data-coding-rail], [data-threads-tree]) {
+		padding-block: 0.3125rem 1rem;
+	}
+
+	/* Sessions start where their project starts. A place inside a place moves in by a small step. */
+	& :is([data-coding-rail], [data-threads-tree]) [data-coding-item] {
+		--rail-step: 0px;
+	}
+	& :is([data-coding-rail], [data-threads-tree]) [data-coding-item-of="place"] [data-coding-item-of="place"] {
+		padding-inline-start: 0.75rem;
+	}
+	& :is([data-coding-rail], [data-threads-tree]) [data-coding-item-of="place"]:not(:first-child) {
+		margin-block-start: 1rem;
+	}
+	/* Closed projects stand together. */
+	&
+		:is([data-coding-rail], [data-threads-tree])
+		[data-coding-item-of="place"]:has(> :first-child > [data-coding-fold][aria-expanded="false"])
+		+ [data-coding-item-of="place"] {
+		margin-block-start: 0;
+	}
+
+	/* A project, and the archive, is a small heading: its name, and the chevron behind it. */
+	&
+		:is(
+			[data-coding-rail] [data-coding-archive-fold],
+			[data-coding-item-of="place"] > :first-child:has(> [data-coding-fold])
+		) {
+		grid-template-columns: auto 1.5rem minmax(0, 1fr);
+		column-gap: 0.125rem;
+	}
+	& [data-coding-rail] [data-coding-archive-fold] > :first-child {
+		display: none;
+	}
+	& [data-coding-rail] [data-coding-archive-fold] > :last-child {
+		justify-content: center;
+	}
+	& [data-coding-item-of="place"] > :first-child:has(> [data-coding-fold]) {
+		& > :has([data-coding-row-name]) {
+			grid-area: 1 / 1;
+		}
+		& > [data-coding-fold] {
+			grid-area: 1 / 2;
+			justify-self: start;
+
+			& > :not([aria-hidden]) {
+				display: none;
+			}
+			& > [aria-hidden] {
+				display: inline-flex;
+			}
+		}
+		& > :last-child {
+			grid-area: 1 / 3;
+		}
+	}
+	& :is([data-coding-rail], [data-threads-tree]) :is([data-coding-fold], [data-coding-archive-fold]) svg {
+		inline-size: 0.875rem;
+		block-size: 0.875rem;
+		color: var(--look-quiet);
+	}
+	&
+		:is([data-coding-rail], [data-threads-tree])
+		:is(
+			[data-coding-pinned-label],
+			[data-coding-things-label],
+			[data-coding-archive-fold],
+			[data-coding-item-of="place"] > :first-child [data-coding-row]
+		) {
+		color: var(--look-quiet);
+		font: 500 0.8125rem / 1.125rem var(--primitive-font-family-sans-serif);
+	}
+
+	/* The chosen row: a flat, darker fill. */
+	& :is([data-coding-rail], [data-threads-tree]) :has(> [data-coding-row][data-active]) {
+		background: var(--look-fill-strong);
+	}
+
+	/* What matters at the end of a row is one dot. Only a session that works moves: it has the mark of the chat, in gray. */
+	& :is([data-coding-rail], [data-threads-tree]) [data-session-mark] {
+		position: relative;
+		inline-size: 1rem;
+		block-size: 1rem;
+	}
+	& :is([data-session-mark], [data-threads-working]) > [data-working] {
+		--look-light: color-mix(in srgb, var(--semantic-color-text-primary) 60%, transparent);
+		--look-dot: 1.25px;
+		--look-dot-x: 15.625%;
+		--look-dot-y: 28.125%;
+		inline-size: 1rem;
+		block-size: 1rem;
+	}
+	& :is([data-coding-rail], [data-threads-tree]) [data-session-mark]:not([data-session-mark="working"]) {
+		& > * {
+			display: none;
+		}
+		&::before {
+			position: absolute;
+			inset: 0.3125rem;
+			border-radius: 50%;
+			background: var(--look-mark);
+			content: "";
+		}
+	}
+	& [data-session-mark="unread"] {
+		--look-mark: var(--semantic-color-icon-information);
+	}
+	& [data-session-mark="failed"] {
+		--look-mark: var(--semantic-color-icon-negative);
+	}
+	/* `waiting.tsx` sets `--look-waits` on the rows of the sessions that wait for the person. */
+	&
+		:is([data-coding-rail], [data-threads-tree])
+		:is([data-coding-item], [data-coding-pinned-item], [data-threads-recent])
+		> :first-child::after {
+		position: absolute;
+		inset-block-start: calc(50% - 0.1875rem);
+		inset-inline-end: 0.8125rem;
+		inline-size: 0.375rem;
+		block-size: 0.375rem;
+		border-radius: 50%;
+		background: var(--semantic-color-background-fill-data-viz-600);
+		content: var(--look-waits, none);
+		pointer-events: none;
+
+		/* On a phone "..." always shows at the end, and the dot stands in the place of the time. */
+		@media (width < 48rem) {
+			inset-inline-end: 3.6875rem;
+		}
+	}
+	& [data-coding-rail-foot] [data-coding-inbox-badge] {
+		background: var(--semantic-color-background-fill-data-viz-600);
+	}
+
+	/* How long ago: only under the pointer, left of "...", over the end of a long name. Screen readers always read it. */
+	@media (hover: hover) and (width >= 48rem) {
+		& :is([data-coding-rail], [data-threads-tree]) :has(> [data-coding-session-time]) {
+			position: absolute;
+			inset-block: 0;
+			inset-inline-end: 2.125rem;
+			z-index: 2;
+			display: flex;
+			align-items: center;
+			max-inline-size: none;
+			padding-inline-start: 1.25rem;
+			/* The fill of the row, but not see-through: it covers the end of the name. */
+			background: linear-gradient(
+				to right,
+				transparent,
+				color-mix(in srgb, var(--semantic-color-text-primary) var(--look-over, 5%), var(--look-ground)) 1rem
+			);
+			opacity: 0;
+			pointer-events: none;
+		}
+		& :is([data-coding-rail], [data-threads-tree]) :has(> [data-coding-row][data-active]) {
+			--look-over: 11%;
+		}
+		&
+			:is([data-coding-rail], [data-threads-tree])
+			:has(> [data-coding-row]):is(:hover, [data-popup-open])
+			:has(> [data-coding-session-time]) {
+			opacity: 1;
+		}
+		&
+			:is([data-coding-rail], [data-threads-tree])
+			:has(> [data-coding-row]):is(:hover, :has(:focus-visible), [data-popup-open])::after {
+			opacity: 0;
+		}
+	}
+}
+
+/* ---- 9. The head: the name of the session, or quiet tabs ---- */
+
+:root:root:root:root {
+	/* A phone: the views of a session in one row, the chosen one on a quiet fill. */
+	& [data-coding-strip] {
+		padding-inline: 0.5rem;
+	}
+	& [data-coding-chip] > [role="tab"] {
+		font-weight: 500;
+	}
+	& [data-coding-app] :is([data-coding-strip], [data-coding-chip]) {
+		background: transparent;
+	}
+	& [data-coding-app] [data-coding-chip] {
+		isolation: isolate;
+		min-inline-size: 0;
+	}
+	& [data-coding-app] [data-coding-chip]::before {
+		inset: 0.1875rem 0.0625rem;
+		z-index: -1;
+		border: 0;
+		border-radius: 0.5rem;
+	}
+	& [data-coding-app] [data-coding-chip][data-active]::before {
+		background: var(--look-fill);
+	}
+
+	/* A desktop: the tabs fill the height of the row, so the line of the chosen one stands on the line of the head. */
+	& [data-coding-app] [data-pane-layout] > * {
+		--tab-height: min(2.75rem, var(--title-row-block-size, 2.75rem));
+	}
+	& [data-coding-app] [data-pane-tabs] {
+		background: transparent;
+	}
+	& [data-coding-app] [data-pane-tabs]::after {
+		border-color: var(--look-edge);
+	}
+	& [data-coding-app] [data-pane-tab] {
+		min-inline-size: 0;
+		background: transparent;
+	}
+	& [data-coding-app] :is([data-pane-tab], [data-coding-chip]) {
+		color: var(--semantic-color-text-secondary);
+	}
+	& [data-coding-app] :is([data-pane-tab]:hover, [data-pane-tab][data-active], [data-coding-chip][data-active]) {
+		color: var(--semantic-color-text-primary);
+	}
+	/* Only one group has the keys: its chosen tab has the dark line. A single chat needs no line: it is only a name. */
+	& [data-coding-app] [data-pane-tab]::before {
+		inset: auto 0.625rem 0;
+		border: 0;
+		border-block-end: 1.5px solid transparent;
+	}
+	& [data-coding-app] [data-pane-tabs]:not([data-pane-solo="transcript"]) [data-pane-tab][data-active]::before {
+		border-color: var(--look-edge);
+	}
+	&
+		[data-coding-app]
+		[data-pane-tabs][data-focused]:not([data-pane-solo="transcript"])
+		[data-pane-tab][data-active]::before {
+		border-color: var(--semantic-color-text-primary);
+	}
+	& [data-coding-app] [data-pane-solo="transcript"] [data-pane-tab] {
+		max-inline-size: 32rem;
+	}
+	& [data-coding-app] [data-pane-tab] > [role="tab"] {
+		gap: 0.375rem;
+		padding-inline: 0.625rem 0.25rem;
+		font: 400 0.875rem / 1.25rem var(--primitive-font-family-sans-serif);
+	}
+	& [data-coding-app] [data-pane-tab] > [role="tab"]:last-child {
+		padding-inline-end: 0.625rem;
+	}
+	& [data-coding-app] [data-pane-tab]:first-child > [role="tab"] {
+		padding-inline-start: 1.125rem;
+	}
+	& [data-coding-app] [data-pane-tab]:first-child::before {
+		inset-inline-start: 1.125rem;
+	}
+	& [data-coding-app] [data-pane-tabs] :is([data-pane-group-menu], [data-coding-add], [data-pane-close]) {
+		--semantic-dimension-size-icon: 1rem;
+		color: var(--semantic-color-text-secondary);
+	}
+	& [data-coding-app] [data-pane-tabs] :is([data-pane-group-menu], [data-coding-add], [data-pane-close]):hover {
+		color: var(--semantic-color-text-primary);
+	}
+	& [data-pane-tabs][data-top-band] > [data-pane-group-menu] {
+		margin-block-end: 0;
+	}
+	/* A tab that is not chosen keeps no empty place for its ×. Under the pointer the × lies over the end of the title. */
+	@media (hover: hover) {
+		& [data-coding-app] [data-pane-tab]:not([data-active], :has([data-pane-unseen])) {
+			& > [role="tab"] {
+				padding-inline-end: 0.625rem;
+			}
+			& > :has(> [data-pane-close]) {
+				position: absolute;
+				inset-block: 0.5rem;
+				inset-inline-end: 0.125rem;
+				margin: 0;
+				background: linear-gradient(to right, transparent, var(--semantic-color-background-canvas) 0.375rem);
+				opacity: 0;
+				pointer-events: none;
+			}
+			&:is(:hover, :focus-within) > :has(> [data-pane-close]) {
+				opacity: 1;
+				pointer-events: auto;
+			}
+		}
+	}
+	/* Where a dragged tab goes. */
+	& [data-drop] {
+		border-radius: 0.75rem;
+	}
+
+	/* In the desktop app `one-row.tsx` draws the bar in its row form, but the frame of Pi Roam does not know. So the
+	 * height of the row comes from here: the height that the app gives, or 44 px if it gives none. */
+	& [data-frame]:not([data-bar]):has(> [data-top-bar="row"]) {
+		--look-bar: var(--titlebar-area-height, 0px);
+		--title-row-block-size: max(var(--look-bar), clamp(0px, (1px - var(--look-bar)) * 1000, 44px));
+	}
+	& [data-frame]:not([data-bar]):has(> [data-top-bar="row"]) > main {
+		margin-block-start: var(--titlebar-area-y, 0px);
+	}
+	& [data-title-bar][data-top-bar="row"] [data-title-bar-title] h1 {
+		font-size: 0.875rem;
+		font-weight: 400;
+	}
+	& [data-title-bar] [data-account] {
+		color: var(--semantic-color-text-secondary);
+		font: 400 0.8125rem / 1.125rem var(--primitive-font-family-sans-serif);
+	}
+}
+
+/* ---- 10. What lies over the page: menus, lists, popovers, dialogs, sheets ---- */
+
+:root:root:root:root {
+	/* A popup has the ground of the content and a border of its own. */
+	& [data-side] {
+		--semantic-color-background-surface: var(--semantic-color-background-canvas);
+	}
+	&
+		:is(
+			[role="menu"],
+			[data-suggestions],
+			[data-side]:is([role="dialog"], [role="listbox"]),
+			[data-side]:has(> [role="listbox"])
+		) {
+		border-radius: 0.75rem;
+	}
+	& [role="tooltip"] {
+		border-radius: 0.5rem;
+	}
+	/* The list for "/" and "@" stands above the message box, not on its edge. */
+	& [data-suggestions][data-side="top"] {
+		margin-block-end: 0.75rem;
+	}
+	/* A dialog in the middle. A sheet from an edge (`data-swipe-direction`) keeps its own form. */
+	& :is([role="dialog"], [role="alertdialog"]):not([data-side], [data-swipe-direction], [data-coding-drawer-kept]) {
+		border-radius: 0.9375rem;
+		box-shadow:
+			0 0 0 0.5px var(--look-line),
+			0 16px 56px color-mix(in srgb, var(--look-shade) 16%, transparent);
+	}
+	& [data-swipe-direction="down"] {
+		border-start-start-radius: 1rem;
+		border-start-end-radius: 1rem;
+	}
+
+	/* For a pointer: icons in the size of the text, and rows that are not as tall as for a finger. */
+	@media (width >= 48rem) and (not (pointer: coarse)) {
+		& :is([role="menu"], [data-side] [role="listbox"], [data-command-menu]) {
+			--semantic-dimension-size-icon: 1rem;
+		}
+		/* Below the head, near the eye. */
+		& [data-command-menu] {
+			inset-block-start: clamp(3rem, 12dvh, 9rem);
+		}
+		& [data-command-menu] input {
+			font: 400 0.9375rem / 1.3125rem var(--primitive-font-family-sans-serif);
+		}
+		& [data-command-group] {
+			gap: 0.125rem;
+		}
+		& [data-command-row] {
+			min-block-size: 2.125rem;
+			padding-block: 0.25rem;
+		}
+	}
+}
+
+/* ---- 11. Pages and controls: settings, plugins, the inbox, the own profile, the Changes pane ---- */
+
+:root:root:root:root {
+	/* A field of one line: a quiet fill. */
+	& input {
+		--semantic-color-background-fill-secondary: var(--look-fill);
+	}
+	/* The bar of a scroller that always shows (the command menu, a list of models). */
+	& [data-visibility] {
+		--semantic-color-border-primary: color-mix(in srgb, var(--semantic-color-text-primary) 20%, transparent);
+	}
+	/* A small box stays a box: the larger corners would make it round, as a radio button. */
+	& [role="checkbox"] {
+		--semantic-dimension-radius-small: 0.3125rem;
+	}
+
+	/* The buttons that are not the main one: a quiet fill, or only their words. */
+	& :is(button, a):is([data-hierarchy="secondary"], [data-hierarchy="tertiary"])[data-semantic="neutral"] {
+		--semantic-color-text-information: var(--semantic-color-text-primary);
+		--semantic-color-border-information: transparent;
+		--semantic-color-background-fill-ghost-hover: var(--look-fill);
+		--semantic-color-background-fill-ghost-active: var(--look-fill-strong);
+	}
+	& :is(button, a)[data-hierarchy="secondary"][data-semantic="neutral"]:not([data-icon-button]) {
+		background: var(--look-fill);
+
+		&:hover:not([data-disabled]) {
+			background: var(--look-fill-strong);
+		}
+	}
+
+	/* A choice of a few words, and tabs on a page: plain words, and a thin line below the chosen one. */
+	& [role="group"][data-orientation="horizontal"]:has(> button[aria-pressed]):not(:has(> button[aria-label])) {
+		gap: 1.25rem;
+		padding: 0;
+		border-radius: 0;
+		background: none;
+
+		& > button {
+			padding: 0.1875rem 0;
+			border-radius: 0;
+			background: none;
+			color: var(--semantic-color-text-secondary);
+		}
+		& > button:is(:hover, [aria-pressed="true"]) {
+			color: var(--semantic-color-text-primary);
+		}
+		& > button[aria-pressed="true"] {
+			box-shadow: inset 0 -1.5px var(--semantic-color-text-primary);
+		}
+	}
+	& [role="tablist"]:not([data-pane-tabs] *, [data-coding-strip] *) {
+		--semantic-color-border-secondary: transparent;
+		--semantic-color-border-primary: var(--semantic-color-text-primary);
+	}
+
+	/* Each group of rows is one card: a thin line around it, and one between its rows. */
+	&
+		:is(
+			[data-things-workspace-settings],
+			[data-things-thing-settings],
+			[data-chrome-plugins],
+			[data-chrome-plugins-sources],
+			[data-chrome-plugins-group],
+			[data-chrome-plugin-view],
+			[data-coding-inbox-list],
+			[data-me-profile],
+			[data-preferences] > section,
+			[data-sign-in-group]
+		)
+		> ul {
+		--semantic-dimension-size-icon: 1rem;
+		padding-inline: 0.25rem;
+		border: 0;
+		border-radius: 0.875rem;
+		box-shadow: inset 0 0 0 1px var(--look-line);
+
+		& + :is(ul, button) {
+			margin-block-start: 0.5rem;
+		}
+		& > li:last-child {
+			border-block-end: 0;
+		}
+	}
+	/* The names of a page, a group and a card are not bold. */
+	& :is([data-things-name], [data-coding-start-composer] h2, [data-coding-inbox-row]) {
+		font-weight: 500;
+	}
+
+	/* The Changes pane: its tools are small, the changes are not. */
+	@media (width >= 48rem) {
+		& [data-vcs-pane] {
+			--semantic-dimension-size-icon: 1rem;
+			--semantic-color-icon-primary: var(--look-quiet);
+			font-size: 0.8125rem;
+		}
+		& :is([data-vcs-scope], [data-vcs-navigator]) {
+			font: 400 0.8125rem / 1.125rem var(--primitive-font-family-sans-serif);
+		}
+		& [data-vcs-pane] [data-vcs-layout] svg {
+			inline-size: 1rem;
+			block-size: 1rem;
+		}
+	}
+}
+
+/* ---- 12. The suite's own plugins: by their names on the page, so each keeps its own styles while the look is off ---- */
+
+:root:root:root:root {
+	/* Threads: the search is a quiet field, and its key only a word. */
+	& [data-threads-search-field] > button {
+		border-color: transparent;
+		background: var(--look-fill);
+	}
+	& [data-threads-search-field] > button:hover {
+		background: var(--look-fill-strong);
+	}
+	& [data-threads-search-field] kbd {
+		padding: 0;
+		border: 0;
+		color: var(--look-quiet);
+	}
+	/* The heading of a group is as quiet as the name of a project on the other tab. */
+	& :is([data-threads-group], [data-threads-recents]) button[aria-expanded] {
+		color: var(--look-quiet);
+		font: 500 0.8125rem / 1.125rem var(--primitive-font-family-sans-serif);
+		letter-spacing: normal;
+	}
+	& [data-threads-count] {
+		font-weight: 400;
+	}
+	/* The chosen row has a flat fill: no bar at its side, no bold name. */
+	& [data-threads-row]:has([data-active]) {
+		box-shadow: none;
+	}
+	& [data-threads-row] [data-coding-row] {
+		color: var(--semantic-color-text-primary);
+		font-weight: 400;
+	}
+	/* What waits for the person has the color of the request itself. */
+	& [data-threads-status="needs-you"]::before {
+		inline-size: 0.375rem;
+		block-size: 0.375rem;
+		border-radius: 50%;
+		background: var(--semantic-color-background-fill-data-viz-600);
+		content: "";
+	}
+	& [data-threads-status="failed"]::before {
+		inline-size: 0.375rem;
+		block-size: 0.375rem;
+	}
+
+	/* Kanban: a field and an open card have the lines of the rest of the page; the focused field keeps its ring. */
+	& [data-kanban-filter]:not(:focus-visible),
+	& [data-kanban-card-panel] {
+		border-color: var(--look-line);
+	}
+
+	/* Todos: a card as the others in the chat. */
+	& [data-todos-card] {
+		border-color: var(--look-line);
+		background: var(--semantic-color-background-canvas);
+	}
+}
+
+/* ---- 13. Quiet text on a fill: one step darker, so that it stays readable (`test/audit.ts` measures it) ---- */
+
+:root:root:root:root {
+	&
+		:is(
+			[data-notice],
+			[data-transcript-answer-foot],
+			[data-subagents-bar],
+			[data-vcs-pane],
+			[data-diff],
+			[role="option"],
+			[role="menuitem"]
+		) {
+		--semantic-color-text-secondary: var(--look-quiet);
+		--semantic-color-text-code-comment: var(--look-quiet);
+		--semantic-color-text-code-punctuation: var(--look-quiet);
+	}
+}

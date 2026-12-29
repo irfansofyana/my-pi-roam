@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "look",
+	"version": "0.1.0",
+	"title": "Look",
+	"description": "A flat, quiet look for the whole page: a plain sidebar, a calm chat, a one-line message box with the folder, branch, model and context below it, quiet tabs and menus, and Inter as the font.",
+	"icon": "draw",
+	"requires": ["pi.coding", "pi.sessions", "pi.transcript"]
+}

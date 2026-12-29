@@ -1,0 +1,86 @@
+/* The foot of the list (`rail-foot.tsx`): the person stands in the column of the icons and the names above it. */
+
+.foot {
+	display: flex;
+	align-items: center;
+	gap: 0.125rem;
+	box-sizing: border-box;
+	block-size: 2.8125rem;
+	padding-inline: 0.5rem;
+	border-block-start: 1px solid var(--look-edge);
+	color: var(--semantic-color-text-primary);
+}
+
+.person {
+	display: flex;
+	flex: 1 1 0;
+	align-items: center;
+	gap: 0.5rem;
+	min-inline-size: 0;
+	block-size: 2rem;
+	padding-inline: 0.5rem;
+	border-radius: var(--semantic-dimension-radius-small);
+	color: inherit;
+	font: 400 0.875rem / 1.25rem var(--primitive-font-family-sans-serif);
+	text-decoration: none;
+}
+
+.person > :first-child {
+	flex: none;
+	inline-size: 1.25rem;
+	block-size: 1.25rem;
+	background: var(--semantic-color-text-on-secondary-fill);
+	color: var(--semantic-color-background-canvas);
+	font-size: 0.6875rem;
+}
+
+.person > :last-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.icon,
+.collapse,
+.home {
+	position: relative;
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	inline-size: 1.75rem;
+	block-size: 1.75rem;
+	margin: 0;
+	padding: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	color: var(--look-quiet);
+}
+
+.icon::before {
+	inline-size: 100%;
+	block-size: 100%;
+}
+
+:is(.icon, .collapse, .home):is(:hover, [aria-pressed="true"]) {
+	color: var(--semantic-color-text-primary);
+}
+
+.icon[aria-pressed="true"]::before,
+:is(.person, .home):hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+:is(.person, .home):focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+.dot {
+	position: absolute;
+	inset-block-start: 0.25rem;
+	inset-inline-end: 0.25rem;
+	inline-size: 0.4375rem;
+	block-size: 0.4375rem;
+	border: 1.5px solid var(--look-ground);
+	border-radius: 50%;
+	background: var(--semantic-color-background-fill-data-viz-600);
+}
