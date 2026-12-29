@@ -16,7 +16,6 @@ import {
 	oneOf,
 	opt,
 	type PiRoamPrincipal,
-	Question,
 	str,
 	ThingsList,
 	until,
@@ -45,6 +44,7 @@ import {
 	MEMORY_SWITCHES,
 	type MEMORY_TOOLS,
 	type MemoryAdd,
+	MemoryDraft,
 	MemoryEntry,
 	type MemoryEntry as MemoryEntryType,
 	MemoryId,
@@ -85,12 +85,6 @@ type MemoryHit = { readonly store: MemoryId; readonly entry: MemoryEntryType };
 
 /** What `add` answers. */
 const AddOutcome = obj({ status: oneOf("pending", "saved"), entry: MemoryEntry });
-
-/** A memory store's id's text, clipped for a notification. */
-function clip(text: string, max: number): string {
-	const flat = text.replaceAll(/\s+/g, " ").trim();
-	return flat.length <= max ? flat : `${flat.slice(0, max - 1)}…`;
-}
 
 /** The rows of a followed list, followed for one look and let go. */
 async function readRows<R>(
@@ -224,25 +218,27 @@ function addTool(here: SessionObjects["here"]): CodeModeTool {
 					...(args.type === undefined ? {} : { type: args.type }),
 					text: args.text,
 				};
-				if (approval === "review") return { status: "pending" as const, entry: await store.stage(input, ctx) };
-				return { status: "saved" as const, entry: await store.add(input, ctx) };
+				if (approval === "review")
+					return { status: "pending" as const, store: id, entry: await store.stage(input, ctx) };
+				return { status: "saved" as const, store: id, entry: await store.add(input, ctx) };
 			}, context);
 			if (outcome.status === "pending") {
+				// The draft waits in the store's Settings as well, so an ask that can't be raised loses nothing.
 				await raiseAsAgents(
-					Question,
+					MemoryDraft,
 					{
 						input: {
-							question:
-								`Memory draft ${outcome.entry.id.slice(0, 8)} was saved: "${clip(outcome.entry.text, 120)}". ` +
-								"Review it in Settings → Things → Memory.",
-							choices: ["Got it"],
+							store: outcome.store,
+							workspace: here.info.value.workspace,
+							entry: outcome.entry.id,
+							text: outcome.entry.text,
 						},
-						why: "An agent staged a memory entry for your review.",
+						why: "An agent wants to remember this.",
 					},
 					context,
 				).catch(() => undefined);
 			}
-			return answered(outcome);
+			return answered({ status: outcome.status, entry: outcome.entry });
 		},
 	});
 }

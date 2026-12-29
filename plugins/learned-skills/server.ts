@@ -3,7 +3,7 @@
 // and approval mode. The things layer makes, moves and retires things; the base keeps the values in Pi's store.
 
 import { arr, defineFacet, epochNow, invalid, obj, type Static, uuidv7 } from "@earendil-works/pi-roam/v1";
-import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import { serveRequestTypes, thingServer } from "@earendil-works/pi-roam/v1/server";
 import {
 	Approval,
 	DEFAULT_INDEX_LIMIT,
@@ -14,6 +14,7 @@ import {
 	SKILL_NAME_MAX,
 	SKILL_SWITCHES,
 	Skill,
+	SkillDraft,
 	SkillIndexLimit,
 	type SkillInput,
 	type SkillLimits,
@@ -131,7 +132,8 @@ function replaceOnce(body: string, oldText: string, newText: string): string {
 	return next;
 }
 
-export default defineFacet((host) => {
+export default defineFacet((host, self) => {
+	serveRequestTypes(self, [SkillDraft]);
 	thingServer(host, SkillsKind, {
 		values: [SkillValues],
 		implement: ({ thing, self }) => {

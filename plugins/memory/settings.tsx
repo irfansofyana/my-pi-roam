@@ -68,7 +68,7 @@ const APPROVAL_LABELS = {
 } as const satisfies Record<Approval, string>;
 
 /** Each entry type's label key. */
-const TYPE_LABELS = {
+export const TYPE_LABELS = {
 	fact: "typeFact",
 	preference: "typePreference",
 	convention: "typeConvention",

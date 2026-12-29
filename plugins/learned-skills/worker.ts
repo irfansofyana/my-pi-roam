@@ -14,7 +14,6 @@ import {
 	oneOf,
 	opt,
 	type PiRoamPrincipal,
-	Question,
 	str,
 	ThingsList,
 	until,
@@ -45,6 +44,7 @@ import {
 	SKILL_NAME_MAX,
 	SKILL_SWITCHES,
 	Skill,
+	SkillDraft,
 	type SkillPatch,
 	SkillsId,
 	SkillsKind,
@@ -102,12 +102,6 @@ const OutcomeSchema = obj({ status: oneOf("pending", "saved"), skill: Skill });
 
 /** What `create` and `patch` answer (see `OutcomeSchema`). */
 type Outcome = { readonly status: "pending" | "saved"; readonly skill: SkillType };
-
-/** Clip `text` to `max` characters for a notification. */
-function clip(text: string, max: number): string {
-	const flat = text.replaceAll(/\s+/g, " ").trim();
-	return flat.length <= max ? flat : `${flat.slice(0, max - 1)}…`;
-}
 
 /** The rows of a followed list, followed for one look and let go. */
 async function readRows<R>(
@@ -207,6 +201,34 @@ function buildTools(objects: SessionObjects): CodeModeTool[] {
 	return [createTool(here), patchTool(here), viewTool(here), listTool(here), removeTool(here)];
 }
 
+/** What a write answers, and the store it went to. */
+type Written = { readonly store: SkillsId; readonly outcome: Outcome };
+
+/** Asks a person to review `draft`. It waits in the store's Settings as well, so an ask that can't be raised loses nothing. */
+async function askForReview(
+	here: SessionObjects["here"],
+	store: SkillsId,
+	draft: SkillType,
+	context: Context,
+): Promise<void> {
+	const revision = draft.replaces !== undefined;
+	await raiseAsAgents(
+		SkillDraft,
+		{
+			input: {
+				store,
+				workspace: here.info.value.workspace,
+				skill: draft.id,
+				name: draft.name,
+				description: draft.description,
+				revision,
+			},
+			why: revision ? "An agent wants to change this skill." : "An agent wants to save this skill.",
+		},
+		context,
+	).catch(() => undefined);
+}
+
 /** `create`: stages a draft (review) or saves an active skill (auto). */
 function createTool(here: SessionObjects["here"]): CodeModeTool {
 	return defineTool({
@@ -227,29 +249,16 @@ function createTool(here: SessionObjects["here"]): CodeModeTool {
 		}),
 		structuredOutputSchema: OutcomeSchema,
 		execute: async (args, _api, context) => {
-			const outcome: Outcome = await chord(async (ctx) => {
+			const { store, outcome } = await chord(async (ctx): Promise<Written> => {
 				const approval = await approvalAt(here, ctx);
 				if (approval === "off") throw forbidden("learned-skills: saving skills is switched off here");
 				const id = await nearestStore(here, ctx);
 				const store = await getThingWith(SkillsKind, id, "write", ctx);
-				if (approval === "review") return { status: "pending", skill: await store.stage(args, ctx) };
-				return { status: "saved", skill: await store.add(args, ctx) };
+				if (approval === "review")
+					return { store: id, outcome: { status: "pending", skill: await store.stage(args, ctx) } };
+				return { store: id, outcome: { status: "saved", skill: await store.add(args, ctx) } };
 			}, context);
-			if (outcome.status === "pending") {
-				await raiseAsAgents(
-					Question,
-					{
-						input: {
-							question:
-								`Learned skill draft "${outcome.skill.name}" was saved: "${clip(outcome.skill.description, 100)}". ` +
-								"Review it in Settings → Things → Learned skills.",
-							choices: ["Got it"],
-						},
-						why: "An agent staged a learned skill for your review.",
-					},
-					context,
-				).catch(() => undefined);
-			}
+			if (outcome.status === "pending") await askForReview(here, store, outcome.skill, context);
 			return answered(outcome);
 		},
 	});
@@ -277,15 +286,19 @@ function patchTool(here: SessionObjects["here"]): CodeModeTool {
 		structuredOutputSchema: OutcomeSchema,
 		execute: async (args, _api, context) => {
 			const input: SkillPatch = { skill: args.skill, oldText: args.oldText, newText: args.newText };
-			const outcome: Outcome = await chord(async (ctx) => {
+			const { store, outcome } = await chord(async (ctx): Promise<Written> => {
 				const approval = await approvalAt(here, ctx);
 				if (approval === "off") throw forbidden("learned-skills: editing skills is switched off here");
 				const id = await storeOfSkill(here, args.skill, args.store, ctx);
 				if (id === undefined) throw invalid("args", `learned-skills: no skill ${args.skill} in this store`);
 				const store = await getThingWith(SkillsKind, id, "write", ctx);
-				if (approval === "review") return { status: "pending", skill: await store.revise(input, ctx) };
-				return { status: "saved", skill: await store.patch(input, ctx) };
+				if (approval === "review")
+					return { store: id, outcome: { status: "pending", skill: await store.revise(input, ctx) } };
+				return { store: id, outcome: { status: "saved", skill: await store.patch(input, ctx) } };
 			}, context);
+			// A new revision asks once; a change to a draft shows in the ask that already waits for it.
+			if (outcome.status === "pending" && outcome.skill.id !== args.skill)
+				await askForReview(here, store, outcome.skill, context);
 			return answered(outcome);
 		},
 	});

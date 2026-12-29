@@ -3,8 +3,16 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import {
+	BACKGROUND_CONTEXT as context,
+	PI_WORKSPACE,
+	Request,
+	SessionRequests,
+	ThingsList,
+	until,
+} from "@earendil-works/pi-roam/v1";
+import {
+	owner,
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
 	type TestServer,
@@ -12,6 +20,7 @@ import {
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
+import { SkillsKind } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -28,6 +37,25 @@ afterEach(async () => {
 		await t?.close(context);
 	}
 });
+
+/** The open asks of the session's agents, newest first, as the machine's owner reads them. */
+async function asks() {
+	const { rows } = await h.host.root(async (ctx) => {
+		const requests = await ctx.get(SessionRequests, { session: h.session });
+		return requests.page({ closed: false, limit: 20 }, ctx);
+	}, context);
+	return t.host.root(
+		(ctx) =>
+			Promise.all(
+				rows.map(async ({ request }) => {
+					const { type, input } = await (await ctx.get(Request, { request })).read!({}, ctx);
+					return { type, input: input as Record<string, unknown> };
+				}),
+			),
+		context,
+		{ principal: await owner(t, context) },
+	);
+}
 
 it("stages a skill draft from a script, lists it and loads it", async () => {
 	h.respond([
@@ -55,4 +83,38 @@ it("stages a skill draft from a script, lists it and loads it", async () => {
 	assert.match(text, /"name": ?"deploy-staging"/);
 	assert.match(text, /## Procedure/);
 	assert.ok(h.sections().has("skills_guidance"), "the skills guidance section reaches the prompt");
+});
+
+it("asks for a review once per draft and once per revision, not again for a change to a draft", async () => {
+	const script = async (code: string) => {
+		h.respond([
+			fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxText("Done.")]),
+		]);
+		assert.equal((await h.ask("Go on.", context)).status, "done");
+	};
+	const patch = (skill: string, oldText: string, newText: string) =>
+		`return await tools.learned_skills__tools__patch(${JSON.stringify({ skill, oldText, newText })});`;
+	await script(
+		'return await tools.learned_skills__tools__create({ name: "deploy", description: "Deploy it", body: "Run make." });',
+	);
+	const [first] = await asks();
+	assert.equal(first!.type, "learned-skills.draft");
+	assert.equal(first!.input.revision, false);
+	const skill = first!.input.skill as string;
+	await script(patch(skill, "make", "make all"));
+	assert.equal((await asks()).length, 1, "the draft changed under the ask that waits");
+
+	await t.host.root(async (root) => {
+		const things = await root.get(ThingsList, { workspace: PI_WORKSPACE, kind: SkillsKind.name, from: "" });
+		const { rows } = await until(things.list, (list) => list.rows.length > 0, root);
+		const store = await root.get(SkillsKind.contract, { workspace: PI_WORKSPACE, thing: rows[0]!.thing as never });
+		await store.approve!({ skill }, root);
+	}, context);
+	await script(patch(skill, "make all", "make deploy"));
+	const now = await asks();
+	assert.equal(now.length, 2);
+	const revision = now.find((ask) => ask.input.revision === true);
+	assert.notEqual(revision!.input.skill, skill);
+	assert.equal(revision!.input.name, "deploy");
 });

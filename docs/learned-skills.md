@@ -8,7 +8,7 @@ Procedures the agents learn from sessions: SKILL.md-format records staged as dra
 - **Learned skills tools** (`learned-skills.tools`, an agent tools kind, override, seeded as **Learned skills tools**): switches `create`, `patch`, `view`, `list`, `remove` and `manage`, and the approval mode `review` (default), `auto` or `off`.
 - **Prompt sections**: `learned_skills` — a frozen index per conversation of the active skills on the place chain (`- name: description`); `skills_guidance` — how to use the tools and what `/learn` means.
 - **`/learn`** — the composer's `/` list offers `/learn` (inserting `/learn `); the agent treats `/learn <request>` as a request to compile a draft skill from the request, files it names, or the conversation.
-- **Review** — the store's Settings lists pending drafts (Approve / Reject), active skills (Delete), and the limits. A draft raises a Question card in the asking conversation.
+- **Review** — the store's Settings lists pending drafts (Approve / Reject), active skills (Delete), and the limits. A draft also asks for its review in the asking conversation and the Inbox: Approve or Reject there does the same as in Settings, and a refusal (no room left) shows on the card, which stays open. A new revision of an active skill asks too; a change to a draft that already waits shows in its card.
 
 ## How a skill is saved
 

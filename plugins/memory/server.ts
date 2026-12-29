@@ -4,7 +4,7 @@
 // keeps the values in the Pi's store.
 
 import { arr, defineFacet, epochNow, invalid, obj, type Static, uuidv7 } from "@earendil-works/pi-roam/v1";
-import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import { serveRequestTypes, thingServer } from "@earendil-works/pi-roam/v1/server";
 import {
 	Approval,
 	DEFAULT_MEMORY_LIMIT,
@@ -13,6 +13,7 @@ import {
 	MEMORY_SWITCHES,
 	MEMORY_TEXT_MAX,
 	type MemoryAdd,
+	MemoryDraft,
 	type MemoryEntry,
 	MemoryEntry as MemoryEntrySchema,
 	MemoryKind,
@@ -95,7 +96,8 @@ function emptyValue(): Static<typeof StoredMemory> {
 	return { entries: [], pending: [], memoryLimit: DEFAULT_MEMORY_LIMIT, userLimit: DEFAULT_USER_LIMIT };
 }
 
-export default defineFacet((host) => {
+export default defineFacet((host, self) => {
+	serveRequestTypes(self, [MemoryDraft]);
 	thingServer(host, MemoryKind, {
 		values: [MemoryValues],
 		implement: ({ thing, self }) => {

@@ -18,6 +18,7 @@ import {
 	type Static,
 	str,
 	viewer,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { AgentTools, MANAGE } from "@earendil-works/pi-roam/v1/harness";
 import { messages } from "./messages.ts";
@@ -168,6 +169,30 @@ export const MemoryKind = memoryPlugin.thing("memory", {
 
 /** A memory store's id's schema (see `MemoryId`). */
 export const MemoryId = str<MemoryId>();
+
+/** A draft's text as one line, as its request's row and card say it. */
+export function draftLine(text: string): string {
+	const flat = text.replaceAll(/\s+/g, " ").trim();
+	return flat.length <= 80 ? flat : `${flat.slice(0, 79)}…`;
+}
+
+/**
+ * An agent's ask that a person approve or reject a draft it staged, answered in the asking conversation or the Inbox.
+ * It grants nothing: the form approves or rejects through the store's own Review, held as the person at `workspace`,
+ * and the answer only records which. Settling it starts no turn of the agent's (`notice: false`).
+ */
+export const MemoryDraft = memoryPlugin.request("draft", {
+	version: 1,
+	input: obj({ store: MemoryId, workspace: WorkspaceId, entry: MemoryEntryId, text: MemoryText }),
+	answer: obj({ approved: bool() }),
+	answeredBy: { atLeast: editor },
+	raisedBy: "agents",
+	workerRaise: true,
+	notice: false,
+	title: messages.message("draftTitle"),
+	describe: ({ text }) => draftLine(text),
+	waiting: "Waiting for a person to approve or reject the draft",
+});
 
 /** When an agent's write lands: draft for review, saved directly, or refused. */
 export const APPROVALS = ["review", "auto", "off"] as const;

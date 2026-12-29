@@ -7,12 +7,12 @@ Curated memory for the agents: durable notes and preferences they save across se
 - **Memory stores** (`memory.memory`, seeded in Pi as **Memory**, additive): approved entries (`entries`), drafts waiting for review (`pending`), and two budgets in characters (`memoryLimit`, default 2,200; `userLimit`, default 1,375). Each entry is `{ id, target: "memory" | "user", type: "fact" | "preference" | "convention" | "lesson" | "correction", text, createdAt }`.
 - **Memory tools** (`memory.tools`, an agent tools kind, override, seeded as **Memory tools**): switches `add`, `patch`, `remove`, `search`, `list` and `manage`, and the approval mode `review` (default: new entries become drafts), `auto` (saved directly) or `off` (no agent writes).
 - **Prompt sections**: `memory` — a frozen snapshot per conversation of the entries of every store on the session's place chain, with usage headers; `memory_guidance` — when and how to save.
-- **Review**: the store's Settings lists pending drafts with Approve/Reject, the entries with Delete, and the two budgets. A draft also raises a Question card in the asking conversation.
+- **Review**: the store's Settings lists pending drafts with Approve/Reject, the entries with Delete, and the two budgets. A draft also asks for its review in the asking conversation and the Inbox: Approve or Reject there does the same as in Settings, and a refusal (no room left) shows on the card, which stays open.
 
 ## For agents
 
 - `api("memory__tools")` lists the tools: `add`, `patch`, `remove`, `search`, `list`. `store` comes from `pi__things__workspace__things({ kind: "memory.memory" })`; leaving it out uses the nearest store.
-- In `review` mode `add` stages a draft and raises a Question card; approve or reject it in Settings → Things → Memory.
+- In `review` mode `add` stages a draft and asks for its review; approve or reject it on the card in the conversation, in the Inbox, or in Settings → Things → Memory.
 - Content is scanned before acceptance: invisible/control characters, prompt-injection shapes, obvious secrets and exfiltration patterns are refused.
 
 ## For people

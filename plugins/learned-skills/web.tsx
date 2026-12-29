@@ -3,10 +3,11 @@
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { rankLabel } from "@earendil-works/pi-roam/v1/mentions";
-import { MenuBookIcon, thingPage, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { MenuBookIcon, requestForm, thingPage, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { composerPart, type TextSourceProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect } from "react";
-import { SkillsKind, SkillToolsKind } from "./contract.ts";
+import { SkillDraft, SkillsKind, SkillToolsKind } from "./contract.ts";
+import { SkillDraftForm } from "./draft-form.tsx";
 import { messages } from "./messages.ts";
 import { learnedSkillsPlugin } from "./plugin.ts";
 import {
@@ -46,6 +47,7 @@ export default defineFacet((_host, self) => {
 		settings: { component: SkillToolsSettings, read: TOOLS_SETTINGS_READ },
 		hiddenLine: messages.message("toolsHidden"),
 	});
+	requestForm(self, SkillDraft, SkillDraftForm);
 	composerPart(self, {
 		slot: "suggestions",
 		part: learnedSkillsPlugin.id("learn"),

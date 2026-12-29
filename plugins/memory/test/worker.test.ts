@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, Request, SessionRequests } from "@earendil-works/pi-roam/v1";
 import {
+	owner,
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
 	type TestServer,
@@ -28,6 +29,25 @@ afterEach(async () => {
 		await t?.close(context);
 	}
 });
+
+/** The open asks of the session's agents, newest first, as the machine's owner reads them. */
+async function asks() {
+	const { rows } = await h.host.root(async (ctx) => {
+		const requests = await ctx.get(SessionRequests, { session: h.session });
+		return requests.page({ closed: false, limit: 20 }, ctx);
+	}, context);
+	return t.host.root(
+		(ctx) =>
+			Promise.all(
+				rows.map(async ({ request }) => {
+					const { type, input } = await (await ctx.get(Request, { request })).read!({}, ctx);
+					return { type, input: input as Record<string, unknown> };
+				}),
+			),
+		context,
+		{ principal: await owner(t, context) },
+	);
+}
 
 it("stages a memory draft from a script and lists it", async () => {
 	h.respond([
@@ -53,6 +73,11 @@ it("stages a memory draft from a script and lists it", async () => {
 	assert.match(text, /"status": ?"pending"/);
 	assert.match(text, /"text": ?"Prefers concise answers"/);
 	assert.match(text, /"pending": ?\[/);
+	const [ask, ...more] = await asks();
+	assert.equal(more.length, 0);
+	assert.equal(ask!.type, "memory.draft");
+	assert.equal(ask!.input.text, "Prefers concise answers");
+	assert.equal(ask!.input.workspace, h.workspace);
 	const sections = h.sections();
 	assert.ok(sections.has("memory_guidance"), "the memory guidance section reaches the prompt");
 });
