@@ -141,6 +141,8 @@ function PageBeside({
 		<div className={styles.page} data-artifacts-side-page={page}>
 			{hold.kind === "ready" ? (
 				<PageBody
+					at={session}
+					page={page}
 					held={hold.held}
 					title={nameOf(pages.kind === "ready" ? pages.rows : [], page) ?? t("paneTitle")}
 					lead={back}

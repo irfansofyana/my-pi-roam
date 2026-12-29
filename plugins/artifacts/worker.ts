@@ -54,7 +54,7 @@ export const PAGE_GUIDE = [
 	`Make one with \`artifacts__page__make\`, then show it beside the chat with \`${OPEN}({ thing: page })\`: the ` +
 		"person sees nothing until you do.",
 	"A page is saved in your session's project when you may make one there, so the project's other sessions see it, else " +
-		"in your session, which the answer's `note` says: tell the person, who can move the page to the project. Pass your " +
+		"in your session, which the answer's `note` says: tell the person, who can press Move to project on the page. Pass your " +
 		"session as `workspace` for a page only this session needs.",
 	"A Markdown page is one live text: headings, lists, tables, links, code blocks, TeX formulas and ```mermaid diagrams " +
 		"are drawn, and of raw HTML only plain formatting such as `<b>`, `<kbd>` or `<details>`. Change it with `edit` (exact replacements), which merges with what the person " +
@@ -112,7 +112,7 @@ export default defineFacet((_host, self) => {
 /** What a make answers when its page stayed in the session although a project is above it. */
 const IN_SESSION =
 	"Saved in your session, where the project's other sessions don't see it: you may not make pages in the project. " +
-	"Tell the person, who can move it there.";
+	"Tell the person: Move to project, on the page, puts it there.";
 
 /**
  * Where a make that names no place goes: the project the session is in (`project`), when the agents may make a page

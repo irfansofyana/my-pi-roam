@@ -3,7 +3,7 @@
 // older version only shows it; Restore makes it the newest, as a new version.
 
 import { Button } from "@earendil-works/elanor-react";
-import type { Static } from "@earendil-works/pi-roam/v1";
+import type { Static, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
 	type Held,
@@ -15,9 +15,10 @@ import {
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import styles from "./artifacts.module.css";
 import { editorCaret, sourceShown } from "./caret.ts";
-import { type PageKind, PageText, type RevisionRow } from "./contract.ts";
+import { type PageId, type PageKind, PageText, type RevisionRow } from "./contract.ts";
 import { MarkdownPage, Rendered, type Tick, type Typing } from "./markdown-page.tsx";
 import { messages } from "./messages.ts";
+import { useToProject } from "./move-to-project.ts";
 import { downloadSource, type PageAccess, PageFrame } from "./page-frame.tsx";
 import { SharePanel } from "./share-panel.tsx";
 
@@ -30,14 +31,18 @@ export type HeldPage = Held<typeof PageKind.contract, typeof PAGE_READ>;
 /** An HTML page's source being edited, and the version it was taken from. */
 type Draft = { readonly source: string; readonly from: number };
 
-/** The page `held`, named `title`; `lead` goes before the title. `shown` is an older version, or none for the newest. */
+/** Page `page` as `held` from `at`, named `title`; `lead` goes before the title. `shown` is an older version, or none for the newest. */
 export function PageBody({
+	at,
+	page,
 	held,
 	title,
 	lead,
 	shown,
 	onShow,
 }: {
+	readonly at: WorkspaceId;
+	readonly page: PageId;
 	readonly held: HeldPage;
 	readonly title: string;
 	readonly lead?: ReactNode;
@@ -51,6 +56,7 @@ export function PageBody({
 	const markdown = format === "markdown";
 	const text = useCollabText(PageText, markdown ? read : undefined, markdown ? write : undefined);
 	const action = useAction();
+	const toProject = useToProject(at, page);
 	const [typing, setTyping] = useState<Typing>();
 	// Typing as the page looks is what a press gives, unless this page can't be typed in so.
 	const [plain, setPlain] = useState(false);
@@ -206,6 +212,18 @@ export function PageBody({
 								{t("edit")}
 							</Button>
 						) : null}
+						{toProject === undefined ? null : (
+							<Button
+								density="compact"
+								hierarchy="tertiary"
+								title={t("toProjectHint", toProject.name)}
+								pending={action.pending}
+								data-artifacts-to-project=""
+								onClick={() => void action.run((ctx) => toProject.move(ctx))}
+							>
+								{t("toProject")}
+							</Button>
+						)}
 						{write === undefined ? null : (
 							<Button
 								density="compact"

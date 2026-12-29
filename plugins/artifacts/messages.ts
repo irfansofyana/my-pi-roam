@@ -41,6 +41,8 @@ export const messages = artifactsPlugin.messages({
 		save: "Save",
 		cancel: "Cancel",
 		download: "Download",
+		toProject: "Move to project",
+		toProjectHint: (name: string) => `Everyone in ${name} can then see this page, and so can its other sessions.`,
 		share: "Share",
 		sharedNow: "Shared",
 		shareHint:

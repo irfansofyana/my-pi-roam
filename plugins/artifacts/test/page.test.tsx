@@ -134,6 +134,7 @@ describe("the page's own page", () => {
 		await waitFor(() => assert.ok(document.querySelector("[data-artifacts-versions]") !== null));
 		assert.match(document.querySelector("[data-artifacts-page]")?.textContent ?? "", /v2/);
 		assert.ok(document.querySelector("[data-artifacts-download]") !== null, "Download is offered");
+		assert.equal(document.querySelector("[data-artifacts-to-project]"), null, "no project, no Move to project");
 		assert.equal(standIns.errors.length, 0);
 	});
 
