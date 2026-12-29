@@ -15,7 +15,7 @@ cost overrides, and the key's spend read from the gateway's ledger when an admin
   (LiteLLM's `/v1/messages`), everything else `openai-completions` (`/v1/chat/completions`); `openai-responses` may be
   chosen per model. Overrides in Settings.
 - **Per-model overrides**: the API, the name, reasoning, context window, output tokens, and the price per million tokens
-  (input, output, cache read, cache write), or Hide. An override survives refreshes; Reset returns to the catalog's.
+  (input, output, cache read, cache write), or Hide. An override survives refreshes; Reset returns to the catalog's. Settings edits the context window, output and name under a model's Limits, the price under Cost, and the API under its button.
 - **Keys in Pi's vault**: the API key (requests) and an optional admin key (`/model/info`, `/key/info` only), saved
   through the server's own settings object; a key is never sent to a page or a worker, logged, or answered back.
 - **Usage and cost**: pi-ai's usage flows into Pi's own session spend with the model's prices (the catalog's or an

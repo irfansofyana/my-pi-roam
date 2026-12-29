@@ -61,6 +61,13 @@ function price(value: number): string {
 	return String(Number(value.toFixed(4)));
 }
 
+/** A token count, short: 200000 -> 200k, 8192 -> 8.2k. */
+function tokens(value: number): string {
+	if (value >= 1_000_000) return `${Number((value / 1_000_000).toFixed(2))}M`;
+	if (value >= 1_000) return `${Number((value / 1_000).toFixed(1))}k`;
+	return String(value);
+}
+
 /** A time (epoch ms) as a short local date and time. */
 function when(at: number): string {
 	return new Date(at).toLocaleString();
@@ -540,6 +547,7 @@ function ModelRow({
 	const { t } = useMessages(messages);
 	const action = useAction();
 	const [editing, setEditing] = useState(false);
+	const [limiting, setLimiting] = useState(false);
 	const setOverride = async (override: ModelOverride | null) => {
 		if (action.pending) return;
 		const done = await action.run((ctx) =>
@@ -557,6 +565,7 @@ function ModelRow({
 				<div className={styles.modelMeta}>
 					<span className={styles.apiBadge}>{model.api}</span>
 					<span>{t("costSummary", price(model.cost.input), price(model.cost.output))}</span>
+					<span>{t("limitsSummary", tokens(model.contextWindow), tokens(model.maxTokens))}</span>
 					{model.overridden ? <span className={styles.overrideBadge}>{t("overridden")}</span> : null}
 					{model.hidden ? <span className={styles.hiddenBadge}>{t("hidden")}</span> : null}
 				</div>
@@ -579,6 +588,9 @@ function ModelRow({
 				<Button hierarchy="secondary" onClick={() => setEditing((now) => !now)}>
 					{t("editCost")}
 				</Button>
+				<Button hierarchy="secondary" onClick={() => setLimiting((now) => !now)}>
+					{t("editLimits")}
+				</Button>
 				{model.overridden ? (
 					<Button hierarchy="secondary" onClick={() => void setOverride(null)} pending={action.pending}>
 						{t("reset")}
@@ -596,8 +608,63 @@ function ModelRow({
 					/>
 				</div>
 			) : null}
+			{limiting ? (
+				<div className={styles.costEditor}>
+					<LimitsEditor
+						name={model.name}
+						contextWindow={model.contextWindow}
+						maxTokens={model.maxTokens}
+						onSave={(limits) => {
+							setLimiting(false);
+							void patch(limits);
+						}}
+					/>
+				</div>
+			) : null}
 			<ErrorLine text={action.error} />
 		</div>
+	);
+}
+
+/** A model's name, context window and max output, each optional in what is sent: Save sends all three as overrides. */
+function LimitsEditor({
+	name,
+	contextWindow,
+	maxTokens,
+	onSave,
+}: {
+	readonly name: string;
+	readonly contextWindow: number;
+	readonly maxTokens: number;
+	readonly onSave: (limits: { name: string; contextWindow: number; maxTokens: number }) => void;
+}) {
+	const { t } = useMessages(messages);
+	const [nameText, setName] = useState(name);
+	const [context, setContext] = useState(String(contextWindow));
+	const [output, setOutput] = useState(String(maxTokens));
+	const numbers = [context, output].map((text) => Number(text));
+	const valid =
+		nameText.trim() !== "" && numbers.every((value) => Number.isInteger(value) && value > 0 && value <= 100_000_000);
+	return (
+		<Form
+			aria-label={t("limitsTitle")}
+			onFormSubmit={() => {
+				if (valid) onSave({ name: nameText.trim(), contextWindow: numbers[0]!, maxTokens: numbers[1]! });
+			}}
+		>
+			<Stack align="stretch" gap="xSmall">
+				<h4 className={styles.sectionTitle}>{t("limitsTitle")}</h4>
+				<InputRow label={t("limitsName")} onChange={setName} value={nameText} />
+				<InputRow label={t("limitsContext")} onChange={setContext} value={context} />
+				<InputRow label={t("limitsOutput")} onChange={setOutput} value={output} />
+				{valid ? null : <RowNote>{t("limitsInvalid")}</RowNote>}
+				<Stack align="end" gap="small">
+					<Button type="submit" disabled={!valid}>
+						{t("save")}
+					</Button>
+				</Stack>
+			</Stack>
+		</Form>
 	);
 }
 

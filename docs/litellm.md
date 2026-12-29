@@ -26,7 +26,8 @@ resolved to a pi-ai definition:
 `openai-responses` or another API instead.
 
 **Overrides:** each model may be given an API, name, reasoning, context window, output tokens, a price per million
-tokens (input, output, cache read, cache write) or Hide. Overrides stay across refreshes; Reset clears them.
+tokens (input, output, cache read, cache write) or Hide. Settings edits the context window, output tokens and name under a
+model's **Limits**, the price under **Cost**. Overrides stay across refreshes; Reset clears them.
 
 ## Keys and usage
 
