@@ -32,6 +32,13 @@
 	--semantic-color-border-information: var(--semantic-color-border-primary);
 }
 
+/* As large as the text around them, with room around the words: as high as the filter beside New card. */
+.board :is(button, a)[data-hierarchy]:not([data-icon-button]) {
+	padding: var(--semantic-dimension-space-control-padding-block-small)
+		var(--semantic-dimension-space-control-padding-inline-small);
+	font: var(--semantic-typography-ui-secondary);
+}
+
 .head {
 	display: flex;
 	flex-wrap: wrap;
@@ -719,6 +726,8 @@
 
 :is(.comments, .changes, .attachments) h4 {
 	margin: 0;
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
 }
 
 .commentList,
