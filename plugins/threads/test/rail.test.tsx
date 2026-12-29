@@ -206,6 +206,15 @@ describe("the Threads rail", () => {
 		assert.deepEqual(page.errors, []);
 	});
 
+	it("has one search above the tabs, whichever shows", async () => {
+		const searches = () => document.querySelectorAll("[data-threads-search-field]");
+		const projects = await page.screen.findByRole("tab", { name: "Projects" });
+		assert.equal(searches().length, 1);
+		assert.ok(searches()[0]!.compareDocumentPosition(projects) & Node.DOCUMENT_POSITION_FOLLOWING);
+		await page.user.click(projects);
+		assert.equal(searches().length, 1);
+	});
+
 	it("groups the chats in no project under Recents, once each, and leaves the projects in the tree", async () => {
 		await page.user.click(await page.screen.findByRole("tab", { name: "Projects" }));
 		const recents = await waitFor(() => {

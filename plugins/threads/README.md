@@ -1,12 +1,12 @@
 # Threads
 
-A sidebar for Pi Roam's coding rail that groups sessions by what they need from you — **Needs you**, **Pinned**, **Working**, **Open**, **Snoozed**, **Settled** and **Archived** — modeled after T3 Code's sidebar.
+A sidebar for Pi Roam's coding rail that groups sessions by what they need from you — **Needs you**, **Pinned**, **Working**, **Open**, **Snoozed**, **Settled** and **Archive** — modeled after T3 Code's sidebar.
 
 > **Not Pi Roam's Inbox.** Pi Roam's own **Inbox** (the button in the rail's foot) lists **requests** waiting on your answer. This plugin's **Open** group is a different thing: the sessions you haven't settled yet. A session blocked on a request appears in both — as the request in Pi Roam's Inbox, and as its session under Needs you.
 
 ## What it adds
 
-- **A Threads tab in the coding app's rail**, beside the built-in **Projects** tab. Threads is the triage list; Projects keeps the project tree, Pinned, Search and every other section plugins contribute, with the chats in no project grouped under a **Recents** heading that folds. The tabs sit on a full-bleed divider with their labels at the rail's text inset, a 2px accent indicator under the active one (`--semantic-color-text-link`); both are 14px `ui-secondary` and 40px tall, the active tab weight 500 in primary text, the other secondary. Search is the `CommandMenuButton` icon at the strip's end (the coding plugin's Search header row is not drawn); above the strip, `+ New` and the app rows (Automations) are full-width 14px rows with no gap between them.
+- **A Threads tab in the coding app's rail**, beside the built-in **Projects** tab. Threads is the triage list; Projects keeps the project tree, Pinned and every other section plugins contribute, with the chats in no project grouped under a **Recents** heading that folds. The tabs sit on a full-bleed divider with their labels at the rail's text inset, a 2px accent indicator under the active one (`--semantic-color-text-link`); both are 14px `ui-secondary` and 40px tall, the active tab weight 500 in primary text, the other secondary. Above the tabs, one row holds `+ New` and the app links (Automations, Artifacts, Kanban, any plugin's header section), as icons named by their tooltips on a desktop and as rows with their words on a phone; below it one Search field (the `CommandMenuButton`, ⌘K) serves both tabs, and the coding plugin's own Search row is not drawn.
 - **Groups**, decided on the page from each session's row facts, the person's own marks, the clock and the person's open requests:
   - **Needs you**: sessions that failed or have an open request, first in the list.
   - **Pinned**: sessions you pinned (the coding app's own `pi.coding.pinned` mark), while not snoozed or settled.
@@ -14,7 +14,7 @@ A sidebar for Pi Roam's coding rail that groups sessions by what they need from 
   - **Open**: the other sessions in play, finished or idle.
   - **Snoozed**: sessions put away until a time, or until you wake them.
   - **Settled**: sessions you are done with.
-  - **Archived**: archived sessions below the root, folded by default; a press restores one and opens it (where its place gives Move). Shown only when there are some.
+  - **Archive**: archived sessions below the root, folded by default; a press restores one and opens it (where its place gives Move). Shown only when there are some.
   - Every group with a count of zero is hidden; with nothing in play at all the list says so.
 - **Folded projects say what goes on in them** on the Projects tab: `2 need you`, `1 failed` or `3 working`, the most pressing one (all of them in the tooltip).
 - **Two-line session rows**: the coding app's own `RailRowView` (name and link) with, at the first line's end, a **status word** — `Wakes 9:00` / `Snoozed` (indefinitely), `Needs you` (an open request), `Failed`, `Done` — the **spinner mark** for a working session (no second word; the Working group says it), and `TimeAgo` for an idle one. The second line has:
@@ -38,8 +38,8 @@ A sidebar for Pi Roam's coding rail that groups sessions by what they need from 
 - A snoozed session wakes early if it fails or raises a request **after** it was snoozed; a failure or request already there when you snoozed it was put off with it. A finished answer alone never wakes it.
 - An **indefinite** snooze never wakes by time: only by waking it yourself, or by failing or asking you something since.
 - **Settle** isn't offered while a session works, and it clears the snooze and the pin. **Reopen** brings a settled session back to Open at once.
-- Groups that can page (Open and the others) show **Load more** at the bottom while any list has more rows; the Archived group loads its own more.
-- The chosen tab and each group's fold (including Archived) are kept per person on the device (page slots `threads.view`, `threads.fold`).
+- Groups that can page (Open and the others) show **Load more** at the bottom while any list has more rows; the Archive group loads its own more.
+- The chosen tab and each group's fold (including Archive) are kept per person on the device (page slots `threads.view`, `threads.fold`).
 
 ## Not here yet
 

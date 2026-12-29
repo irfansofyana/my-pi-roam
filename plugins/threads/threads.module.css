@@ -30,12 +30,6 @@
 	/* Full-bleed divider; labels sit at the rail's text inset. */
 	margin-inline: calc(-1 * var(--rail-inset, 0px));
 	padding-inline: calc(var(--rail-inset, 0px) + var(--rail-row-start, var(--semantic-dimension-space-padding-small)));
-	/* Room for the Search button at the strip's end. */
-	padding-inline-end: calc(
-		var(--rail-row-start, var(--semantic-dimension-space-padding-small)) +
-		var(--semantic-dimension-size-x-small) +
-		var(--semantic-dimension-space-gap-x-small)
-	);
 }
 
 /* Tabs share the rail's 14px base: the active tab is weight 500 and primary, the other secondary, both 40px tall. */
@@ -75,10 +69,11 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-small);
+	padding-block-start: var(--semantic-dimension-space-gap-small);
 }
 
 .searchField {
-	margin: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-x-small) 0;
+	margin: var(--semantic-dimension-space-gap-x-small);
 }
 
 .searchField > button[data-icon-start] {
@@ -113,7 +108,13 @@
 }
 
 .actions {
-	gap: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.headerAction {
+	display: flex;
+	flex-direction: column;
 }
 
 /* New and the app rows share the rail rows' 14px type, not the taller button scale. */
@@ -124,6 +125,7 @@
 
 /* Their icons stand in the column the search field's and the tree's icons stand in. */
 .actions :is(button, a)[data-icon-start] {
+	justify-content: flex-start;
 	gap: var(--semantic-dimension-space-control-gap-large);
 	padding-inline-start: var(--rail-row-start, var(--semantic-dimension-space-padding-small));
 }
@@ -136,12 +138,6 @@
 	.actions :is(button, a):hover {
 		color: var(--semantic-color-text-primary);
 	}
-}
-
-/* Rail header controls (Automations, New automation, Search) align with + New on the left. */
-.actions > * {
-	justify-content: flex-start;
-	text-align: start;
 }
 
 .section {
@@ -664,4 +660,55 @@
 		visibility: visible;
 		z-index: 1;
 	}
+}
+
+/* New and the apps share one row; more apps than fit take the next. */
+@media (width >= 48rem) {
+	.actions {
+		flex-flow: row wrap;
+		align-items: center;
+		padding-inline-end: var(--semantic-dimension-space-gap-x-small);
+	}
+
+	.actions > .controls {
+		flex: 1 1 6rem;
+		inline-size: auto;
+	}
+
+	/* The words stay the link's name for assistive technology, and what its tooltip says. */
+	.actions .headerAction :is(button, a)[data-icon-start] {
+		justify-content: center;
+		gap: 0;
+		inline-size: var(--semantic-dimension-size-medium);
+		padding-inline: 0;
+		font-size: 0;
+	}
+}
+
+/* The coding app's own headings on the Projects tab (Pinned, Archive, Global) read as ours (`.groupLabel`) do. */
+.panel :is([data-coding-pinned-label], [data-coding-things-label]),
+.panel button[data-coding-archive-fold] {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+}
+
+/* Archive is a fold like Recents: its caret first, no icon. */
+.panel button[data-coding-archive-fold] {
+	grid-template-columns: var(--semantic-dimension-size-x-small) minmax(0, 1fr);
+	column-gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.panel button[data-coding-archive-fold] > span:first-child {
+	display: none;
+}
+
+.panel button[data-coding-archive-fold] > span:last-child {
+	order: -1;
+	margin: 0;
+}
+
+.panel button[data-coding-archive-fold] > span:last-child > span {
+	inline-size: var(--semantic-dimension-size-x-small);
+	block-size: var(--semantic-dimension-size-x-small);
 }

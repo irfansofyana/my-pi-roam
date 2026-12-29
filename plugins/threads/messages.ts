@@ -10,8 +10,7 @@ export const messages = threadsPlugin.messages({
 		views: "Sidebar views",
 		threads: "Threads",
 		projects: "Projects",
-		searchThreads: "Search",
-		searchProjects: "Search projects",
+		search: "Search",
 		new: "New",
 		newAny: "New thing…",
 		// The sidebar's groups.
@@ -21,7 +20,7 @@ export const messages = threadsPlugin.messages({
 		working: "Working",
 		snoozed: "Snoozed",
 		settled: "Settled",
-		archived: "Archived",
+		archived: "Archive",
 		more: "Load more",
 		emptyOpen: "No open sessions.",
 		unavailable: "Not available here.",

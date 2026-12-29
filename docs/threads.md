@@ -1,6 +1,6 @@
 # Threads
 
-A sidebar for Pi Roam's coding rail that groups sessions by what they need from you — **Needs you**, **Pinned**, **Working**, **Open**, **Snoozed**, **Settled** and **Archived** — with a second row line of status, machine, project and GitHub pull requests, quick Snooze/Settle actions, and a snooze sheet. It is modeled after [T3 Code](https://t3.codes)'s sidebar: every thread starts unsettled, and the goal of opening one is to close it — answered, settled, or no longer needed.
+A sidebar for Pi Roam's coding rail that groups sessions by what they need from you — **Needs you**, **Pinned**, **Working**, **Open**, **Snoozed**, **Settled** and **Archive** — with a second row line of status, machine, project and GitHub pull requests, quick Snooze/Settle actions, and a snooze sheet. It is modeled after [T3 Code](https://t3.codes)'s sidebar: every thread starts unsettled, and the goal of opening one is to close it — answered, settled, or no longer needed.
 
 ## Not Pi Roam's Inbox
 
@@ -10,7 +10,8 @@ So a session blocked on a request appears in both places, on purpose: the reques
 
 ## What it adds
 
-- **Threads and Projects tabs** in the coding app's rail. **Threads** is the triage list; **Projects** is the coding app's own rail (Search, Pinned, the project tree, and any section other plugins contribute).
+- **Threads and Projects tabs** in the coding app's rail. **Threads** is the triage list; **Projects** is the coding app's own rail (Pinned, the project tree, and any section other plugins contribute). The headings of both tabs share one look, the coding app's own Pinned, Archive and Global included.
+- **A small top**: **New** and the apps (Automations, Artifacts, Kanban, any plugin's header section) share one row, the apps as icons named by their tooltips. On a phone they are rows with their words. One **Search** (⌘K) stands above the tabs, for both.
 - **Recents** on the Projects tab: the chats that live in no project stand under one heading that folds, the newest five first with **Show more**, instead of loose above the projects. Pinned chats stay under Pinned. With all things shown, a chat's own things don't open below it here; its header still lists them.
 - **Groups**:
   | Group | What is in it |
@@ -21,7 +22,7 @@ So a session blocked on a request appears in both places, on purpose: the reques
   | **Open** | The other sessions in play: finished or idle. |
   | **Snoozed** | Sessions put away until a time, or until you wake them. |
   | **Settled** | Sessions you are done with. |
-  | **Archived** | Archived sessions below the root, folded by default. A press on one restores it and opens it (where its place gives Move); shown only when there are some. |
+  | **Archive** | Archived sessions below the root, folded by default. A press on one restores it and opens it (where its place gives Move); shown only when there are some. |
 - **Zero-count groups are hidden**; with nothing in play at all the list says `No open sessions.`
 - **Folded projects say what goes on in them** (Projects tab): `2 need you`, `1 failed` or `3 working` at the row's end, the most pressing one, with all of them in the tooltip. An open project says nothing, as its sessions' own marks do. Snoozed and settled sessions don't count.
 - **Tabs**: the full-bleed divider under the Threads/Projects tabs stays; the labels sit at the rail's text inset, the active tab uses `--semantic-typography-ui-label`, and the indicator is a 2px `--semantic-color-text-link` bar.
