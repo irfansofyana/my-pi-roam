@@ -10,7 +10,7 @@ import { ids, targetPath } from "@earendil-works/pi-roam/v1/testing";
 import { type PageStandIns, pageStandIns, standInValue } from "@earendil-works/pi-roam/v1/testing/page";
 import { PageView, usePageView } from "@earendil-works/pi-roam/v1/web";
 import { waitFor, within } from "@testing-library/dom";
-import { Filed, type Pull, SessionPulls, SnoozedUntil, UnfiledSessions, ActiveSessions } from "../contract.ts";
+import { ActiveSessions, Filed, type Pull, SessionPulls, SnoozedUntil, UnfiledSessions } from "../contract.ts";
 import threadsWeb from "../web.tsx";
 
 const pi = ids.workspace("pi");
