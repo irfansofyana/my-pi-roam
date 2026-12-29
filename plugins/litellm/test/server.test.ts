@@ -147,6 +147,23 @@ it("adds a gateway, lists its models, authorizes by API, reads usage, keeps over
 	assert.equal(kept.override?.api, "openai-responses");
 	assert.ok(refreshed.refreshedAt > 0);
 
+	const limited = await admin.override(
+		{
+			provider: detail.provider,
+			model: "gpt-4o",
+			override: { contextWindow: 32_000, maxTokens: 4_096, reasoning: true, name: "GPT-4o (proxy)" },
+		},
+		context,
+	);
+	const limitedGpt = limited.models.find((model) => model.id === "gpt-4o")!;
+	assert.equal(limitedGpt.contextWindow, 32_000);
+	assert.equal(limitedGpt.maxTokens, 4_096);
+	assert.equal(limitedGpt.reasoning, true);
+	assert.equal(limitedGpt.name, "GPT-4o (proxy)");
+	const limitedDefinition = (await gateway.definition({ model: "gpt-4o" }, context)) as Record<string, unknown>;
+	assert.equal(limitedDefinition.contextWindow, 32_000);
+	assert.equal(limitedDefinition.maxTokens, 4_096);
+
 	const removed = await admin.remove({ provider: detail.provider }, context);
 	assert.equal(removed.gateways.length, 0);
 });
