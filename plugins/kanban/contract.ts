@@ -242,6 +242,9 @@ export const OLD_SESSIONS_MAX = 20;
 /** The most comments a card may hold. */
 export const CARD_COMMENTS_MAX = 200;
 
+/** The most files one comment brings. */
+export const COMMENT_FILES_MAX = 10;
+
 /** One label of a card. */
 export const Label = str({ min: 1, max: 40 });
 
@@ -259,8 +262,11 @@ export type Author = Static<typeof Author>;
 export const Comment = obj({
 	id: str({ min: 1, max: 64 }),
 	author: Author,
-	text: str({ min: 1, max: CARD_COMMENT_MAX }),
+	/** Its words; empty only when it brings files. */
+	text: str({ max: CARD_COMMENT_MAX }),
 	at: EpochMs,
+	/** The files it brought (`Attachment.attachment`), in order; one dropped since is gone from the card's files. */
+	files: opt(arr(str({ min: 1, max: 64 }), { max: COMMENT_FILES_MAX })),
 });
 
 /** One comment (see `Comment`). */
@@ -309,6 +315,57 @@ export const Card = obj({
 	finishSummary: opt(str({ max: 20_000 })),
 });
 
+/** A comment as the store's `cards` table wrote it up to version 3: no files. Frozen for the table's history. */
+const CommentV1 = obj({
+	id: str({ min: 1, max: 64 }),
+	author: Author,
+	text: str({ min: 1, max: CARD_COMMENT_MAX }),
+	at: EpochMs,
+});
+
+/** A card as version 3 of the store's `cards` table wrote it: comments brought no files. Frozen for the table's history. */
+export const CardV3 = obj({
+	id: CardId,
+	/** Its number on the board: how people name it. */
+	number: int({ min: 1 }),
+	title: str({ min: 1, max: CARD_TITLE_MAX }),
+	description: str({ max: CARD_DESCRIPTION_MAX }),
+	/** The id of its column. */
+	status: StatusId,
+	/** Its place in the column, ascending. */
+	order: int({ min: 0 }),
+	labels: arr(Label, { max: CARD_LABELS_MAX }),
+	/** Cards on this board that must reach Done first. */
+	blockedBy: arr(CardId, { max: 50 }),
+	archived: bool(),
+	author: Author,
+	createdAt: EpochMs,
+	updatedAt: EpochMs,
+	/** Who works the card: an agent in its own session/worktree, or the responsible person. */
+	worker: oneOf("agent", "person"),
+	/** The person who answers for the card; null when none was resolved. */
+	responsible: nullable(Someone),
+	/** Its agent's session once started. */
+	session: nullable(SessionId),
+	/** Sessions it let go of (stopped, or out of reach): archived once a new one has its work. */
+	oldSessions: opt(arr(SessionId, { max: OLD_SESSIONS_MAX })),
+	branch: str({ max: 500 }),
+	worktree: str({ max: 2_000 }),
+	baseCommit: str({ max: 80 }),
+	/** The unfinished server job, if any. */
+	job: nullable(Job),
+	/** What failed, in words a person can act on. */
+	problem: nullable(str({ max: 4_000 })),
+	/** One short line from the working agent. */
+	progress: str({ max: 200 }),
+	/** When `progress` last moved: what tells a quiet card from a busy one. */
+	progressAt: nullable(EpochMs),
+	/** Automatically start this card once room exists and its blockers are Done. */
+	autoStart: bool(),
+	comments: arr(CommentV1, { max: CARD_COMMENTS_MAX }),
+	finishSummary: opt(str({ max: 20_000 })),
+});
+
 /** A card as version 2 of the store's `cards` table wrote it: no `oldSessions`. Frozen for the table's history. */
 export const CardV2 = obj({
 	id: CardId,
@@ -346,7 +403,7 @@ export const CardV2 = obj({
 	progressAt: nullable(EpochMs),
 	/** Automatically start this card once room exists and its blockers are Done. */
 	autoStart: bool(),
-	comments: arr(Comment, { max: CARD_COMMENTS_MAX }),
+	comments: arr(CommentV1, { max: CARD_COMMENTS_MAX }),
 	finishSummary: opt(str({ max: 20_000 })),
 });
 
@@ -377,7 +434,7 @@ export const CardV1 = obj({
 	problem: nullable(str({ max: 4_000 })),
 	progress: str({ max: 200 }),
 	autoStart: bool(),
-	comments: arr(Comment, { max: CARD_COMMENTS_MAX }),
+	comments: arr(CommentV1, { max: CARD_COMMENTS_MAX }),
 	finishSummary: opt(str({ max: 20_000 })),
 });
 
@@ -426,8 +483,12 @@ export const MoveCard = obj({ card: CardId, status: StatusId });
 /** What `move` takes (see `MoveCard`). */
 export type MoveCard = Static<typeof MoveCard>;
 
-/** What `comment` takes. */
-export const CommentCard = obj({ card: CardId, text: str({ min: 1, max: CARD_COMMENT_MAX }) });
+/** What `comment` takes: words, files already sent to the card, or both. */
+export const CommentCard = obj({
+	card: CardId,
+	text: str({ max: CARD_COMMENT_MAX }),
+	files: opt(arr(str({ min: 1, max: 64 }), { max: COMMENT_FILES_MAX })),
+});
 
 /** What `comment` takes (see `CommentCard`). */
 export type CommentCard = Static<typeof CommentCard>;
@@ -470,7 +531,7 @@ export const ATTACHMENT_BYTES_MAX = 32 * 1024 * 1024;
 export const ATTACHMENT_PART_CHARS = 256 * 1024;
 
 /** How many attachments one card keeps. */
-export const ATTACHMENTS_MAX = 10;
+export const ATTACHMENTS_MAX = 50;
 
 /** One file on a card: its details, and how many parts its bytes are carried in. */
 export const Attachment = obj({

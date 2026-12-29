@@ -7,6 +7,11 @@
   tried again; a card links to its session and its pull request.
 - A review is answered in its card's panel, by the same form the Inbox draws.
 - A board's row in the Projects tree says how many cards need you, or how many run; its tooltip says why.
+- A card has one box for words and files, as a chat's: **+**, paste (anywhere in the card) or drop, Enter sends. Files show
+  in their comment, which may be files alone. It takes the place of the separate Files field; files already on a card stay
+  listed. A card keeps up to 50 files instead of 10, and shows pictures up to 8 MiB.
+- Agents open a card's files: `files` lists them, `file` shows a picture or reads text. A comment and a card's first
+  message name them. Stored cards go to version 4.
 - A filter over the columns, and "Add a card" in Backlog that stays open for the next one.
 
 - **Agents may land work**, a board setting, off by default. While it is off, `land` refuses every caller but a person, and
@@ -26,6 +31,8 @@
 
 ### Fixed
 
+- A person's comment never reached the card's agent, and stopping a card left its agent running: the session refused both
+  without a word.
 - **Show changes** and landing from the board or the agent's `land` tool always failed on a real server.
 - `land` ignored *Open a pull request* and merged into the base; opening one skipped the checks.
 - A stopped card was called quiet after 15 minutes, which also woke the steward.

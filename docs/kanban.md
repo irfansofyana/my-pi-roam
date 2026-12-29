@@ -19,7 +19,8 @@ worktree folder, setup commands, agents at once and pause (Editor only).
   once the card no longer does.
 - **Comments:** every card keeps who wrote each comment and when. A person's comment on a started card is
 delivered to that card's agent as one input (the card keeps it even when the agent cannot be reached), so the doer
-reads it at its next step.
+reads it at its next step. The box works as a chat's: Enter sends (the button on a touch screen), and files are picked
+with **+**, pasted or dropped. They go with the comment, and its message tells the agent how to open them.
 - **Archive:** hides a card; **Show archived** reveals it and restores it.
 - **Access:** Read lets a Viewer see the board; Write creates, edits, moves, comments, archives and runs card
   lifecycle actions. Editors configure and make boards. One board per project place.
@@ -95,13 +96,18 @@ reads it at its next step.
 - The steward's session, once made, is remembered on the board (`steward`), and its last waking (`stewardAt`), so a
   restart does not make a second one.
 
-### Attachments (partial)
+### Attachments
 
-- **Files on a card:** the panel lists what a card carries and takes more, a screenshot pasting straight in. Bytes travel
+- **Files on a card:** they come with comments, through the one box for both; a paste anywhere in the card joins the
+  comment being written. Bytes travel
   over the board's own methods in 256 KB base64 parts — nothing is signed, nothing is stored loose on disk: a file's
   details live in the store's `attachments` table and its parts in `attachment-parts`, so a backup carries them. A card
-  keeps at most 10 files of up to 32 MiB, pictures up to 2 MiB shown inline; removing a file removes its parts.
-- The agent's `attach` and `attachment` tools are still to come.
+  keeps at most 50 files of up to 32 MiB, pictures up to 8 MiB shown inline; removing a file removes its parts.
+- **Files on a comment:** a comment brings up to 10 (`Comment.files`, since store version 4) and shows them itself. A file
+  goes up only when the comment is sent. Files put on a card before that are listed above the comments.
+- **For agents:** `files` lists a card's files and `file` opens one: a picture as a picture (up to 20 MiB, by what it
+  starts as, not its name), text as text (its first 50 KiB); other kinds are refused. A card's first message names the
+  files it already has. Agents can't attach files themselves yet.
 
 ### Landing settings (partial)
 

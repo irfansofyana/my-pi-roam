@@ -2,9 +2,12 @@
 // blockers, detecting dependency cycles and normalising labels.
 
 import {
+	type Attachment,
+	type BoardId,
 	CARD_COMMENT_MAX,
 	CARD_COMMENTS_MAX,
 	type Card,
+	type CardId,
 	OLD_SESSIONS_MAX,
 	type Stage,
 	type Status,
@@ -12,6 +15,24 @@ import {
 
 /** How long a working card may go without a progress line before a person is told it has gone quiet. */
 export const QUIET_MS = 15 * 60_000;
+
+/** A file's size in words a person reads. */
+export function sizeWords(size: number): string {
+	if (size < 1024) return `${size} B`;
+	if (size < 1024 * 1024) return `${Math.round(size / 1024)} kB`;
+	return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** `files` of `card` as its agent is told of them: a line each, and how to open one. Nothing for none. */
+export function filesSaid(board: BoardId, card: CardId, files: readonly Attachment[]): string {
+	if (files.length === 0) return "";
+	return [
+		`Files (open each with the board's \`file\` tool: board ${board}, card ${card}):`,
+		...files.map(
+			(file) => `- ${file.name} (${file.type || "unknown type"}, ${sizeWords(file.size)}): file ${file.attachment}`,
+		),
+	].join("\n");
+}
 
 /**
  * A card's comments with `comment` added: its words cut to the card's own bound, and nothing added past its count —

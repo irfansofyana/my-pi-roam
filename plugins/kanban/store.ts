@@ -33,6 +33,7 @@ import {
 	CardId,
 	CardV1,
 	CardV2,
+	CardV3,
 	Config,
 	ConfigV1,
 	ConfigV2,
@@ -159,47 +160,53 @@ const Reviews = kanbanPlugin.table("reviews", {
 });
 
 /**
- * Cards at version 3: `progressAt` joined the card, then `oldSessions`, so its JSON column moved to versions 2 and 3 and
- * the table evolves with a recorded step for each. A table's definition is never edited in place: chord fingerprints it on first apply and refuses a
- * different definition at the same version.
+ * Cards at version 4: `progressAt` joined the card, then `oldSessions`, then a comment's files, so its JSON column
+ * moved to versions 2, 3 and 4 and the table evolves with a recorded step for each. A table's definition is never edited
+ * in place, nor is a shape it is made of (`CommentV1`): chord fingerprints it on first apply and refuses a different
+ * definition at the same version.
  */
 const Cards = evolveTable(
 	evolveTable(
-		kanbanPlugin.table("cards", {
-			version: 1,
-			columns: {
-				board: BoardColumn,
-				card: CardColumn,
-				rev: int(),
-				session: str(),
-				status: str(),
-				body: json(CardV1, { version: 1 }),
-			},
-			key: ["board", "card"],
-			indexes: {
-				by_session: ["session", "board", "card"],
-				by_status: ["board", "status", "card"],
-			},
-		}),
+		evolveTable(
+			kanbanPlugin.table("cards", {
+				version: 1,
+				columns: {
+					board: BoardColumn,
+					card: CardColumn,
+					rev: int(),
+					session: str(),
+					status: str(),
+					body: json(CardV1, { version: 1 }),
+				},
+				key: ["board", "card"],
+				indexes: {
+					by_session: ["session", "board", "card"],
+					by_status: ["board", "status", "card"],
+				},
+			}),
+			(edit) =>
+				edit.json("body", {
+					...json(CardV2, {
+						version: 2,
+						// A body written before the progress line carried its time reads as never having written one.
+						migrate: (old) => {
+							const base = old as Record<string, unknown>;
+							return {
+								...base,
+								progressAt: (base.progressAt as Card["progressAt"] | undefined) ?? null,
+							} as Static<typeof CardV2>;
+						},
+					}),
+				}),
+		),
 		(edit) =>
 			edit.json("body", {
-				...json(CardV2, {
-					version: 2,
-					// A body written before the progress line carried its time reads as never having written one.
-					migrate: (old) => {
-						const base = old as Record<string, unknown>;
-						return { ...base, progressAt: (base.progressAt as Card["progressAt"] | undefined) ?? null } as Static<
-							typeof CardV2
-						>;
-					},
-				}),
+				// A card written before it kept them let go of none it knows.
+				...json(CardV3, { version: 3, migrate: (old) => old as Static<typeof CardV3> }),
 			}),
 	),
-	(edit) =>
-		edit.json("body", {
-			// A card written before it kept them let go of none it knows.
-			...json(Card, { version: 3, migrate: (old) => old as Card }),
-		}),
+	// A comment written before it could bring files brought none.
+	(edit) => edit.json("body", json(Card, { version: 4, migrate: (old) => old as Card })),
 );
 
 /** A file on a card: its details, one row per file; its bytes live in `AttachmentParts`. */

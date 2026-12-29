@@ -68,6 +68,8 @@ function card(overrides: Partial<Card> = {}): Card {
 
 let page: PageStandIns;
 let dropped: string[] = [];
+/** What the comment box sent: its words and its files. */
+let said: { readonly text: string; readonly files: readonly string[] | undefined }[] = [];
 let cards: StandInValue<Card[]>;
 let created: Card[];
 /** Every start, stop and land the page asked for, as `method card`. */
@@ -81,6 +83,7 @@ function replace(next: Card): Card {
 
 beforeEach(async () => {
 	dropped = [];
+	said = [];
 	created = [];
 	asked = [];
 	const statuses = standInValue<Status[]>([...FIRST_STATUSES]);
@@ -145,7 +148,8 @@ beforeEach(async () => {
 						const before = cards.value.find((each) => each.id === id)!;
 						return replace({ ...before, status });
 					},
-					comment: async ({ card: id, text }) => {
+					comment: async ({ card: id, text, files }) => {
+						said.push({ text, files });
 						const before = cards.value.find((each) => each.id === id)!;
 						return replace({
 							...before,
@@ -156,6 +160,7 @@ beforeEach(async () => {
 									author: { kind: "person", id: ids.person("anna"), name: "Anna" },
 									text,
 									at: NOW,
+									...(files === undefined ? {} : { files }),
 								},
 							],
 						});
@@ -301,6 +306,44 @@ describe("the board page", () => {
 		assert.deepEqual(page.errors, []);
 	});
 
+	it("sends a pasted picture and a picked file with a comment, and shows them in it", async () => {
+		cards.set([card({ id: "c8", number: 8, title: "Talk here", status: "backlog", comments: [] })]);
+		await page.screen.findByText("Talk here");
+		await page.user.click(document.querySelector("[data-kanban-card='c8']")!);
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-comment-input]") !== null));
+		// The test's page has no addresses for a file's picture.
+		URL.createObjectURL ??= () => "blob:shot";
+		URL.revokeObjectURL ??= () => {};
+		const waiting = () => document.querySelectorAll("[data-kanban-waiting-file]");
+		const box = document.querySelector("[data-kanban-comment-input]")!;
+		const paste = new Event("paste", { bubbles: true, cancelable: true });
+		const shot = new File(["png"], "shot.png", { type: "image/png" });
+		Object.defineProperty(paste, "clipboardData", {
+			value: { files: [shot], items: [], types: ["Files"], getData: () => "" },
+		});
+		await page.user.click(box);
+		box.dispatchEvent(paste);
+		await waitFor(() => assert.equal(waiting().length, 1, "the pasted picture waits"));
+		assert.deepEqual(said, [], "nothing is sent before Send");
+		const picker = document.querySelector("[data-kanban-composer] input[type=file]") as HTMLInputElement;
+		await page.user.upload(picker, new File(["log"], "run.log", { type: "text/plain" }));
+		await waitFor(() => assert.equal(waiting().length, 2, "the picked file waits"));
+		await page.user.click(page.screen.getByRole("button", { name: "Remove run.log" }));
+		assert.equal(waiting().length, 1);
+		await page.user.click(document.querySelector("[data-kanban-comment-submit]")!);
+		await waitFor(() => assert.deepEqual(said, [{ text: "", files: ["a1"] }]));
+		await waitFor(() => assert.equal(waiting().length, 0, "the box empties"));
+		const elsewhere = new Event("paste", { bubbles: true, cancelable: true });
+		Object.defineProperty(elsewhere, "clipboardData", { value: { files: [shot] } });
+		document.querySelector("[data-kanban-card-panel] h3, [data-kanban-card-panel] h2")!.dispatchEvent(elsewhere);
+		await waitFor(() => assert.equal(waiting().length, 1, "a paste anywhere in the card joins the comment"));
+		await waitFor(() =>
+			assert.ok(document.querySelector("[data-kanban-comment] [data-kanban-attachment='a1']") !== null),
+		);
+		assert.equal(document.querySelector("[data-kanban-attachments] [data-kanban-attachment]"), null, "shown once");
+		assert.deepEqual(page.errors, []);
+	});
+
 	it("shows a card's changes on request, a file's patch when picked", async () => {
 		cards.set([
 			card({
@@ -327,8 +370,8 @@ describe("the board page", () => {
 		await page.user.type(page.screen.getByLabelText("Your note"), "this should not be here{Enter}");
 		await waitFor(() => assert.ok(document.querySelector("[data-kanban-notes]") !== null, "the note is listed"));
 		await page.user.click(document.querySelector("[data-kanban-notes-to-comment]")!);
-		const comment = document.querySelector("[data-kanban-comment-input]") as HTMLTextAreaElement | null;
-		assert.match(comment?.value ?? "", /src\/app\.ts:1 — this should not be here/);
+		const comment = document.querySelector("[data-kanban-comment-input]");
+		assert.match(comment?.textContent ?? "", /src\/app\.ts:1 — this should not be here/);
 		assert.deepEqual(page.errors, []);
 	});
 

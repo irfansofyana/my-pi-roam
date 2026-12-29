@@ -23,7 +23,7 @@ import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { makeWorkspace, RequestOutcomeOf, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { AgentKind, SessionControl, SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import type { Card } from "./contract.ts";
+import type { Attachment, Card } from "./contract.ts";
 import {
 	baseBranch,
 	baseCommitOf,
@@ -39,6 +39,7 @@ import {
 } from "./git.ts";
 import { kanbanPlugin } from "./plugin.ts";
 import {
+	filesSaid,
 	letGo,
 	orderAtEnd,
 	roomForComments,
@@ -113,12 +114,14 @@ function errorWords(error: unknown): string {
 	return (error instanceof Error ? error.message : String(error)).trim().slice(0, 4_000);
 }
 
-function assignment(board: StoredBoard, card: Card): string {
+function assignment(board: StoredBoard, card: Card, files: readonly Attachment[]): string {
 	return [
 		`You are working on Kanban card #${card.number}: ${card.title}`,
 		`Board thing id: ${board.board}`,
 		`Card id: ${card.id}`,
 		card.description.trim() === "" ? "" : `Description:\n${card.description}`,
+		filesSaid(board.board, card.id, files),
+		card.comments.length === 0 ? "" : "People have commented on it: read them with the board's `card` tool first.",
 		card.blockedBy.length === 0 ? "" : `It was blocked by cards that are now Done.`,
 		`You work in the card's own Git worktree (${card.worktree}) on branch ${card.branch}. Keep your changes there.`,
 		"Keep the card current with its board tools: `progress` for one short line at each step (a card without one looks stuck), `comment` for decisions and findings, `block` when it must wait for another card.",
@@ -236,11 +239,12 @@ async function advanceStart(
 			} else await next({ session }, "assigning");
 		}
 		if (card.job?.step === "assigning" && card.session !== null) {
+			const files = await store.attachmentsOf({ board: board.board, card: card.id }, ctx);
 			const control = await ctx.get(SessionControl, { session: card.session });
 			try {
 				await control.send(
 					{
-						text: assignment(board, card),
+						text: assignment(board, card, files),
 						author: { kind: "plugin", plugin: kanbanPlugin.name, name: "Kanban" },
 						// The job's own start time is in the id: a retry of this attempt is placed once, while a new start
 						// gets a new id — a constant id would be silently deduplicated and never reach the agent.

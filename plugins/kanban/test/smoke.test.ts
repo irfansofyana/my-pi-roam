@@ -9,9 +9,24 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { ArchivedList, BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
+import {
+	ArchivedList,
+	BACKGROUND_CONTEXT as context,
+	idOf,
+	ThingsList,
+	until,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import { person, type TestServer, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { AgentKind, SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	person,
+	TEST_MODEL_PROVIDER,
+	type TestServer,
+	testModelProvider,
+	testServer,
+	thingsStore,
+} from "@earendil-works/pi-roam/v1/testing";
 import { BoardKind, type Card } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -29,7 +44,7 @@ before(async () => {
 	await writeFile(join(repo, "README.md"), "smoke\n", "utf8");
 	execFileSync("git", ["add", "README.md"], { cwd: repo });
 	execFileSync("git", ["commit", "-q", "-m", "first"], { cwd: repo });
-	t = await testServer({ plugins: [ROOT] }, context);
+	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, context);
 });
 
 after(async () => {
@@ -103,47 +118,88 @@ it("starts a card in a worktree and session of its own, shows its changes and la
 const NO_WORKERS =
 	Number(process.versions.node.split(".")[0]) < 26 ? "agent workers need Node 26, as Pi Roam installs it" : false;
 
-it("archives a stopped card's session once a new one has its work", { skip: NO_WORKERS }, async () => {
-	const store = await thingsStore(t.host, context);
-	const ann = await person(t, { name: "Bea", in: [store.pi], role: "editor" }, context);
-	const client = await t.client(ann, context);
-	const by = { kind: "person", person: ann.person } as const;
-	const project = await store.makeWorkspace(
-		{ kind: Project.name, name: "Restarts", workspace: store.pi, input: { folder: repo }, by },
-		context,
-	);
-	const board = await store.make({ kind: BoardKind.name, name: "Board", workspace: project, input: {}, by }, context);
-	const ref = await client.get(BoardKind.contract, { workspace: project, thing: board }, context);
-	const { id } = await ref.create!({ title: "Restarted" }, context);
-	/** The card once its start job is through, its session one of `not`'s none. */
-	const running = async (not?: string): Promise<Card> => {
-		let found: Card | undefined;
-		await until(
-			ref.cards!,
-			(cards) => {
-				found = cards.find((card) => card.id === id);
-				return found !== undefined && found.session !== null && found.session !== not && found.job === null;
-			},
+it(
+	"tells a card's agent of a comment, and archives a stopped card's session once a new one has its work",
+	{ skip: NO_WORKERS },
+	async () => {
+		const store = await thingsStore(t.host, context);
+		const ann = await person(t, { name: "Bea", in: [store.pi], role: "editor" }, context);
+		const client = await t.client(ann, context);
+		const by = { kind: "person", person: ann.person } as const;
+		const project = await store.makeWorkspace(
+			{ kind: Project.name, name: "Restarts", workspace: store.pi, input: { folder: repo }, by },
 			context,
 		);
-		return found!;
-	};
-	/** The sessions in the project's archive, once `count` are there. */
-	const archived = async (screen: string, count: number): Promise<readonly string[]> => {
-		const list = await client.get(ArchivedList, { workspace: project, screen }, context);
-		try {
-			return (await until(list.list, ({ rows }) => rows.length >= count, context)).rows.map((row) => row.workspace);
-		} finally {
-			list.release();
+		const board = await store.make(
+			{ kind: BoardKind.name, name: "Board", workspace: project, input: {}, by },
+			context,
+		);
+		const ref = await client.get(BoardKind.contract, { workspace: project, thing: board }, context);
+		const { id } = await ref.create!({ title: "Restarted" }, context);
+		/** The card once its start job is through, its session one of `not`'s none. */
+		const running = async (not?: string): Promise<Card> => {
+			let found: Card | undefined;
+			await until(
+				ref.cards!,
+				(cards) => {
+					found = cards.find((card) => card.id === id);
+					return found !== undefined && found.session !== null && found.session !== not && found.job === null;
+				},
+				context,
+			);
+			return found!;
+		};
+		/** The sessions in the project's archive, once `count` are there. */
+		const archived = async (screen: string, count: number): Promise<readonly string[]> => {
+			const list = await client.get(ArchivedList, { workspace: project, screen }, context);
+			try {
+				return (await until(list.list, ({ rows }) => rows.length >= count, context)).rows.map(
+					(row) => row.workspace,
+				);
+			} finally {
+				list.release();
+			}
+		};
+		await ref.start!({ card: id }, context);
+		const first = (await running()).session!;
+
+		// A person's comment reaches the agent, which answers it: the send was refused, unseen, while it was the person's.
+		const provider = await testModelProvider(t, { workspace: project, by: ann, script: ["Heard you."] }, context);
+		await t.host.root(async (root) => {
+			const workspace = first as never;
+			const list = await root.get(ThingsList, { workspace, kind: AgentKind.name, from: "" });
+			const own = (await until(list.list, () => true, root)).rows.filter((row) => row.from === null).at(-1);
+			const agent = await root.get(AgentKind.contract, { workspace, thing: idOf(AgentKind, own as never)! });
+			const conversation = await until(agent.main, (key) => key !== null, root);
+			await withTicks(agent, "configure")!.setModel(
+				{ conversation: conversation!, model: { provider, model: "faux-1" as never, thinking: "off" } },
+				root,
+			);
+		}, context);
+		await ref.comment!({ card: id, text: "Please look again" }, context);
+		const answered = () =>
+			t.host.root(async (root) => {
+				const control = await root.get(SessionControl, { session: first });
+				try {
+					return (await control.answer({ entries: 20 }, root)).answers;
+				} finally {
+					control.release();
+				}
+			}, context);
+		let answers = await answered();
+		for (let tries = 0; answers.length === 0 && tries < 100; tries += 1) {
+			await new Promise((done) => setTimeout(done, 100));
+			answers = await answered();
 		}
-	};
-	await ref.start!({ card: id }, context);
-	const first = (await running()).session!;
-	const stopped = await ref.stop!({ card: id }, context);
-	assert.deepEqual(stopped.oldSessions, [first]);
-	assert.deepEqual(await archived("stopped", 0), [], "a stopped card's session stays readable until it restarts");
-	await ref.start!({ card: id }, context);
-	const again = await running(first);
-	assert.deepEqual(again.oldSessions, []);
-	assert.deepEqual(await archived("restarted", 1), [first], "the old session alone, not the new one");
-});
+		assert.equal(answers[0]?.text, "Heard you.");
+		assert.equal(answers[0]?.author?.kind, "person");
+
+		const stopped = await ref.stop!({ card: id }, context);
+		assert.deepEqual(stopped.oldSessions, [first]);
+		assert.deepEqual(await archived("stopped", 0), [], "a stopped card's session stays readable until it restarts");
+		await ref.start!({ card: id }, context);
+		const again = await running(first);
+		assert.deepEqual(again.oldSessions, []);
+		assert.deepEqual(await archived("restarted", 1), [first], "the old session alone, not the new one");
+	},
+);

@@ -235,6 +235,24 @@ describe("attachments", () => {
 		});
 	});
 
+	it("takes a comment with a file and no words, and refuses another card's file", async () => {
+		const ann = await k.person("Ann");
+		const board = await k.thingIn(k.pi, "Board", {});
+		await k.role(k.pi, board, { kind: "person", person: ann.person }, "participant");
+		await k.holding(ann, k.pi, board, async (ref, ctx) => {
+			const made = await ref.create!({ title: "With a picture" }, ctx);
+			const other = await ref.create!({ title: "Another" }, ctx);
+			const { attachment } = await ref.beginAttachment!(
+				{ card: made.id, name: "shot.png", type: "image/png", size: 5, checksum: "abc" },
+				ctx,
+			);
+			const said = await ref.comment!({ card: made.id, text: "", files: [attachment, attachment] }, ctx);
+			assert.deepEqual(said.comments[0]?.files, [attachment]);
+			await refused(ref.comment!({ card: other.id, text: "Look", files: [attachment] }, ctx), "invalid");
+			await refused(ref.comment!({ card: made.id, text: " ", files: [] }, ctx), "invalid");
+		});
+	});
+
 	it("refuses a part the file does not have", async () => {
 		const ann = await k.person("Ann");
 		const board = await k.thingIn(k.pi, "Board", {});

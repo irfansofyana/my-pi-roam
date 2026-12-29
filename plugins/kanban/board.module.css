@@ -520,8 +520,7 @@
 		.appRailRow,
 		.appRailHere
 	):focus-visible,
-:is(.field, .inlineField) :is(input, textarea, select):focus-visible,
-.attachField:focus-within {
+:is(.field, .inlineField) :is(input, textarea, select):focus-visible {
 	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
 	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-ring));
 }
@@ -913,32 +912,6 @@
 	border-radius: var(--semantic-dimension-radius-small);
 }
 
-.attachField {
-	position: relative;
-	display: block;
-	padding: var(--semantic-dimension-space-padding-small);
-	border: var(--semantic-dimension-border-width-default) dashed var(--semantic-color-border-primary);
-	border-radius: var(--semantic-dimension-radius-small);
-	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-ui-tertiary);
-	text-align: center;
-	cursor: pointer;
-}
-
-.attachField:hover {
-	background: var(--semantic-color-background-fill-ghost-neutral-hover);
-}
-
-/* The browser's own file field covers its label unseen, so a press, a drop and the keyboard all still reach it. */
-.hiddenInput {
-	position: absolute;
-	inset: 0;
-	inline-size: 100%;
-	block-size: 100%;
-	opacity: 0;
-	cursor: pointer;
-}
-
 /* The Kanban app: its sections down the start, the picked section's list beside them. */
 
 .appPage {
@@ -1109,4 +1082,72 @@
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-x-small);
 	font: var(--semantic-typography-ui-secondary);
+}
+
+/* The comment box: the chat's field, its send button neutral as the board's other buttons, and the files that wait. */
+.commentPanel {
+	--semantic-color-icon-information: var(--semantic-color-text-primary);
+}
+
+.commentControls > [data-kanban-comment-submit] {
+	margin-inline-start: auto;
+}
+
+.waitingFiles {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin: 0;
+	padding: var(--semantic-dimension-space-padding-small);
+	list-style: none;
+}
+
+.waitingFile {
+	position: relative;
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	max-inline-size: 12rem;
+	block-size: 3.5rem;
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-surface);
+}
+
+.waitingFile > img {
+	max-inline-size: 100%;
+	block-size: 100%;
+	border-radius: inherit;
+	object-fit: cover;
+}
+
+.waitingName {
+	overflow: hidden;
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	font: var(--semantic-typography-ui-tertiary);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.waitingRemove {
+	position: absolute;
+	inset-block-start: -0.5rem;
+	inset-inline-end: -0.5rem;
+	display: flex;
+	padding: 0;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-text-primary);
+	color: var(--semantic-color-background-canvas);
+	cursor: pointer;
+}
+
+.waitingRemove > svg {
+	inline-size: 1.25rem;
+	block-size: 1.25rem;
+}
+
+/* A picture takes its own line; its name, size and Remove stand below it. */
+.attachment {
+	flex-wrap: wrap;
 }

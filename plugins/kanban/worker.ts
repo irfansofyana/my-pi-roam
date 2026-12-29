@@ -2,7 +2,19 @@
 // session, or one in a place below it) may list, read, create, edit, move and comment on cards with the ticks the
 // things layer grants it. A board id comes from the workspace things tools or from `make`.
 
-import { arr, bool, defineFacet, EpochMs, int, obj, opt, str, until, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	defineFacet,
+	EpochMs,
+	int,
+	lit,
+	obj,
+	opt,
+	str,
+	until,
+	WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import { chord, raiseAsAgents } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
@@ -26,7 +38,7 @@ import {
 	Stage,
 	StatusId,
 } from "./contract.ts";
-import { stageOf } from "./rules.ts";
+import { sizeWords, stageOf } from "./rules.ts";
 
 /** Where a board id comes from, as the tool descriptions say. */
 const BOARD_FROM = '`board` from `pi__things__workspace__things({ kind: "kanban__board" })` or a `make` answer';
@@ -116,6 +128,89 @@ function card() {
 					return found;
 				}, context),
 			),
+	});
+}
+
+/** The most text one `file` answer carries; a longer file is cut there. */
+const FILE_TEXT_MAX = 50 * 1024;
+
+/** The largest picture `file` answers with, as the files plugin's mentions. */
+const FILE_IMAGE_MAX = 20 * 1024 * 1024;
+
+/** A picture as a tool's structured output carries it: what code mode's `image()` shows. */
+const Picture = obj({ type: lit("image"), data: str(), mimeType: str() });
+
+/** The type of the picture `bytes` start as: a model refuses one named otherwise, so its name is not trusted. */
+function pictureType(bytes: Buffer): string | undefined {
+	if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+	if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return "image/jpeg";
+	const head = bytes.subarray(0, 12).toString("latin1");
+	if (head.startsWith("GIF87a") || head.startsWith("GIF89a")) return "image/gif";
+	return head.startsWith("RIFF") && head.endsWith("WEBP") ? "image/webp" : undefined;
+}
+
+/** `files`: what a card carries. */
+function files() {
+	return defineTool({
+		name: "files",
+		description:
+			`Lists the files people put on a card or its comments (${BOARD_FROM}). A comment names its own in \`files\`. ` +
+			"Answers `{ files: [{ file, name, type, size }] }`; open one with `file`.",
+		parameters: obj({ ...BOARD_ARG, card: CardId }),
+		structuredOutputSchema: obj({ files: arr(obj({ file: str(), name: str(), type: str(), size: int() })) }),
+		replay: "safe",
+		execute: async ({ board, card }, _api, context) =>
+			answered({
+				files: await chord(async (ctx) => {
+					const held = await getThingWith(BoardKind, board, "read", ctx);
+					return (await held.attachments({ card }, ctx)).map(({ attachment, name, type, size }) => ({
+						file: attachment,
+						name,
+						type,
+						size,
+					}));
+				}, context),
+			}),
+	});
+}
+
+/** `file`: one of a card's files, a picture as a picture and text as text. */
+function file() {
+	return defineTool({
+		name: "file",
+		description:
+			`Opens a file on a card (${BOARD_FROM}; \`file\` from \`files\`, a comment's \`files\` or the message that named ` +
+			"it). A picture (PNG, JPEG, GIF, WebP) comes as `image`: in a script, show it with `image(answer.image)`. Text " +
+			"comes as `text`, its first 50 KiB (`cut` when there was more). Other files are refused.",
+		parameters: obj({ ...BOARD_ARG, card: CardId, file: str({ min: 1, max: 64 }) }),
+		structuredOutputSchema: obj({ name: str(), image: opt(Picture), text: opt(str()), cut: opt(bool()) }),
+		replay: "safe",
+		execute: async ({ board, card, file: wanted }, _api, context) => {
+			const { name, bytes } = await chord(async (ctx) => {
+				const held = await getThingWith(BoardKind, board, "read", ctx);
+				const found = (await held.attachments({ card }, ctx)).find((each) => each.attachment === wanted);
+				if (found === undefined) throw new Error("kanban: this card has no such file; list them with `files`");
+				if (found.size > FILE_IMAGE_MAX) {
+					throw new Error(`kanban: ${found.name} is ${sizeWords(found.size)}, too large to open here`);
+				}
+				const parts: Buffer[] = [];
+				for (let part = 0; part < found.parts; part += 1) {
+					parts.push(Buffer.from(await held.attachmentPart({ attachment: wanted, part }, ctx), "base64"));
+				}
+				return { name: found.name, bytes: Buffer.concat(parts) };
+			}, context);
+			const mimeType = pictureType(bytes);
+			if (mimeType !== undefined) {
+				const image = { type: "image" as const, data: bytes.toString("base64"), mimeType };
+				return {
+					output: [image, { type: "text" as const, text: JSON.stringify({ name }) }],
+					structuredOutput: { name, image },
+				};
+			}
+			if (bytes.includes(0)) throw new Error(`kanban: ${name} is neither a picture nor text`);
+			const cut = bytes.byteLength > FILE_TEXT_MAX;
+			return answered({ name, text: bytes.subarray(0, FILE_TEXT_MAX).toString("utf8"), ...(cut ? { cut } : {}) });
+		},
 	});
 }
 
@@ -374,7 +469,7 @@ export default defineFacet((_host, self) => {
 		description: "Kanban boards: cards with columns, labels, dependencies and comments that people and agents share.",
 		instructions:
 			"Boards are project planning surfaces. Use `cards` to list, `card` to read one with its description and " +
-			"comments, `create` to add cards, `edit` to refine them, `move` to change columns, and `comment` to leave " +
+			"comments, `files` and `file` to see the pictures and files on it, `create` to add cards, `edit` to refine them, `move` to change columns, and `comment` to leave " +
 			"decisions. A card session reports with progress and depends on other cards with block; a blocked card cannot " +
 			"move forward until every blocker reaches " +
 			"Done. Prefer clear descriptions and small cards.",
@@ -382,6 +477,8 @@ export default defineFacet((_host, self) => {
 			make(here),
 			cards(),
 			card(),
+			files(),
+			file(),
 			create(),
 			edit(),
 			move(),

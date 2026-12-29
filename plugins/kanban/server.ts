@@ -8,6 +8,8 @@ import {
 	forbidden,
 	invalid,
 	type PiRoamPrincipal,
+	type Reference,
+	type SessionId,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime, serveRequestTypes, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
@@ -35,6 +37,7 @@ import { serveEngine } from "./engine.ts";
 import {
 	cleanLabels,
 	dependencyGraph,
+	filesSaid,
 	hasCycle,
 	letGo,
 	orderAtEnd,
@@ -53,7 +56,11 @@ function copyCard(card: Card): Card {
 		blockedBy: [...card.blockedBy],
 		author: { ...card.author },
 		responsible: card.responsible === null ? null : { ...card.responsible },
-		comments: card.comments.map((comment) => ({ ...comment, author: { ...comment.author } })),
+		comments: card.comments.map((comment) => ({
+			...comment,
+			author: { ...comment.author },
+			...(comment.files === undefined ? {} : { files: [...comment.files] }),
+		})),
 	};
 }
 
@@ -126,6 +133,22 @@ export default defineFacet((host, self) => {
 					ctx,
 				);
 			};
+
+			// A session's control takes the server only, so a person's comment or stop reaches the card's agent as the
+			// server's own call: with the caller's context it is refused, and the agent never hears of it.
+			const controlled = (
+				session: SessionId,
+				call: (control: Reference<typeof SessionControl>, root: Ctx<PiRoamPrincipal>) => Promise<unknown>,
+				ctx: Ctx<PiRoamPrincipal>,
+			) =>
+				runtime.value.host.root(async (root) => {
+					const control = await root.get(SessionControl, { session });
+					try {
+						await call(control, root);
+					} finally {
+						control.release();
+					}
+				}, ctx);
 
 			const authorOf = (ctx: Ctx<PiRoamPrincipal>): Author => {
 				const who = ctx.principal;
@@ -231,9 +254,9 @@ export default defineFacet((host, self) => {
 					);
 				},
 
-				comment: async ({ card: id, text: raw }, ctx) => {
+				comment: async ({ card: id, text: raw, files: brought = [] }, ctx) => {
 					const text = raw.trim();
-					if (text === "") throw invalid("args", "kanban: a comment needs text");
+					if (text === "" && brought.length === 0) throw invalid("args", "kanban: a comment needs text or a file");
 					if (text.length > CARD_COMMENT_MAX) {
 						throw invalid("args", `kanban: a comment may have at most ${CARD_COMMENT_MAX} characters`);
 					}
@@ -242,28 +265,46 @@ export default defineFacet((host, self) => {
 					if (before.comments.length >= CARD_COMMENTS_MAX) {
 						throw invalid("args", "kanban: this card has too many comments");
 					}
+					const kept = brought.length === 0 ? [] : await store.attachmentsOf({ board, card: id }, ctx);
+					const files = [...new Set(brought)].map((attachment) => {
+						const file = kept.find((each) => each.attachment === attachment);
+						if (file === undefined) throw invalid("args", "kanban: this card has no such file");
+						return file;
+					});
 					const at = epochNow();
 					const author = authorOf(ctx);
-					const comment = { id: uuidv7(), author, text, at };
+					const comment = {
+						id: uuidv7(),
+						author,
+						text,
+						at,
+						...(files.length === 0 ? {} : { files: files.map((file) => file.attachment) }),
+					};
 					const saved = await save({ ...before, updatedAt: at, comments: [...before.comments, comment] }, ctx);
 					// The comment is on the card first; a person's comment then reaches the card's agent as one input, so
 					// the doer reads it at its next step. A refused send leaves the comment standing.
 					if (before.session !== null && author.kind === "person") {
 						try {
-							const control = await ctx.get(SessionControl, { session: before.session });
-							try {
-								await control.send(
-									{
-										text: `Comment on your card #${before.number} ${before.title}:\n\n${text}`,
-										author: { kind: "person", person: author.id as never, name: author.name },
-										requestId: `kanban:comment:${comment.id}`,
-										whenBusy: "followUp",
-									},
-									ctx,
-								);
-							} finally {
-								control.release();
-							}
+							await controlled(
+								before.session,
+								(control, root) =>
+									control.send(
+										{
+											text: [
+												`Comment on your card #${before.number} ${before.title}:`,
+												text,
+												filesSaid(board, id, files),
+											]
+												.filter((part) => part !== "")
+												.join("\n\n"),
+											author: { kind: "person", person: author.id as never, name: author.name },
+											requestId: `kanban:comment:${comment.id}`,
+											whenBusy: "followUp",
+										},
+										root,
+									),
+								ctx,
+							);
 						} catch {
 							// The card keeps the comment; the agent reads it with the next input it gets.
 						}
@@ -348,12 +389,7 @@ export default defineFacet((host, self) => {
 					const before = cardOf(cards, id);
 					if (before.session !== null) {
 						try {
-							const control = await ctx.get(SessionControl, { session: before.session });
-							try {
-								await control.stop({}, ctx);
-							} finally {
-								control.release();
-							}
+							await controlled(before.session, (control, root) => control.stop({}, root), ctx);
 						} catch {
 							// The session may already be gone; the card still records the stop.
 						}
