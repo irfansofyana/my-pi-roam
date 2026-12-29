@@ -1,10 +1,38 @@
 // Pure rules shared by the Kanban plugin's server, worker and page: reading a card's stage, finding unfinished
 // blockers, detecting dependency cycles and normalising labels.
 
-import { CARD_COMMENT_MAX, CARD_COMMENTS_MAX, type Card, type Stage, type Status } from "./contract.ts";
+import {
+	type Attachment,
+	type BoardId,
+	CARD_COMMENT_MAX,
+	CARD_COMMENTS_MAX,
+	type Card,
+	type CardId,
+	OLD_SESSIONS_MAX,
+	type Stage,
+	type Status,
+} from "./contract.ts";
 
 /** How long a working card may go without a progress line before a person is told it has gone quiet. */
 export const QUIET_MS = 15 * 60_000;
+
+/** A file's size in words a person reads. */
+export function sizeWords(size: number): string {
+	if (size < 1024) return `${size} B`;
+	if (size < 1024 * 1024) return `${Math.round(size / 1024)} kB`;
+	return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** `files` of `card` as its agent is told of them: a line each, and how to open one. Nothing for none. */
+export function filesSaid(board: BoardId, card: CardId, files: readonly Attachment[]): string {
+	if (files.length === 0) return "";
+	return [
+		`Files (open each with the board's \`file\` tool: board ${board}, card ${card}):`,
+		...files.map(
+			(file) => `- ${file.name} (${file.type || "unknown type"}, ${sizeWords(file.size)}): file ${file.attachment}`,
+		),
+	].join("\n");
+}
 
 /**
  * A card's comments with `comment` added: its words cut to the card's own bound, and nothing added past its count —
@@ -18,6 +46,33 @@ export function roomForComments(comments: Card["comments"], comment: Card["comme
 /** The stage of column `id`, or `undefined` when the board has no such column. */
 export function stageOf(statuses: readonly Status[], id: string): Stage | undefined {
 	return statuses.find((status) => status.id === id)?.stage;
+}
+
+/**
+ * Whether a working card's agent has gone quiet: it has one (a session, or a start under way) and its progress line has
+ * not moved for `QUIET_MS`. A card nobody works on — stopped, or moved there by hand — is idle, never quiet.
+ */
+export function isQuiet(card: Card, statuses: readonly Status[], at: number): boolean {
+	return (
+		!card.archived &&
+		card.problem === null &&
+		(card.session !== null || card.job !== null) &&
+		stageOf(statuses, card.status) === "working" &&
+		card.progressAt !== null &&
+		at - card.progressAt > QUIET_MS
+	);
+}
+
+/** Whether a working card has no agent on it: stopped, or moved there by hand. */
+export function isIdle(card: Card, statuses: readonly Status[]): boolean {
+	return (
+		!card.archived &&
+		card.worker === "agent" &&
+		card.problem === null &&
+		card.session === null &&
+		card.job === null &&
+		stageOf(statuses, card.status) === "working"
+	);
 }
 
 /** Whether a card's column is in the Done stage. */
@@ -78,6 +133,14 @@ export function orderAtEnd(cards: readonly Card[], status: string): number {
 	);
 }
 
+/** The sessions `card` has let go of once it lets go of the one it has too. */
+export function letGo(card: Card): NonNullable<Card["oldSessions"]> {
+	const old = card.oldSessions ?? [];
+	return card.session === null || old.includes(card.session)
+		? [...old]
+		: [...old, card.session].slice(-OLD_SESSIONS_MAX);
+}
+
 /** Card number text for a list of cards: `#4, #7`. */
 export function cardNumbers(cards: readonly Card[]): string {
 	return cards.map((card) => `#${card.number}`).join(", ");
@@ -95,13 +158,7 @@ export function stewardNeeds(cards: readonly Card[], statuses: readonly Status[]
 	const active = cards.filter((card) => !card.archived);
 	return {
 		failed: active.filter((card) => card.problem !== null),
-		quiet: active.filter(
-			(card) =>
-				card.problem === null &&
-				stageOf(statuses, card.status) === "working" &&
-				card.progressAt !== null &&
-				at - card.progressAt > QUIET_MS,
-		),
+		quiet: active.filter((card) => isQuiet(card, statuses, at)),
 		review: active.filter((card) => card.problem === null && stageOf(statuses, card.status) === "review"),
 	};
 }
@@ -115,6 +172,7 @@ export function stewardBrief(
 	statuses: readonly Status[],
 	cards: readonly Card[],
 	at: number,
+	agentsLand: boolean,
 ): string {
 	const needs = stewardNeeds(cards, statuses, at);
 	const lines: string[] = [`Board ${board} needs you.`];
@@ -127,10 +185,16 @@ export function stewardBrief(
 	};
 	say("Failed", needs.failed, "read each with `card`, comment what you find, `start` it again or ask the person");
 	say("Quiet", needs.quiet, "a working card has not moved; `card` to read it, comment, then `block` or `finish` it");
-	say("To review", needs.review, "read `card` and the review request; `land` it or comment what to change");
+	say(
+		"To review",
+		needs.review,
+		agentsLand
+			? "read `card` and the review request; `land` it or comment what to change"
+			: "a person lands these; leave them where they are, and comment only what would help the person decide",
+	);
 	lines.push(
 		"",
-		"Use the board's tools: `cards`, `card`, `start`, `land`, `comment`, `move`, `ready`, `finish`. Say what you did in one short message to the person; do nothing a person should decide.",
+		`Use the board's tools: \`cards\`, \`card\`, \`start\`, ${agentsLand ? "`land`, " : ""}\`comment\`, \`move\`, \`ready\`, \`finish\`. Say what you did in one short message to the person; do nothing a person should decide.`,
 	);
 	return lines.join("\n");
 }

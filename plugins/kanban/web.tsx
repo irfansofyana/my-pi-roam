@@ -13,7 +13,7 @@ import {
 	useMessages,
 	ViewColumn2Icon,
 } from "@earendil-works/pi-roam/v1/web";
-import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
+import { CodingRailRows, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { homePart } from "@earendil-works/pi-roam/v1/web/home";
 import { useState } from "react";
 import { ThreadsSessionContext } from "../threads/contract.web.ts";
@@ -24,7 +24,7 @@ import { BoardKind, BoardView, KanbanApp, Review } from "./contract.ts";
 import { KanbanTile } from "./home.tsx";
 import { messages } from "./messages.ts";
 import { kanbanPlugin } from "./plugin.ts";
-import { KANBAN_RAIL } from "./rail.tsx";
+import { KANBAN_RAIL, KANBAN_RAIL_ROWS } from "./rail.tsx";
 import { BoardSettings, SETTINGS_READ } from "./settings.tsx";
 import { appRoute, KanbanAppPage } from "./todo.tsx";
 
@@ -54,6 +54,7 @@ export default defineFacet((_host, self) => {
 	});
 	// A project offers a board among its first things in "+ New".
 	self.contribute(CodingRailSections, KANBAN_RAIL);
+	self.contribute(CodingRailRows, KANBAN_RAIL_ROWS);
 	// Home's tile beside Coding: the app one press from the Pi's front page.
 	homePart(self, { slot: "tile", part: kanbanPlugin.id("app"), component: KanbanTile });
 	self.contribute(Recommended, [{ place: Project, kinds: [BoardKind] }]);
@@ -75,14 +76,16 @@ function ReviewForm({ input, canAnswer, pending, answer, workspace }: ReviewProp
 	const [text, setText] = useState<string | undefined>(undefined);
 	const off = !canAnswer || pending;
 	return (
-		<div data-kanban-review-form="">
+		<div className={styles.reviewForm} data-kanban-review-form="">
 			<strong>{`#${input.number} ${input.title}`}</strong>
-			<p>{input.summary}</p>
-			{input.tests.trim() === "" ? null : <p>{`${t("reviewTests")}: ${input.tests}`}</p>}
+			<p className={styles.description}>{input.summary}</p>
+			{input.tests.trim() === "" ? null : <p className={styles.meta}>{`${t("reviewTests")}: ${input.tests}`}</p>}
 			{text === undefined ? null : (
 				<textarea
 					aria-label={t("writeChanges")}
+					className={styles.captureField}
 					onChange={(event) => setText(event.target.value)}
+					placeholder={t("writeChanges")}
 					rows={3}
 					value={text}
 				/>
@@ -97,7 +100,7 @@ function ReviewForm({ input, canAnswer, pending, answer, workspace }: ReviewProp
 				{t("openCardLink")}
 			</a>
 			{text === undefined ? (
-				<div>
+				<div className={styles.actions}>
 					<Button disabled={off} hierarchy="primary" onClick={() => void answer({ land: true })}>
 						{t("landIt")}
 					</Button>
@@ -106,7 +109,7 @@ function ReviewForm({ input, canAnswer, pending, answer, workspace }: ReviewProp
 					</Button>
 				</div>
 			) : (
-				<div>
+				<div className={styles.actions}>
 					<Button
 						disabled={off || text.trim() === ""}
 						hierarchy="primary"

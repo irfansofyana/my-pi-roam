@@ -32,10 +32,13 @@ import {
 	Card,
 	CardId,
 	CardV1,
+	CardV2,
+	CardV3,
 	Config,
 	ConfigV1,
 	ConfigV2,
 	ConfigV3,
+	ConfigV4,
 	FIRST_CONFIG,
 	FIRST_STATUSES,
 	Status,
@@ -48,6 +51,7 @@ const CardColumn = str<CardId>();
 /** The settings' frozen shapes, as types, for the migrations that read older cells. */
 type ConfigV2Value = Static<typeof ConfigV2>;
 type ConfigV3Value = Static<typeof ConfigV3>;
+type ConfigV4Value = Static<typeof ConfigV4>;
 
 /** A board's row. */
 export const StoredBoard = obj({
@@ -74,66 +78,77 @@ export const StoredCard = obj({
 export type StoredCard = Static<typeof StoredCard>;
 
 /**
- * Boards at version 4: the settings grew `steward`, then `publish` grew a pull-request option, so the `config` column
- * walked versions 2, 3 and 4, each older shape kept in the table's history, and steward fields arrived as columns.
+ * Boards at version 5: the settings grew `steward`, `publish` grew a pull-request option, then `agentsLand` arrived, so
+ * the `config` column walked versions 2 to 5, each older shape kept in the table's history, and steward fields arrived as columns.
  */
 const Boards = evolveTable(
 	evolveTable(
 		evolveTable(
-			kanbanPlugin.table("boards", {
-				version: 1,
-				columns: {
-					board: BoardColumn,
-					workspace: WorkspaceId,
-					owner: PersonId,
-					config: json(ConfigV1, { version: 1 }),
-					statuses: json(arr(Status), { version: 1 }),
-					numbered: int(),
-				},
-				key: ["board"],
-				indexes: { by_workspace: ["workspace", "board"] },
-			}),
+			evolveTable(
+				kanbanPlugin.table("boards", {
+					version: 1,
+					columns: {
+						board: BoardColumn,
+						workspace: WorkspaceId,
+						owner: PersonId,
+						config: json(ConfigV1, { version: 1 }),
+						statuses: json(arr(Status), { version: 1 }),
+						numbered: int(),
+					},
+					key: ["board"],
+					indexes: { by_workspace: ["workspace", "board"] },
+				}),
+				(edit) =>
+					edit.json(
+						"config",
+						json(ConfigV2, {
+							version: 2,
+							// A cell written before the settings grew shape, checks and publish reads with their defaults.
+							migrate: (old) => {
+								const base = old as Record<string, unknown>;
+								return {
+									...base,
+									shape: (base.shape as ConfigV2Value["shape"] | undefined) ?? "squash",
+									checks: (base.checks as string[] | undefined) ?? [],
+									publish: (base.publish as ConfigV2Value["publish"] | undefined) ?? "local",
+								} as ConfigV2Value;
+							},
+						}),
+					),
+			),
 			(edit) =>
-				edit.json(
-					"config",
-					json(ConfigV2, {
-						version: 2,
-						// A cell written before the settings grew shape, checks and publish reads with their defaults.
-						migrate: (old) => {
-							const base = old as Record<string, unknown>;
-							return {
-								...base,
-								shape: (base.shape as ConfigV2Value["shape"] | undefined) ?? "squash",
-								checks: (base.checks as string[] | undefined) ?? [],
-								publish: (base.publish as ConfigV2Value["publish"] | undefined) ?? "local",
-							} as ConfigV2Value;
-						},
-					}),
-				),
+				edit
+					.json(
+						"config",
+						json(ConfigV3, {
+							version: 3,
+							// A cell written before the steward reads with none: an agent that acts must be a choice.
+							migrate: (old) => {
+								const base = old as Record<string, unknown>;
+								return { ...base, steward: (base.steward as boolean | undefined) ?? false } as ConfigV3Value;
+							},
+						}),
+					)
+					.add("steward", opt(str()))
+					.add("stewardAt", opt(int())),
 		),
 		(edit) =>
-			edit
-				.json(
-					"config",
-					json(ConfigV3, {
-						version: 3,
-						// A cell written before the steward reads with none: an agent that acts must be a choice.
-						migrate: (old) => {
-							const base = old as Record<string, unknown>;
-							return { ...base, steward: (base.steward as boolean | undefined) ?? false } as ConfigV3Value;
-						},
-					}),
-				)
-				.add("steward", opt(str()))
-				.add("stewardAt", opt(int())),
+			edit.json(
+				"config",
+				json(ConfigV4, {
+					version: 4,
+					// The shape did not change from 3; `publish` gained a value, which an older cell never holds.
+					migrate: (old) => old as never,
+				}),
+			),
 	),
 	(edit) =>
 		edit.json(
 			"config",
 			json(Config, {
-				version: 4,
-				// The shape did not change from 3; `publish` gained a value, which an older cell never holds.
-				migrate: (old) => old as never,
+				version: 5,
+				// A board made before the choice existed keeps landing with people until one of them says otherwise.
+				migrate: (old) => ({ ...(old as ConfigV4Value), agentsLand: false }),
 			}),
 		),
 );
@@ -145,38 +160,53 @@ const Reviews = kanbanPlugin.table("reviews", {
 });
 
 /**
- * Cards at version 2: `progressAt` joined the card, so its JSON column moved to version 2 and the table evolves with a
- * recorded step. A table's definition is never edited in place: chord fingerprints it on first apply and refuses a
- * different definition at the same version.
+ * Cards at version 4: `progressAt` joined the card, then `oldSessions`, then a comment's files, so its JSON column
+ * moved to versions 2, 3 and 4 and the table evolves with a recorded step for each. A table's definition is never edited
+ * in place, nor is a shape it is made of (`CommentV1`): chord fingerprints it on first apply and refuses a different
+ * definition at the same version.
  */
 const Cards = evolveTable(
-	kanbanPlugin.table("cards", {
-		version: 1,
-		columns: {
-			board: BoardColumn,
-			card: CardColumn,
-			rev: int(),
-			session: str(),
-			status: str(),
-			body: json(CardV1, { version: 1 }),
-		},
-		key: ["board", "card"],
-		indexes: {
-			by_session: ["session", "board", "card"],
-			by_status: ["board", "status", "card"],
-		},
-	}),
-	(edit) =>
-		edit.json("body", {
-			...json(Card, {
-				version: 2,
-				// A body written before the progress line carried its time reads as never having written one.
-				migrate: (old) => {
-					const base = old as Record<string, unknown>;
-					return { ...base, progressAt: (base.progressAt as Card["progressAt"] | undefined) ?? null } as Card;
+	evolveTable(
+		evolveTable(
+			kanbanPlugin.table("cards", {
+				version: 1,
+				columns: {
+					board: BoardColumn,
+					card: CardColumn,
+					rev: int(),
+					session: str(),
+					status: str(),
+					body: json(CardV1, { version: 1 }),
+				},
+				key: ["board", "card"],
+				indexes: {
+					by_session: ["session", "board", "card"],
+					by_status: ["board", "status", "card"],
 				},
 			}),
-		}),
+			(edit) =>
+				edit.json("body", {
+					...json(CardV2, {
+						version: 2,
+						// A body written before the progress line carried its time reads as never having written one.
+						migrate: (old) => {
+							const base = old as Record<string, unknown>;
+							return {
+								...base,
+								progressAt: (base.progressAt as Card["progressAt"] | undefined) ?? null,
+							} as Static<typeof CardV2>;
+						},
+					}),
+				}),
+		),
+		(edit) =>
+			edit.json("body", {
+				// A card written before it kept them let go of none it knows.
+				...json(CardV3, { version: 3, migrate: (old) => old as Static<typeof CardV3> }),
+			}),
+	),
+	// A comment written before it could bring files brought none.
+	(edit) => edit.json("body", json(Card, { version: 4, migrate: (old) => old as Card })),
 );
 
 /** A file on a card: its details, one row per file; its bytes live in `AttachmentParts`. */

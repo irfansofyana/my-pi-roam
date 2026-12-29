@@ -1,3 +1,47 @@
+## Unreleased
+
+### Added
+
+- Cards drag between columns. Dropping one with unlanded work on Done is refused with why.
+- Backlog, stopped and failed cards start from their tile; a queued card can leave the queue; a failed landing can be
+  tried again; a card links to its session and its pull request.
+- A review is answered in its card's panel, by the same form the Inbox draws.
+- A board's row in the Projects tree says how many cards need you, or how many run; its tooltip says why.
+- A card has one box for words and files, as a chat's: **+**, paste (anywhere in the card) or drop, Enter sends. Files show
+  in their comment, which may be files alone. It takes the place of the separate Files field; files already on a card stay
+  listed. A card keeps up to 50 files instead of 10, and shows pictures up to 8 MiB.
+- Agents open a card's files: `files` lists them, `file` shows a picture or reads text. A comment and a card's first
+  message name them. Stored cards go to version 4.
+- A filter over the columns, and "Add a card" in Backlog that stays open for the next one.
+
+- **Agents may land work**, a board setting, off by default. While it is off, `land` refuses every caller but a person, and
+  the steward is not woken for work waiting to land; while on, an agent lands only a card in Review.
+
+### Changed
+
+- The board's buttons and its open card's outline are neutral instead of blue, which is left for a working agent, links and
+  focus. The app's chosen section is grey, as in the sidebar. Column names are smaller, a failure's reason is larger.
+  Buttons and the panel's section names are as large as the text around them.
+- The board, card panel, app and settings are redrawn. Every tile says in one coloured line what its card is doing, and
+  the app's lists use the same words. The panel opens over the columns, beside them in a wide pane, and instead of them
+  on a phone.
+- A card's session in Threads shows the card's state, linked to the card, instead of repeating its title.
+- Starting a stopped card again archives the session it had, once the new one has the work.
+- An agent's assignment now tells it to report progress, commit, and call `ready` (or `finish`).
+
+### Fixed
+
+- A person's comment never reached the card's agent, and stopping a card left its agent running: the session refused both
+  without a word.
+- **Show changes** and landing from the board or the agent's `land` tool always failed on a real server.
+- `land` ignored *Open a pull request* and merged into the base; opening one skipped the checks.
+- A stopped card was called quiet after 15 minutes, which also woke the steward.
+- Starting a stopped or failed card on a full board queued it where the queue never looked.
+- Stopping a card while it was starting could be undone by the start.
+- A comment written while a card failed, finished or landed could be lost.
+- Side by side drew the plain patch as well; styles that named missing tokens drew nothing; the app's Inbox did not
+  follow its cards.
+
 ## [0.8.0]
 
 ### Added

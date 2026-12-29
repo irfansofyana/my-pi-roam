@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
 import { FailedBefore, Filed, FiledAt, PinMark, SnoozedUntil } from "../contract.ts";
-import { filingOf, grouped, groupOf, nextWake, returnedAt, type SessionFacts } from "../grouping.ts";
+import { activityCounts, filingOf, grouped, groupOf, nextWake, returnedAt, type SessionFacts } from "../grouping.ts";
 import {
 	fieldTime,
 	fieldValue,
@@ -45,7 +45,12 @@ describe("groupOf", () => {
 	it("puts a working session in Working unless it waits on a request", () => {
 		const working = facts({}, { attention: "working" });
 		assert.equal(groupOf(working, undefined, NOW), "working");
-		assert.equal(groupOf(working, NOW - 1_000, NOW), "open");
+		assert.equal(groupOf(working, NOW - 1_000, NOW), "needs");
+	});
+
+	it("puts a failed session, or one that asks, in Needs you", () => {
+		assert.equal(groupOf(facts({}, { attention: "failed" }), undefined, NOW), "needs");
+		assert.equal(groupOf(facts({}, { attention: "needs-you" }), undefined, NOW), "needs");
 	});
 
 	it("shows a pinned session in Pinned unless it is snoozed or settled", () => {
@@ -58,10 +63,10 @@ describe("groupOf", () => {
 		assert.equal(groupOf(snoozed(NOW + HOUR), undefined, NOW), "snoozed");
 		assert.equal(groupOf(snoozed(NOW - 1), undefined, NOW), "open");
 		// A request raised after the snooze wakes it; one already open then was put off with it.
-		assert.equal(groupOf(snoozed(NOW + HOUR), NOW - 1_000, NOW), "open");
+		assert.equal(groupOf(snoozed(NOW + HOUR), NOW - 1_000, NOW), "needs");
 		assert.equal(groupOf(snoozed(NOW + HOUR), NOW - HOUR, NOW), "snoozed");
 		// A failure after the snooze wakes it; a failure already there when snoozed doesn't.
-		assert.equal(groupOf(snoozed(NOW + HOUR, { attention: "failed" }), undefined, NOW), "open");
+		assert.equal(groupOf(snoozed(NOW + HOUR, { attention: "failed" }), undefined, NOW), "needs");
 		assert.equal(
 			groupOf(snoozed(NOW + HOUR, { attention: "failed" }, { [FailedBefore.name]: true }), undefined, NOW),
 			"snoozed",
@@ -71,7 +76,7 @@ describe("groupOf", () => {
 	it("settles a session until it gets a newer message or waits on a request", () => {
 		const settled = facts({ [Filed.name]: "settled", [FiledAt.name]: NOW - 1_000 });
 		assert.equal(groupOf(settled, undefined, NOW), "settled");
-		assert.equal(groupOf(settled, NOW - 500, NOW), "open");
+		assert.equal(groupOf(settled, NOW - 500, NOW), "needs");
 		assert.equal(
 			groupOf(
 				facts({ [Filed.name]: "settled", [FiledAt.name]: NOW - HOUR }, { touchedAt: at(NOW - 1) }),
@@ -109,12 +114,35 @@ describe("grouped", () => {
 			row(3, { attention: "working", touchedAt: at(NOW - 2) }),
 		];
 		const g = grouped(rows, new Map([[3 as never, NOW - 1]]), NOW);
-		// Session 3 waits on a request, so it is in Open rather than Working.
+		// Session 3 waits on a request, so it needs the person rather than being in Working.
+		assert.deepEqual(
+			g.needs.map((r) => r.row),
+			[3],
+		);
 		assert.deepEqual(
 			g.open.map((r) => r.row),
-			[2, 3, 1],
+			[2, 1],
 		);
 		assert.equal(g.working.length, 0);
+	});
+});
+
+describe("activityCounts", () => {
+	it("counts what needs the person, failed and works, but nothing snoozed or settled", () => {
+		const settled = { [Filed.name]: "settled", [FiledAt.name]: NOW };
+		const rows = [
+			facts({}, { attention: "working" }),
+			facts({}, { attention: "working" }),
+			facts({ [PinMark.name]: true }, { attention: "failed" }),
+			facts(settled, { attention: "failed" }),
+			snoozed(NOW + HOUR, { attention: "failed" }, { [FailedBefore.name]: true }),
+			facts(),
+		].map((each, i) => ({ ...each, row: i as never }));
+		assert.deepEqual(activityCounts(rows, new Map([[0 as never, NOW]]), NOW), {
+			"needs-you": 1,
+			failed: 1,
+			working: 1,
+		});
 	});
 });
 

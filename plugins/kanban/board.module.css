@@ -1,8 +1,10 @@
-/* The Kanban plugin's board: Elanor tokens only. Columns scroll sideways on narrow screens; the open card sits beside
- * them on a desktop and below them on a phone. */
+/* The Kanban plugin's board, card panel, app and settings: Elanor tokens only. The columns share the pane's width; what
+ * changes with room (the panel beside, over or instead of the columns) asks the layout's own width, never the window's,
+ * because a board also opens in half a window. */
 
 .board {
 	display: flex;
+	flex: 1 1 auto;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-medium);
 	box-sizing: border-box;
@@ -12,18 +14,87 @@
 	color: var(--semantic-color-text-primary);
 }
 
+/* Buttons here are neutral (Elanor's are blue): blue is left to say that an agent works, and to show links and focus. */
+.board {
+	--semantic-color-background-fill-primary: var(--semantic-color-text-primary);
+	--semantic-color-background-fill-primary-hover: color-mix(
+		in oklab,
+		var(--semantic-color-text-primary) 85%,
+		var(--semantic-color-background-canvas)
+	);
+	--semantic-color-background-fill-primary-active: color-mix(
+		in oklab,
+		var(--semantic-color-text-primary) 75%,
+		var(--semantic-color-background-canvas)
+	);
+	--semantic-color-text-on-primary-fill: var(--semantic-color-background-canvas);
+	--semantic-color-text-information: var(--semantic-color-text-primary);
+	--semantic-color-border-information: var(--semantic-color-border-primary);
+}
+
+/* As large as the text around them, with room around the words: as high as the filter beside New card. */
+.board :is(button, a)[data-hierarchy]:not([data-icon-button]) {
+	padding: var(--semantic-dimension-space-control-padding-block-small)
+		var(--semantic-dimension-space-control-padding-inline-small);
+	font: var(--semantic-typography-ui-secondary);
+}
+
 .head {
 	display: flex;
 	flex-wrap: wrap;
-	align-items: flex-end;
+	align-items: center;
 	justify-content: space-between;
 	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.headTitle {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+.headTitle h2,
+.appHead h2 {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.headTools {
+	display: flex;
+	flex: 0 1 auto;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+.filter {
+	flex: 1 1 9rem;
+	box-sizing: border-box;
+	min-inline-size: 7rem;
+	max-inline-size: 14rem;
+	padding: var(--semantic-dimension-space-control-padding-block-small)
+		var(--semantic-dimension-space-control-padding-inline-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
 }
 
 .meta {
 	margin: 0;
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
+	overflow-wrap: anywhere;
+}
+
+.hint {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
 }
 
 .toggle {
@@ -32,131 +103,226 @@
 	gap: var(--semantic-dimension-space-gap-x-small);
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
-	white-space: nowrap;
 }
 
 .empty {
-	margin: 0;
-	padding: var(--semantic-dimension-space-padding-medium);
-	border: var(--semantic-dimension-border-width-default) dashed var(--semantic-color-border-secondary);
-	border-radius: var(--semantic-dimension-radius-medium);
-	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-ui-secondary);
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: var(--semantic-dimension-space-padding-large) var(--semantic-dimension-space-padding-medium);
+	text-align: center;
 }
 
-.layout {
+.empty h3 {
+	margin: 0;
+}
+
+/* The strip of cards that need a person: one group per reason, on one line while they fit. */
+
+.todo {
 	display: flex;
 	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-large);
+}
+
+.todoGroup {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+}
+
+.todoLabel {
+	font: var(--semantic-typography-ui-tertiary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+}
+
+.todoLabel[data-tone="negative"] {
+	color: var(--semantic-color-text-negative);
+}
+
+.todoLabel[data-tone="warning"] {
+	color: var(--semantic-color-text-warning);
+}
+
+.todoChip {
+	overflow: hidden;
+	max-inline-size: 16rem;
+	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-tertiary);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.todoChip:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+/* The columns, and the open card at their end. */
+
+.layout {
+	position: relative;
+	display: flex;
 	align-items: flex-start;
 	gap: var(--semantic-dimension-space-gap-medium);
+	container-type: inline-size;
+	inline-size: 100%;
 	min-inline-size: 0;
 }
 
 .columns {
-	display: flex;
-	flex: 1 1 36rem;
+	display: grid;
+	flex: 1 1 0;
+	grid-auto-columns: minmax(9.5rem, 1fr);
+	grid-auto-flow: column;
 	gap: var(--semantic-dimension-space-gap-small);
-	align-items: flex-start;
 	min-inline-size: 0;
 	overflow-x: auto;
-	padding-block-end: var(--semantic-dimension-space-padding-x-small);
 }
 
 .column {
 	display: flex;
-	flex: 1 0 13rem;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-small);
-	min-inline-size: 13rem;
-	max-inline-size: 22rem;
-	padding: var(--semantic-dimension-space-padding-small);
-	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	box-sizing: border-box;
+	min-inline-size: 0;
+	min-block-size: max(14rem, calc(100dvh - 12rem));
+	padding: var(--semantic-dimension-space-padding-x-small);
+	border: var(--semantic-dimension-border-width-default) solid transparent;
 	border-radius: var(--semantic-dimension-radius-medium);
 	background: var(--semantic-color-background-fill-secondary);
-	box-sizing: border-box;
+}
+
+.column[data-over] {
+	border-color: var(--semantic-color-text-primary);
 }
 
 .columnHead {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
 	gap: var(--semantic-dimension-space-gap-x-small);
-	padding-inline: var(--semantic-dimension-space-padding-xx-small);
+	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-x-small) 0;
 }
 
 .columnHead h3 {
+	overflow: hidden;
 	margin: 0;
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.stageDot,
+.dot {
+	flex: none;
+	inline-size: 0.5rem;
+	block-size: 0.5rem;
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-icon-secondary);
+}
+
+.column[data-stage="working"] .stageDot {
+	background: var(--semantic-color-icon-information);
+}
+
+.column[data-stage="review"] .stageDot {
+	background: var(--semantic-color-icon-warning);
+}
+
+.column[data-stage="done"] .stageDot {
+	background: var(--semantic-color-icon-positive);
 }
 
 .count {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	min-inline-size: var(--semantic-dimension-size-x-small);
-	padding-inline: var(--semantic-dimension-space-padding-xx-small);
-	border-radius: var(--semantic-dimension-radius-full);
-	background: var(--semantic-color-background-surface);
+	margin-inline-start: auto;
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-tertiary);
+	font-variant-numeric: tabular-nums;
 }
 
 .cards {
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-x-small);
-	min-block-size: 1rem;
+	max-block-size: max(20rem, calc(100dvh - 15rem));
+	overflow-y: auto;
 }
 
 .emptyColumn {
 	margin: 0;
-	padding: var(--semantic-dimension-space-padding-small);
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-x-small);
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-tertiary);
 }
 
+.addCard {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding: var(--semantic-dimension-space-padding-x-small);
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	cursor: pointer;
+}
+
+.addCard:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+/* A card's tile. */
+
 .card {
+	position: relative;
+	flex: none;
+	box-sizing: border-box;
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-surface);
+}
+
+.card:hover {
+	border-color: var(--semantic-color-border-primary);
+}
+
+.card[data-tone="negative"] {
+	border-color: var(--semantic-color-border-negative);
+}
+
+.card[data-open] {
+	border-color: var(--semantic-color-text-primary);
+}
+
+.card[data-archived],
+.card[data-dragging] {
+	opacity: var(--semantic-number-opacity-disabled);
+}
+
+.cardOpen {
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-x-small);
 	box-sizing: border-box;
 	inline-size: 100%;
 	padding: var(--semantic-dimension-space-padding-small);
-	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
-	border-radius: var(--semantic-dimension-radius-small);
-	background: var(--semantic-color-background-surface);
-	color: var(--semantic-color-text-primary);
+	border: 0;
+	border-radius: inherit;
+	background: transparent;
+	color: inherit;
+	font: inherit;
 	text-align: start;
 	cursor: pointer;
-	font: inherit;
-}
-
-.card:hover,
-.card:focus-visible {
-	border-color: var(--semantic-color-border-active);
-	background: var(--semantic-color-background-fill-neutral-hover);
-}
-
-.card:focus-visible {
-	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
-	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-ring));
-}
-
-.cardArchived {
-	opacity: var(--semantic-number-opacity-disabled);
-}
-
-.cardTop {
-	display: flex;
-	align-items: baseline;
-	gap: var(--semantic-dimension-space-gap-x-small);
-	min-inline-size: 0;
-}
-
-.cardNumber {
-	flex: none;
-	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-ui-tertiary);
-	font-variant-numeric: tabular-nums;
 }
 
 .cardTitle {
@@ -166,6 +332,42 @@
 	font-weight: var(--semantic-font-weight-ui-emphasis);
 }
 
+.cardFoot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-block-size: 1.5rem;
+}
+
+.card:has(.cardStart) .cardFoot {
+	padding-inline-end: 3.5rem;
+}
+
+.cardStart {
+	position: absolute;
+	inset-block-end: var(--semantic-dimension-space-padding-x-small);
+	inset-inline-end: var(--semantic-dimension-space-padding-x-small);
+	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-x-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-tertiary);
+	cursor: pointer;
+}
+
+.cardStart:hover {
+	background: var(--semantic-color-background-fill-secondary-hover);
+}
+
+.cardNumber {
+	flex: none;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-variant-numeric: tabular-nums;
+}
+
 .tags {
 	display: flex;
 	flex-wrap: wrap;
@@ -173,55 +375,83 @@
 }
 
 .tag {
-	display: inline-flex;
-	align-items: center;
 	padding-inline: var(--semantic-dimension-space-padding-x-small);
 	border-radius: var(--semantic-dimension-radius-full);
 	background: var(--semantic-color-background-fill-secondary);
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-tertiary);
+	overflow-wrap: anywhere;
 }
 
-.cardState {
+/* A card's one line: a dot in its tone, and the words. */
+
+.line {
 	display: flex;
-	flex-wrap: wrap;
+	align-items: baseline;
 	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
 }
 
-.blocked,
-.archived {
-	display: inline-flex;
-	align-items: center;
-	padding-inline: var(--semantic-dimension-space-padding-x-small);
-	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-warning);
-	border-radius: var(--semantic-dimension-radius-full);
+.lineText {
+	display: -webkit-box;
+	overflow: hidden;
+	min-inline-size: 0;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow-wrap: anywhere;
+}
+
+.line[data-tone="negative"] {
+	color: var(--semantic-color-text-negative);
+}
+
+/* On its tile a failure's reason is what there is to read, so it is as large as the title. */
+.card .line[data-tone="negative"] {
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.line[data-tone="warning"] {
 	color: var(--semantic-color-text-warning);
-	font: var(--semantic-typography-ui-tertiary);
 }
 
-.archived {
-	border-color: var(--semantic-color-border-secondary);
-	color: var(--semantic-color-text-secondary);
+.line[data-tone="negative"] .dot {
+	background: var(--semantic-color-icon-negative);
 }
 
-.cardMeta {
-	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-ui-tertiary);
+.line[data-tone="warning"] .dot {
+	background: var(--semantic-color-icon-warning);
 }
+
+.line[data-tone="positive"] .dot {
+	background: var(--semantic-color-icon-positive);
+}
+
+.line[data-tone="live"] .dot {
+	background: var(--semantic-color-icon-information);
+	animation: live 2s ease-in-out infinite;
+}
+
+@keyframes live {
+	50% {
+		opacity: 0.35;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.line[data-tone="live"] .dot {
+		animation: none;
+	}
+}
+
+/* Forms. */
 
 .newForm,
 .editForm {
 	display: flex;
 	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-small);
-	padding: var(--semantic-dimension-space-padding-medium);
-	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
-	border-radius: var(--semantic-dimension-radius-medium);
-	background: var(--semantic-color-background-surface);
-}
-
-.newForm {
-	max-inline-size: var(--semantic-dimension-size-max-width-content-medium);
+	gap: var(--semantic-dimension-space-gap-medium);
 }
 
 .formGrid {
@@ -230,7 +460,8 @@
 	gap: var(--semantic-dimension-space-gap-small);
 }
 
-.field {
+.field,
+.inlineField {
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-x-small);
@@ -239,9 +470,16 @@
 	font: var(--semantic-typography-ui-secondary);
 }
 
-.field input,
-.field textarea,
-.field select {
+.inlineField {
+	flex-direction: row;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.field :is(input, textarea, select),
+.inlineField select,
+.captureField,
+.noteInput {
 	box-sizing: border-box;
 	inline-size: 100%;
 	padding: var(--semantic-dimension-space-control-padding-block-small)
@@ -250,43 +488,117 @@
 	border-radius: var(--semantic-dimension-radius-small);
 	background: var(--semantic-color-background-surface);
 	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-ui-primary);
+	font: var(--semantic-typography-ui-secondary);
 }
 
-.field textarea {
+.inlineField select {
+	inline-size: auto;
+}
+
+.field textarea,
+.captureField {
 	resize: vertical;
-}
-
-.field :is(input, textarea, select):focus-visible {
-	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
-	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-ring));
 }
 
 .field :is(input, textarea, select):disabled {
 	opacity: var(--semantic-number-opacity-disabled);
 }
 
+:is(
+		.filter,
+		.todoChip,
+		.addCard,
+		.cardOpen,
+		.cardStart,
+		.captureField,
+		.noteInput,
+		.noteButton,
+		.linkButton,
+		.changeFile,
+		.changeFilePicked,
+		.appRowLink,
+		.appRailRow,
+		.appRailHere
+	):focus-visible,
+:is(.field, .inlineField) :is(input, textarea, select):focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-ring));
+}
+
 .actions {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
+	gap: var(--semantic-dimension-space-gap-x-small);
 }
 
-.detail {
+.capture {
 	display: flex;
-	flex: 1 1 20rem;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	inline-size: 100%;
+	max-inline-size: 36rem;
+	text-align: start;
+}
+
+/* The open card: over the columns' end, beside them where there is room, instead of them on a phone. */
+
+.detail {
+	position: absolute;
+	z-index: 1;
+	inset-block-start: 0;
+	inset-inline-end: 0;
+	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-medium);
-	min-inline-size: 18rem;
-	max-inline-size: 32rem;
-	max-block-size: 75vh;
+	box-sizing: border-box;
+	inline-size: min(28rem, 100%);
+	max-block-size: max(24rem, calc(100dvh - 10rem));
 	overflow-y: auto;
 	padding: var(--semantic-dimension-space-padding-medium);
 	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
 	border-radius: var(--semantic-dimension-radius-medium);
 	background: var(--semantic-color-background-surface);
-	box-sizing: border-box;
+	box-shadow: var(--semantic-shadow-popup);
+}
+
+.layout[data-open] {
+	min-block-size: max(24rem, calc(100dvh - 10rem));
+}
+
+@container (min-width: 74rem) {
+	.detail {
+		position: static;
+		flex: none;
+		box-shadow: none;
+	}
+}
+
+@container (max-width: 40rem) {
+	.columns {
+		grid-auto-columns: 82%;
+		scroll-snap-type: inline mandatory;
+	}
+
+	.column {
+		min-block-size: 14rem;
+		scroll-snap-align: start;
+	}
+
+	.cards {
+		max-block-size: none;
+	}
+
+	.layout[data-open] .columns {
+		display: none;
+	}
+
+	.detail {
+		position: static;
+		inline-size: 100%;
+		max-block-size: none;
+		box-shadow: none;
+	}
 }
 
 .detailHead {
@@ -296,7 +608,14 @@
 	gap: var(--semantic-dimension-space-gap-small);
 }
 
-.detailHead h3 {
+.detailTitle {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	min-inline-size: 0;
+}
+
+.detailTitle h3 {
 	margin: 0;
 	overflow-wrap: anywhere;
 }
@@ -308,7 +627,58 @@
 	min-inline-size: 0;
 }
 
-.description {
+.state,
+.reviewBox {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.state[data-tone="negative"] {
+	border-color: var(--semantic-color-border-negative);
+}
+
+.state[data-tone="warning"] {
+	border-color: var(--semantic-color-border-warning);
+}
+
+.state .line {
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.state .lineText {
+	display: block;
+}
+
+.problem {
+	margin: 0;
+	max-block-size: 12rem;
+	overflow: auto;
+	font: var(--semantic-typography-code-secondary);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.reviewForm {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+/* In its own card's panel the review need not say which card it is, nor link to it. */
+.detail .reviewForm > :is(strong, a) {
+	display: none;
+}
+
+.changes > button {
+	align-self: flex-start;
+}
+
+.description,
+.commentText {
 	margin: 0;
 	color: var(--semantic-color-text-primary);
 	font: var(--semantic-typography-ui-secondary);
@@ -322,19 +692,30 @@
 	font: var(--semantic-typography-ui-secondary);
 }
 
-.controls {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: flex-end;
-	justify-content: space-between;
-	gap: var(--semantic-dimension-space-gap-small);
+/* In the coding rail: a board's count at its row's end, and a card's state on its session's second line. One line each. */
+.railCount,
+.cardContext {
+	min-inline-size: 0;
+	white-space: nowrap;
 }
 
-.controls > .field {
-	flex: 1 1 10rem;
+.cardContext {
+	flex: 0 1 auto;
+	text-decoration: none;
 }
 
-.comments {
+.cardContext:is(:hover, :focus-visible) .lineText {
+	text-decoration: underline;
+}
+
+:is(.railCount, .cardContext) .lineText {
+	display: block;
+	text-overflow: ellipsis;
+}
+
+.comments,
+.changes,
+.attachments {
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-small);
@@ -342,14 +723,19 @@
 	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
 }
 
-.comments h4 {
+:is(.comments, .changes, .attachments) h4 {
 	margin: 0;
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
 }
 
-.commentList {
+.commentList,
+.changeFiles,
+.attachmentList,
+.appList {
 	display: flex;
 	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-small);
+	gap: var(--semantic-dimension-space-gap-x-small);
 	margin: 0;
 	padding: 0;
 	list-style: none;
@@ -370,183 +756,20 @@
 	font-weight: var(--semantic-font-weight-ui-emphasis);
 }
 
-.commentText {
-	margin: 0;
-	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-ui-secondary);
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
+.commentAt {
+	font-weight: normal;
 }
 
 .commentForm {
 	display: flex;
 	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-small);
-}
-
-@media (max-width: 720px) {
-	.board {
-		padding: var(--semantic-dimension-space-padding-small);
-	}
-
-	.columns {
-		flex-basis: 100%;
-	}
-
-	.detail {
-		flex-basis: 100%;
-		max-inline-size: none;
-		max-block-size: none;
-	}
-}
-
-.cardContext {
-	display: inline-block;
-	max-inline-size: 100%;
-	overflow: hidden;
-	color: var(--semantic-color-text-link);
-	font: var(--semantic-typography-ui-tertiary);
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-/* The To do strip: one row per reason a card needs a person, above the columns. */
-
-.todo {
-	display: flex;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-small);
-	padding: var(--semantic-dimension-space-padding-small);
-	border: 1px solid var(--semantic-color-border-subtle);
-	border-radius: var(--semantic-dimension-radius-medium);
-	background: var(--semantic-color-background-raised);
-}
-
-.todoGroup {
-	display: flex;
-	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
-	flex-wrap: wrap;
-}
-
-.todoLabel {
-	font-size: var(--semantic-typography-size-caption);
-	color: var(--semantic-color-text-secondary);
-	min-inline-size: 7.5rem;
-}
-
-.todoChip {
-	border: 1px solid var(--semantic-color-border-subtle);
-	border-radius: 999px;
-	background: var(--semantic-color-background-flat);
-	color: var(--semantic-color-text-primary);
-	font: inherit;
-	font-size: var(--semantic-typography-size-caption);
-	padding: 2px 10px;
-	cursor: pointer;
-}
-
-.todoChip:hover {
-	background: var(--semantic-color-background-hover);
-}
-
-/* Quick capture: one field for a thought, the first line its title. */
-
-.capture {
-	display: flex;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-small);
-	inline-size: 100%;
-	max-inline-size: 40rem;
-}
-
-.captureField {
-	box-sizing: border-box;
-	inline-size: 100%;
-	padding: var(--semantic-dimension-space-padding-small);
-	border: 1px solid var(--semantic-color-border-subtle);
-	border-radius: var(--semantic-dimension-radius-medium);
-	background: var(--semantic-color-background-flat);
-	color: var(--semantic-color-text-primary);
-	font: inherit;
-	resize: vertical;
-}
-
-/* The Kanban app: boards by place, each row saying what needs a person. */
-
-.appPage {
-	display: flex;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-medium);
-	padding: var(--semantic-dimension-space-padding-medium);
-	box-sizing: border-box;
-	inline-size: 100%;
-}
-
-.appHead {
-	display: flex;
-	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
-}
-
-.appList {
-	list-style: none;
-	margin: 0;
-	padding: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 1px;
-}
-
-.appRow {
-	display: flex;
-	align-items: baseline;
-	gap: var(--semantic-dimension-space-gap-small);
-	padding: 6px 8px;
-	border-radius: var(--semantic-dimension-radius-small);
-}
-
-.appRow:hover {
-	background: var(--semantic-color-background-hover);
-}
-
-.appRowLink {
-	color: inherit;
-	text-decoration: none;
-}
-
-.appRowName {
-	font-weight: 600;
-}
-
-.appCounts {
-	margin-inline-start: auto;
-	font-size: var(--semantic-typography-size-caption);
-	color: var(--semantic-color-text-primary);
-}
-
-.appQuiet {
-	margin-inline-start: auto;
-	font-size: var(--semantic-typography-size-caption);
-	color: var(--semantic-color-text-secondary);
+	gap: var(--semantic-dimension-space-gap-x-small);
 }
 
 /* A card's changes: its files with counts, and the patch of the file picked. */
 
-.changes {
-	display: flex;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-small);
-	margin-block-start: var(--semantic-dimension-space-gap-medium);
-}
-
 .changeFiles {
-	list-style: none;
-	margin: 0;
-	padding: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 1px;
+	gap: 0;
 }
 
 .changeFile,
@@ -554,25 +777,30 @@
 	display: flex;
 	justify-content: space-between;
 	gap: var(--semantic-dimension-space-gap-small);
+	box-sizing: border-box;
 	inline-size: 100%;
+	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-x-small);
 	border: 0;
 	border-radius: var(--semantic-dimension-radius-small);
 	background: transparent;
 	color: var(--semantic-color-text-primary);
-	font: inherit;
-	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-	font-size: 12px;
-	padding: 3px 6px;
-	cursor: pointer;
+	font: var(--semantic-typography-code-secondary);
 	text-align: start;
+	cursor: pointer;
+}
+
+.changeFile:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
 }
 
 .changeFilePicked {
-	background: var(--semantic-color-background-hover);
+	background: var(--semantic-color-background-fill-secondary);
 }
 
-.changePath {
+.changePath,
+.attachmentName {
 	overflow: hidden;
+	min-inline-size: 0;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -582,115 +810,101 @@
 	white-space: nowrap;
 }
 
-.patch {
+.patch,
+.sideBySide {
+	max-block-size: 24rem;
 	margin: 0;
-	max-block-size: 22rem;
 	overflow: auto;
-	padding: var(--semantic-dimension-space-padding-small);
+	padding-block: var(--semantic-dimension-space-padding-x-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 	border-radius: var(--semantic-dimension-radius-small);
-	background: var(--semantic-color-background-flat);
 	color: var(--semantic-color-text-primary);
-	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-	font-size: 11px;
-	white-space: pre;
+	font: var(--semantic-typography-code-secondary);
 }
-
-.linkButton {
-	border: 0;
-	background: transparent;
-	color: var(--semantic-color-text-secondary);
-	font: inherit;
-	font-size: var(--semantic-typography-size-caption);
-	padding: 0;
-	cursor: pointer;
-	text-decoration: underline;
-}
-
-/* Line notes on a patch: a plus per line, the notes listed, one button to carry them into the comment. */
 
 .patchLine {
 	display: flex;
-	gap: 6px;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	inline-size: max-content;
+	min-inline-size: 100%;
 	white-space: pre;
 }
 
-.patchLine:hover {
-	background: var(--semantic-color-background-hover);
-}
-
 .noteButton {
-	flex: 0 0 auto;
+	flex: none;
+	inline-size: 1.5rem;
+	padding: 0;
 	border: 0;
 	background: transparent;
 	color: var(--semantic-color-text-secondary);
-	cursor: pointer;
 	font: inherit;
-	line-height: 1;
-	padding: 0 2px;
-	opacity: 0.35;
+	cursor: pointer;
 }
 
-.patchLine:hover .noteButton,
-.noteButton:focus-visible {
-	opacity: 1;
+.noteGap {
+	flex: none;
+	inline-size: 1.5rem;
 }
 
-.patchAdd {
-	color: var(--semantic-color-text-positive, #1a7f37);
+.patchAdd,
+.sideCell[data-side="add"] {
+	background: var(--semantic-color-background-fill-secondary-positive);
+	color: var(--semantic-color-text-on-secondary-fill-positive);
 }
 
-.patchDel {
-	color: var(--semantic-color-text-negative, #b42318);
+.patchDel,
+.sideCell[data-side="del"] {
+	background: var(--semantic-color-background-fill-secondary-negative);
+	color: var(--semantic-color-text-on-secondary-fill-negative);
 }
 
-.noteForm {
+.sideRow {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+}
+
+.sideCell {
+	min-inline-size: 0;
+	margin: 0;
+	padding-inline: var(--semantic-dimension-space-padding-x-small);
+	font: inherit;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.linkButton {
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--semantic-color-text-link);
+	font: var(--semantic-typography-ui-tertiary);
+	cursor: pointer;
+}
+
+.toggleRow,
+.noteForm,
+.attachment {
 	display: flex;
-	gap: var(--semantic-dimension-space-gap-small);
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
 }
 
 .noteInput {
 	flex: 1 1 auto;
-	border: 1px solid var(--semantic-color-border-subtle);
-	border-radius: var(--semantic-dimension-radius-small);
-	background: var(--semantic-color-background-flat);
-	color: var(--semantic-color-text-primary);
-	font: inherit;
-	font-size: 12px;
-	padding: 3px 6px;
+	min-inline-size: 0;
 }
 
 .noteList {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
-	font-size: 12px;
+	gap: var(--semantic-dimension-space-gap-xx-small);
 	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
 }
 
-/* A card's files: the names it carries, a small picture inline, and the field that adds one. */
-
-.attachments {
-	display: flex;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-small);
-	margin-block-start: var(--semantic-dimension-space-gap-medium);
-}
-
-.attachmentList {
-	list-style: none;
-	margin: 0;
-	padding: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-}
-
-.attachment {
-	display: flex;
-	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
-	font-size: 12px;
-}
+/* A card's files. */
 
 .attachmentImage {
 	max-inline-size: 100%;
@@ -698,117 +912,242 @@
 	border-radius: var(--semantic-dimension-radius-small);
 }
 
-.attachmentName {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.attachField {
-	display: flex;
-	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
-	font-size: 12px;
-	color: var(--semantic-color-text-secondary);
-}
-
-/* A patch side by side: removals left, additions right, context on both sides. */
-
-.toggleRow {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	font-size: 12px;
-	color: var(--semantic-color-text-secondary);
-}
-
-.sideBySide {
-	display: flex;
-	flex-direction: column;
-	max-block-size: 22rem;
-	overflow: auto;
-	border-radius: var(--semantic-dimension-radius-small);
-	background: var(--semantic-color-background-flat);
-}
-
-.sideRow {
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 2px;
-}
-
-.sideCell {
-	margin: 0;
-	padding: 0 6px;
-	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-	font-size: 11px;
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-}
-
-/* The app's own rail: sections down the left, the section's list beside it. */
+/* The Kanban app: its sections down the start, the picked section's list beside them. */
 
 .appPage {
-	flex-direction: row;
+	display: flex;
 	align-items: flex-start;
-	gap: var(--semantic-dimension-space-gap-medium);
+	gap: var(--semantic-dimension-space-gap-large);
+	box-sizing: border-box;
+	inline-size: 100%;
+	padding: var(--semantic-dimension-space-padding-medium);
+	color: var(--semantic-color-text-primary);
 }
 
 .appRail {
 	display: flex;
+	flex: none;
 	flex-direction: column;
-	gap: 2px;
-	min-inline-size: 9rem;
-	padding: var(--semantic-dimension-space-padding-small);
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	inline-size: 10rem;
 }
 
 .appRailRow,
 .appRailHere {
-	display: block;
-	padding: 4px 8px;
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
 	border-radius: var(--semantic-dimension-radius-small);
 	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
 	text-decoration: none;
-	font-size: 13px;
+	white-space: nowrap;
+}
+
+.appRailRow:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
 }
 
 .appRailHere {
-	background: var(--semantic-color-background-hover);
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
 	color: var(--semantic-color-text-primary);
-	font-weight: 600;
+	font-weight: var(--semantic-font-weight-ui-emphasis);
 }
 
 .appBody {
 	display: flex;
+	flex: 1 1 auto;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-medium);
-	flex: 1 1 auto;
 	min-inline-size: 0;
+	max-inline-size: 56rem;
+}
+
+.appHead {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-xx-small);
 }
 
 .appGroup {
-	margin-block-start: var(--semantic-dimension-space-gap-small);
-	font-size: var(--semantic-typography-size-caption);
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-small) 0;
 	color: var(--semantic-color-text-secondary);
-	text-transform: uppercase;
-	letter-spacing: 0.04em;
+	font: var(--semantic-typography-ui-tertiary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
 }
 
-/* A section's hint: drawn under an empty list, out of the way once a card is there. */
+.appRow {
+	position: relative;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-xx-small) var(--semantic-dimension-space-gap-medium);
+	padding: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.appRow:has(.appRowLink):hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.appRowLink {
+	min-inline-size: 0;
+	color: inherit;
+	font: var(--semantic-typography-ui-secondary);
+	text-decoration: none;
+	overflow-wrap: anywhere;
+}
+
+/* The link takes presses for its whole row. */
+.appRowLink::after {
+	position: absolute;
+	inset: 0;
+	content: "";
+}
+
+.appRowName {
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+}
+
+.appCounts,
+.appQuiet {
+	max-inline-size: 28rem;
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.appQuiet {
+	color: var(--semantic-color-text-secondary);
+}
+
+/* What an empty section says: out of the way once any board drew a row. */
 
 .appHint {
-	font-size: var(--semantic-typography-size-caption);
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	padding: var(--semantic-dimension-space-padding-medium);
+	border: var(--semantic-dimension-border-width-default) dashed var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
 	color: var(--semantic-color-text-secondary);
-	padding: 6px 8px;
+	font: var(--semantic-typography-ui-secondary);
 }
 
-.appList:has([data-kanban-app-card]) .appHint {
+.appList:has([data-kanban-app-row]) .appHint {
 	display: none;
 }
 
-/* The place a note button would sit on a patch header: the lines below keep their room. */
+@media (max-width: 48rem) {
+	.board {
+		padding: var(--semantic-dimension-space-padding-small);
+	}
 
-.noteGap {
-	display: inline-block;
-	inline-size: 1em;
+	.headTools {
+		flex: 1 1 100%;
+	}
+
+	.filter {
+		max-inline-size: none;
+	}
+
+	.appPage {
+		flex-direction: column;
+		align-items: stretch;
+		gap: var(--semantic-dimension-space-gap-medium);
+		padding: var(--semantic-dimension-space-padding-small);
+	}
+
+	.appRail {
+		flex-direction: row;
+		inline-size: auto;
+		overflow-x: auto;
+	}
+}
+
+/* The board's settings. */
+
+.settings {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	inline-size: 100%;
+}
+
+.settings h3 {
+	margin: 0;
+}
+
+.settingsSummary {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+/* The comment box: the chat's field, its send button neutral as the board's other buttons, and the files that wait. */
+.commentPanel {
+	--semantic-color-icon-information: var(--semantic-color-text-primary);
+}
+
+.commentControls > [data-kanban-comment-submit] {
+	margin-inline-start: auto;
+}
+
+.waitingFiles {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin: 0;
+	padding: var(--semantic-dimension-space-padding-small);
+	list-style: none;
+}
+
+.waitingFile {
+	position: relative;
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	max-inline-size: 12rem;
+	block-size: 3.5rem;
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-surface);
+}
+
+.waitingFile > img {
+	max-inline-size: 100%;
+	block-size: 100%;
+	border-radius: inherit;
+	object-fit: cover;
+}
+
+.waitingName {
+	overflow: hidden;
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	font: var(--semantic-typography-ui-tertiary);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.waitingRemove {
+	position: absolute;
+	inset-block-start: -0.5rem;
+	inset-inline-end: -0.5rem;
+	display: flex;
+	padding: 0;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-text-primary);
+	color: var(--semantic-color-background-canvas);
+	cursor: pointer;
+}
+
+.waitingRemove > svg {
+	inline-size: 1.25rem;
+	block-size: 1.25rem;
+}
+
+/* A picture takes its own line; its name, size and Remove stand below it. */
+.attachment {
+	flex-wrap: wrap;
 }

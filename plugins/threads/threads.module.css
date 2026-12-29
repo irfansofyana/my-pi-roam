@@ -3,8 +3,8 @@
 
 .rail {
 	/* The rows' inset from the sidebar's or the drawer's edges (`--rail-inset`), inside the scroller. */
-	--threads-failed: #ef9c8e;
-	--threads-merged: #8dbfa0;
+	--threads-failed: var(--semantic-color-text-negative);
+	--threads-merged: var(--semantic-color-text-positive);
 	--semantic-color-text-link: var(--semantic-color-text-secondary);
 	padding-inline: var(--rail-inset, 0px);
 	display: flex;
@@ -30,12 +30,6 @@
 	/* Full-bleed divider; labels sit at the rail's text inset. */
 	margin-inline: calc(-1 * var(--rail-inset, 0px));
 	padding-inline: calc(var(--rail-inset, 0px) + var(--rail-row-start, var(--semantic-dimension-space-padding-small)));
-	/* Room for the Search button at the strip's end. */
-	padding-inline-end: calc(
-		var(--rail-row-start, var(--semantic-dimension-space-padding-small)) +
-		var(--semantic-dimension-size-x-small) +
-		var(--semantic-dimension-space-gap-x-small)
-	);
 }
 
 /* Tabs share the rail's 14px base: the active tab is weight 500 and primary, the other secondary, both 40px tall. */
@@ -75,17 +69,25 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-small);
+	padding-block-start: var(--semantic-dimension-space-gap-small);
 }
 
 .searchField {
-	margin: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-x-small) 0;
+	margin: var(--semantic-dimension-space-gap-x-small);
 }
 
-.searchField > [data-icon-start] {
+.searchField > button[data-icon-start] {
 	justify-content: flex-start;
+	gap: var(--semantic-dimension-space-control-gap-large);
 	inline-size: 100%;
 	min-block-size: var(--semantic-dimension-size-large);
-	padding-inline: var(--semantic-dimension-space-padding-small);
+	/* The field's own margin and border count towards the rows' inset, so its icon stands in their icons' column. */
+	padding-inline: calc(
+			var(--rail-row-start, var(--semantic-dimension-space-padding-small)) -
+			var(--semantic-dimension-space-gap-x-small) -
+			var(--semantic-dimension-border-width-default)
+		)
+		var(--semantic-dimension-space-padding-small);
 	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 	border-radius: var(--semantic-dimension-radius-small);
 	background: var(--semantic-color-background-fill-ghost-neutral);
@@ -106,13 +108,26 @@
 }
 
 .actions {
-	gap: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.headerAction {
+	display: flex;
+	flex-direction: column;
 }
 
 /* New and the app rows share the rail rows' 14px type, not the taller button scale. */
 .actions :is(button, a) {
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
+}
+
+/* Their icons stand in the column the search field's and the tree's icons stand in. */
+.actions :is(button, a)[data-icon-start] {
+	justify-content: flex-start;
+	gap: var(--semantic-dimension-space-control-gap-large);
+	padding-inline-start: var(--rail-row-start, var(--semantic-dimension-space-padding-small));
 }
 
 .actions :is(button, a) :where(svg) {
@@ -123,12 +138,6 @@
 	.actions :is(button, a):hover {
 		color: var(--semantic-color-text-primary);
 	}
-}
-
-/* Rail header controls (Automations, New automation, Search) align with + New on the left. */
-.actions > * {
-	justify-content: flex-start;
-	text-align: start;
 }
 
 .section {
@@ -151,6 +160,20 @@
 .group {
 	display: flex;
 	flex-direction: column;
+}
+
+/* Set apart from the projects below, which have no heading of their own on their tab. */
+.recents {
+	margin-block-end: var(--semantic-dimension-space-gap-small);
+}
+
+/* A chat's things don't open here, so with things on its fold would do nothing. */
+.recents [data-coding-fold] {
+	display: none;
+}
+
+.recents div:has(> [data-coding-fold]) {
+	grid-template-columns: minmax(0, 1fr) fit-content(40%);
 }
 
 /* SideNavigation's own gaps and group padding make each session far too tall; the rows carry their own rhythm. */
@@ -400,6 +423,16 @@
 	min-block-size: var(--semantic-dimension-size-small);
 }
 
+/* This list is flat: a session's fold would open nothing here, and its empty column pushed every name off the line
+ * its machine and project start on. */
+.main [data-coding-fold] {
+	display: none;
+}
+
+.main > div:has(> [data-coding-fold]) {
+	grid-template-columns: minmax(0, 1fr);
+}
+
 .main > div > span:last-child {
 	position: absolute;
 	inset-block: 0;
@@ -466,9 +499,23 @@
 	gap: var(--semantic-dimension-space-control-gap-medium);
 	min-inline-size: 0;
 	min-block-size: var(--semantic-dimension-size-icon);
-	color: color-mix(in oklab, var(--semantic-color-text-secondary) 82%, var(--semantic-color-background-canvas));
+	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-tertiary);
 	font-weight: 400;
+}
+
+/* Nothing to say of its place, card or pull requests: the row is its first line alone. */
+.about:empty {
+	display: none;
+}
+
+/* A folded project's activity, at its row's end in the tree. */
+.projectActivity[data-threads-project-activity="failed"] {
+	color: var(--threads-failed);
+}
+
+.projectActivity[data-threads-project-activity="needs-you"] {
+	color: var(--semantic-color-text-primary);
 }
 
 .sessionRow > [data-error-line] {
@@ -613,4 +660,55 @@
 		visibility: visible;
 		z-index: 1;
 	}
+}
+
+/* New and the apps share one row; more apps than fit take the next. */
+@media (width >= 48rem) {
+	.actions {
+		flex-flow: row wrap;
+		align-items: center;
+		padding-inline-end: var(--semantic-dimension-space-gap-x-small);
+	}
+
+	.actions > .controls {
+		flex: 1 1 6rem;
+		inline-size: auto;
+	}
+
+	/* The words stay the link's name for assistive technology, and what its tooltip says. */
+	.actions .headerAction :is(button, a)[data-icon-start] {
+		justify-content: center;
+		gap: 0;
+		inline-size: var(--semantic-dimension-size-medium);
+		padding-inline: 0;
+		font-size: 0;
+	}
+}
+
+/* The coding app's own headings on the Projects tab (Pinned, Archive, Global) read as ours (`.groupLabel`) do. */
+.panel :is([data-coding-pinned-label], [data-coding-things-label]),
+.panel button[data-coding-archive-fold] {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+}
+
+/* Archive is a fold like Recents: its caret first, no icon. */
+.panel button[data-coding-archive-fold] {
+	grid-template-columns: var(--semantic-dimension-size-x-small) minmax(0, 1fr);
+	column-gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.panel button[data-coding-archive-fold] > span:first-child {
+	display: none;
+}
+
+.panel button[data-coding-archive-fold] > span:last-child {
+	order: -1;
+	margin: 0;
+}
+
+.panel button[data-coding-archive-fold] > span:last-child > span {
+	inline-size: var(--semantic-dimension-size-x-small);
+	block-size: var(--semantic-dimension-size-x-small);
 }

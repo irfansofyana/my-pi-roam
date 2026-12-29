@@ -1,7 +1,7 @@
 // The coding app's rail with two tabs: Threads (the triage sidebar, `threads.tsx`) and Projects (every section the
 // coding app and other plugins contribute). Replacing `RailView` replaces its "+ New" too, so that is drawn here.
 
-import { Button, Heading, Stack, Tabs } from "@earendil-works/elanor-react";
+import { Button, Heading, Stack, Tabs, Tooltip } from "@earendil-works/elanor-react";
 import { oneOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -15,14 +15,17 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import type { CodingRailSection, RailModel } from "@earendil-works/pi-roam/v1/web/coding";
 import { CommandMenuButton } from "@earendil-works/pi-roam/v1/web/commands";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { MadeSessions } from "./contract.ts";
 import { useMarksForMenus } from "./marks-held.ts";
 import { messages } from "./messages.ts";
+import { RailActivity } from "./project-activity.tsx";
+import { PLACES_SECTION, Recents, withoutChats } from "./recents.tsx";
 import { RAIL_SCREEN } from "./screen.ts";
 import { SnoozeHost } from "./snooze-sheet.tsx";
 import styles from "./threads.module.css";
 import { Threads } from "./threads.tsx";
+import { useWaiting } from "./use-waiting.ts";
 import { threadsWeb } from "./web-plugin.ts";
 
 const VIEWS = ["threads", "projects"] as const;
@@ -40,17 +43,22 @@ export function ThreadsRail({ model }: { readonly model: RailModel }) {
 	const [view, setView] = usePageSlot(Shown);
 	const { root, sections } = model;
 	useMarksForMenus();
-	// The base coding app's Search section is drawn as an icon at the tab strip's end instead (below), not as a row here.
+	const waiting = useWaiting();
+	const { state } = model;
+	const activity = useMemo(() => ({ state, waiting }), [state, waiting]);
+	// The base coding app's Search section is drawn as the field above the tabs instead (below), not as a row here.
 	const header = sections.filter((section) => section.slot === "header" && section.part !== "pi.coding.search");
 	const body = sections.filter((section) => section.slot === "body");
+	const tree = useMemo(() => withoutChats(model), [model]);
 	return (
 		<nav aria-label={t("rail")} className={styles.rail} data-threads-rail={root}>
-			<Stack align="stretch" className={styles.actions}>
+			<div className={styles.actions}>
 				<NewSession model={model} />
 				{header.map((section) => (
-					<Section key={section.part} model={model} root={root} section={section} />
+					<HeaderAction key={section.part} model={model} root={root} section={section} />
 				))}
-			</Stack>
+			</div>
+			<RailSearch />
 			<Tabs.Root value={view} onValueChange={(next) => setView(next === "projects" ? "projects" : "threads")}>
 				<div className={styles.tabRow}>
 					<Tabs.List aria-label={t("views")} className={styles.tabs}>
@@ -60,19 +68,23 @@ export function ThreadsRail({ model }: { readonly model: RailModel }) {
 					</Tabs.List>
 				</div>
 				<Tabs.Panel value="threads" className={styles.panel}>
-					<RailSearch placeholder={t("searchThreads")} />
-					<Threads model={model} />
+					<Threads model={model} waiting={waiting} />
 				</Tabs.Panel>
 				<Tabs.Panel value="projects" className={styles.panel}>
-					<RailSearch placeholder={t("searchProjects")} />
-					<Stack align="stretch" gap="small">
-						{body.map((section) => (
-							<section className={styles.section} data-coding-section={section.part} key={section.part}>
-								<SectionTitle section={section} />
-								<Section model={model} root={root} section={section} />
-							</section>
-						))}
-					</Stack>
+					<RailActivity value={activity}>
+						<Stack align="stretch" gap="small">
+							{body.map((section) => {
+								const places = section.part === PLACES_SECTION;
+								return (
+									<section className={styles.section} data-coding-section={section.part} key={section.part}>
+										{places ? <Recents model={model} /> : null}
+										<SectionTitle section={section} />
+										<Section model={places ? tree : model} root={root} section={section} />
+									</section>
+								);
+							})}
+						</Stack>
+					</RailActivity>
 				</Tabs.Panel>
 			</Tabs.Root>
 			<SnoozeHost />
@@ -80,28 +92,48 @@ export function ThreadsRail({ model }: { readonly model: RailModel }) {
 	);
 }
 
-/** Search affordance matching the reference; the command menu remains available through ⌘K. */
-function RailSearch({ placeholder }: { readonly placeholder: string }) {
+/** The one search over both tabs: the command menu, which finds sessions, projects and commands alike (also ⌘K). */
+function RailSearch() {
+	const { t } = useMessages(messages);
 	return (
 		<div className={styles.searchField} data-threads-search-field="">
 			<CommandMenuButton tipSide="bottom">
-				<span className={styles.searchPlaceholder}>{placeholder}</span>
+				<span className={styles.searchPlaceholder}>{t("search")}</span>
 				<kbd className={styles.searchShortcut}>⌘K</kbd>
 			</CommandMenuButton>
 		</div>
 	);
 }
 
-/** A contributed rail section, drawn as the coding app draws it. */
-function Section({
-	section,
-	model,
-	root,
-}: {
+type SectionProps = {
 	readonly section: CodingRailSection;
 	readonly model: RailModel;
 	readonly root: WorkspaceId;
-}) {
+};
+
+/**
+ * A header section (an app's link) beside New. On a desktop its icon alone shows, its own words hidden from sight only
+ * (threads.module.css) and said by the tooltip; on a phone, which has no hover, it is a row with its words.
+ */
+function HeaderAction(props: SectionProps) {
+	const drawn = useRef<HTMLSpanElement>(null);
+	const [name, setName] = useState("");
+	return (
+		<Tooltip.Root onOpenChange={(open) => open && setName(drawn.current?.textContent ?? "")}>
+			<Tooltip.Trigger render={<span className={styles.headerAction} data-threads-header-action="" ref={drawn} />}>
+				<Section {...props} />
+			</Tooltip.Trigger>
+			<Tooltip.Portal>
+				<Tooltip.Positioner side="bottom">
+					<Tooltip.Popup data-threads-header-tip="">{name}</Tooltip.Popup>
+				</Tooltip.Positioner>
+			</Tooltip.Portal>
+		</Tooltip.Root>
+	);
+}
+
+/** A contributed rail section, drawn as the coding app draws it. */
+function Section({ section, model, root }: SectionProps) {
 	const Component = section.component;
 	return <Component model={model} root={root} />;
 }

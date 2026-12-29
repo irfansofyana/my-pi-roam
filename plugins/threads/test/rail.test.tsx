@@ -10,7 +10,7 @@ import { ids, targetPath } from "@earendil-works/pi-roam/v1/testing";
 import { type PageStandIns, pageStandIns, standInValue } from "@earendil-works/pi-roam/v1/testing/page";
 import { PageView, usePageView } from "@earendil-works/pi-roam/v1/web";
 import { waitFor, within } from "@testing-library/dom";
-import { Filed, type Pull, SessionPulls, SnoozedUntil, UnfiledSessions, WorkingSessions } from "../contract.ts";
+import { ActiveSessions, Filed, type Pull, SessionPulls, SnoozedUntil, UnfiledSessions } from "../contract.ts";
 import threadsWeb from "../web.tsx";
 
 const pi = ids.workspace("pi");
@@ -18,6 +18,8 @@ const project = ids.workspace("shop");
 const session = ids.workspace("s1");
 const workingSession = ids.workspace("s2");
 const archivedSession = ids.workspace("old");
+const failedSession = ids.workspace("s3");
+const chats = [1, 2, 3, 4, 5, 6].map((n) => ids.workspace(`chat${n}`));
 const NOW = 1_800_000_000_000 as EpochMs;
 
 const PULL_URL = "https://github.com/acme/shop/pull/42";
@@ -53,6 +55,12 @@ beforeEach(async () => {
 					},
 				],
 				children: [
+					...chats.map((workspace, i) => ({
+						workspace,
+						kind: SessionWorkspace.name,
+						name: `Chat ${i + 1}`,
+						facts: { touchedAt: (NOW - i) as EpochMs, attention: "none" as const },
+					})),
 					{
 						workspace: project,
 						kind: Project.name,
@@ -71,6 +79,12 @@ beforeEach(async () => {
 								name: "Ship the footer",
 								facts: { touchedAt: NOW, attention: "working" },
 							},
+							{
+								workspace: failedSession,
+								kind: SessionWorkspace.name,
+								name: "Break the build",
+								facts: { touchedAt: NOW, attention: "failed" },
+							},
 						],
 					},
 				],
@@ -78,7 +92,8 @@ beforeEach(async () => {
 			workspaceKinds: [Project, SessionWorkspace],
 			selections: [
 				{ selection: UnfiledSessions, workspace: pi, rows: [session] },
-				{ selection: WorkingSessions, workspace: pi, rows: [workingSession] },
+				{ selection: ActiveSessions, workspace: pi, rows: [workingSession, failedSession] },
+				{ selection: ActiveSessions, workspace: project, rows: [workingSession, failedSession] },
 			],
 			serve: [
 				{
@@ -140,7 +155,13 @@ describe("the Threads rail", () => {
 		await page.screen.findByText("Fix the header");
 		assert.ok(document.querySelector('[data-threads-group="open"]') !== null);
 		assert.ok(document.querySelector(`[data-threads-row="${session}"]`) !== null);
-		// Zero-count groups are hidden except Open.
+		// What failed comes first, then the work under way, then the rest.
+		assert.deepEqual(
+			[...document.querySelectorAll<HTMLElement>("[data-threads-group]")].map((group) => group.dataset.threadsGroup),
+			["needs", "working", "open", "archived"],
+		);
+		assert.ok(document.querySelector(`[data-threads-group="needs"] [data-threads-row="${failedSession}"]`) !== null);
+		// Zero-count groups are hidden.
 		assert.equal(document.querySelector('[data-threads-group="pinned"]'), null);
 		assert.equal(document.querySelector('[data-threads-group="snoozed"]'), null);
 		assert.equal(document.querySelector('[data-threads-group="settled"]'), null);
@@ -151,7 +172,7 @@ describe("the Threads rail", () => {
 		assert.ok(workingRow !== null);
 		await waitFor(() => assert.ok(workingRow.querySelector("[data-threads-working] [data-working]") !== null));
 		assert.equal(workingRow.querySelector("[data-threads-mark-ring]"), null);
-		// The second line: machine · project name.
+		// The second line: the project's name.
 		await waitFor(() => assert.ok(document.querySelector("[data-threads-project]")?.textContent?.includes("Shop")));
 		// Open starts open and folds like every other group.
 		const openFold = document.querySelector<HTMLButtonElement>('[data-threads-group="open"] button[aria-expanded]');
@@ -165,13 +186,54 @@ describe("the Threads rail", () => {
 		await waitFor(() => assert.ok(document.querySelector("[data-coding-places]") !== null));
 		const projectFold = document.querySelector<HTMLButtonElement>(`[data-coding-fold="${project}"]`);
 		assert.ok(projectFold !== null);
-		if (projectFold.getAttribute("aria-expanded") !== "true") await page.user.click(projectFold);
+		assert.equal(projectFold.getAttribute("aria-expanded"), "false");
+		// Folded, the project says the most pressing of what goes on in it; open, its sessions say it themselves.
+		const said = await waitFor(() => {
+			const found = document.querySelector<HTMLElement>("[data-threads-project-activity]");
+			assert.ok(found !== null);
+			return found;
+		});
+		assert.equal(said.textContent, "1 failed");
+		assert.equal(said.title, "1 failed · 1 working");
+		await page.user.click(projectFold);
+		await waitFor(() => assert.equal(document.querySelector("[data-threads-project-activity]"), null));
 		await waitFor(() => {
 			const treeRow = document.querySelector(`[data-coding-item="${workingSession}"]`);
 			assert.ok(treeRow !== null);
 			assert.ok(treeRow.querySelector('[data-session-mark="working"] [data-working]') !== null);
 		});
 		assert.equal(document.querySelector("[data-threads-more]"), null);
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("has one search above the tabs, whichever shows", async () => {
+		const searches = () => document.querySelectorAll("[data-threads-search-field]");
+		const projects = await page.screen.findByRole("tab", { name: "Projects" });
+		assert.equal(searches().length, 1);
+		assert.ok(searches()[0]!.compareDocumentPosition(projects) & Node.DOCUMENT_POSITION_FOLLOWING);
+		await page.user.click(projects);
+		assert.equal(searches().length, 1);
+	});
+
+	it("groups the chats in no project under Recents, once each, and leaves the projects in the tree", async () => {
+		await page.user.click(await page.screen.findByRole("tab", { name: "Projects" }));
+		const recents = await waitFor(() => {
+			const found = document.querySelector<HTMLElement>("[data-threads-recents]");
+			assert.ok(found !== null);
+			return found;
+		});
+		const listed = () =>
+			[...recents.querySelectorAll<HTMLElement>("[data-threads-recent]")].map((row) => row.textContent);
+		assert.equal(listed().length, 5);
+		assert.ok(listed()[0]?.includes("Chat 1"));
+		const tree = document.querySelector("[data-coding-places]");
+		assert.ok(tree !== null);
+		assert.ok(tree.querySelector(`[data-coding-item="${project}"]`) !== null);
+		for (const chat of chats) assert.equal(tree.querySelector(`[data-coding-item="${chat}"]`), null);
+		await page.user.click(within(recents).getByRole("button", { name: "Show 1 more" }));
+		assert.equal(listed().length, 6);
+		await page.user.click(within(recents).getByRole("button", { name: /Recents/ }));
+		assert.equal(listed().length, 0);
 		assert.deepEqual(page.errors, []);
 	});
 
