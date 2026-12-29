@@ -17,6 +17,12 @@
 - **Agents may land work**, a board setting, off by default. While it is off, `land` refuses every caller but a person, and
   the steward is not woken for work waiting to land; while on, an agent lands only a card in Review.
 
+### Fixed
+
+- Landing a card squashed keeps what landed on the base after the card started. It used to commit the card's own copy of
+  the project, which undid that work. A card that conflicts with the base now stays in Review with the files named. This
+  needs Git 2.38 or later on the board's machine.
+
 ### Changed
 
 - The board's buttons and its open card's outline are neutral instead of blue, which is left for a working agent, links and

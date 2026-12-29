@@ -240,6 +240,27 @@ export type Landing = {
 };
 
 /**
+ * The tree of `branch` merged into `baseCommit`, made without touching a checkout. The branch's own tree would not do:
+ * it is the project as it stood when the card started, so committing it on a base that moved undoes what landed since.
+ */
+async function mergedTree(run: Run, repo: Repo, base: string, baseCommit: string, branch: string): Promise<string> {
+	const merge = await run(["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", baseCommit, branch], {
+		cwd: repo.top,
+	});
+	const [tree = "", ...files] = merge.out.trim().split("\n");
+	// 1 is a merge with conflicts; anything else is git failing, as one older than 2.38 does without `--write-tree`.
+	if (merge.code === 1 && files.length > 0) {
+		throw new Error(
+			`The card conflicts with ${base}; merge ${base} into the card's branch, fix the conflict and land it again:\n${files.join("\n")}`,
+		);
+	}
+	if (merge.code !== 0) {
+		throw new Error(`Could not merge the card with ${base} (this needs Git 2.38 or later):\n${resultText(merge)}`);
+	}
+	return tree;
+}
+
+/**
  * Lands a card's work on `base`, in the project folder when git needs the branch checked out there and through the
  * ref otherwise. Refuses before changing anything it cannot finish: a merge or a rebase with the base checked out
  * nowhere would leave the base unmoved after touching the worktree, so it says so instead. Answers the commit the base
@@ -250,8 +271,7 @@ export async function landCardWork(run: Run, repo: Repo, landing: Landing): Prom
 	const head = await run(["git", "symbolic-ref", "--short", "-q", "HEAD"], { cwd: repo.top });
 	const checkedOut = head.code === 0 && head.out.trim() === landing.base;
 	if (landing.shape === "squash") {
-		const tree = await run(["git", "rev-parse", `${landing.branch}^{tree}`], { cwd: repo.top });
-		if (tree.code !== 0) throw new Error(tree.err.trim() || "Could not read the card branch.");
+		const tree = await mergedTree(run, repo, landing.base, baseCommit, landing.branch);
 		const commit = await run(
 			[
 				"git",
@@ -260,7 +280,7 @@ export async function landCardWork(run: Run, repo: Repo, landing: Landing): Prom
 				"-c",
 				"user.email=kanban@localhost",
 				"commit-tree",
-				tree.out.trim(),
+				tree,
 				"-p",
 				baseCommit,
 				"-m",
