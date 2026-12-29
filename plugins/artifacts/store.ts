@@ -254,9 +254,9 @@ function formatOf(row: { readonly markdown: boolean } | undefined): PageFormat {
 
 /** A page's share state as its store row says it: off, or on with its slug and pin. */
 function shareStateOf(kept: { readonly on: boolean; readonly slug: string; readonly pin: string } | undefined) {
-	return kept === undefined || !kept.on
-		? { on: false, slug: kept?.slug, pin: undefined }
-		: { on: true, slug: kept.slug, pin: kept.pin };
+	if (kept === undefined) return { on: false };
+	// A field left out, never `undefined`: with `pin: undefined` an open page never learned that sharing had stopped.
+	return kept.on ? { on: true, slug: kept.slug, pin: kept.pin } : { on: false, slug: kept.slug };
 }
 
 /** Page `page`'s revisions, the newest first: the key, the page fixed. */

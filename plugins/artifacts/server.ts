@@ -142,7 +142,7 @@ export default defineFacet((host) => {
 					self.derive([newest, formats, shares], ([{ rows }, { rows: format }, { rows: share }]) => ({
 						version: rows[0]?.version ?? 1,
 						format: format[0]?.format ?? "html",
-						share: share[0] ?? { on: false, slug: undefined, pin: undefined },
+						share: share[0] ?? { on: false },
 					})),
 				readSource: async ({ version }, ctx) => {
 					const format = await store.format({ page: thing }, ctx);
