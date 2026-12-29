@@ -1,0 +1,61 @@
+/* One skill: its words, its buttons at the end, on the line of its name, and a draft's instructions below both. */
+.entry {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-medium);
+	padding-block: var(--semantic-dimension-space-padding-small);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+}
+
+.entry + .entry {
+	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+}
+
+.words {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	min-inline-size: 0;
+}
+
+.text {
+	overflow-wrap: anywhere;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+}
+
+.meta {
+	overflow-wrap: anywhere;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.actions {
+	display: flex;
+	flex: none;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+/* A draft's instructions, as they are written: their lines kept, a long one scrolled. */
+.body {
+	max-block-size: 16rem;
+	box-sizing: border-box;
+	inline-size: 100%;
+	margin: 0;
+	padding: var(--semantic-dimension-space-padding-small);
+	overflow: auto;
+	border: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-code-secondary);
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+@media (max-width: 30rem) {
+	.words {
+		flex-basis: 100%;
+	}
+}

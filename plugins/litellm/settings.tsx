@@ -2,12 +2,17 @@
 // address and keys, refreshing its models, per-model API and cost overrides, and the key's usage from the gateway's
 // ledger. Keys typed go only to the server's GatewayAdmin, which encrypts them into Pi's vault; none is ever shown back.
 
-import { Button, Form, Stack } from "@earendil-works/elanor-react";
+import { Button, Form } from "@earendil-works/elanor-react";
 import type { Context, ThingId } from "@earendil-works/pi-roam/v1";
 import {
+	ActionRow,
+	ChevronLeftIcon,
+	DeleteIcon,
 	ErrorLine,
 	InputRow,
 	KeyIcon,
+	RowHeading,
+	RowList,
 	RowNote,
 	RowSheet,
 	useAction,
@@ -15,7 +20,7 @@ import {
 	useMessages,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ModelOverride } from "./contract.ts";
 import styles from "./litellm-settings.module.css";
 import { messages } from "./messages.ts";
@@ -73,6 +78,12 @@ function when(at: number): string {
 	return new Date(at).toLocaleString();
 }
 
+/** The gateway's own time (ISO) as a short local date; as it came where it is none. */
+function day(at: string): string {
+	const date = new Date(at);
+	return Number.isNaN(date.getTime()) ? at : date.toLocaleDateString();
+}
+
 /** The "This Pi → LiteLLM gateways" row: owners open a sheet to add and configure gateways. */
 export function LitellmSettingsRow() {
 	const { t } = useMessages(messages);
@@ -124,20 +135,15 @@ function GatewaysSheet({
 	const reading = useAction();
 	const [list, setList] = useState<GatewayList>();
 	const [chosen, setChosen] = useState<ThingId | undefined>(undefined);
-	useEffect(() => {
-		let current = true;
-		void reading
-			.overlap((ctx) => admin.list({}, ctx))
-			.then((answer) => {
-				if (current && answer.kind === "done") {
-					setList(answer.value);
-					onList(answer.value);
-				}
-			});
-		return () => {
-			current = false;
-		};
-	}, [admin, reading.overlap, onList]);
+	// Read again after a gateway was added or changed on its page, so the list never shows what it was before.
+	const { overlap } = reading;
+	const readList = useCallback(async () => {
+		const answer = await overlap((ctx) => admin.list({}, ctx));
+		if (answer.kind !== "done") return;
+		setList(answer.value);
+		onList(answer.value);
+	}, [admin, overlap, onList]);
+	useEffect(() => void readList(), [readList]);
 	const update = (next: GatewayList) => {
 		setList(next);
 		onList(next);
@@ -145,50 +151,41 @@ function GatewaysSheet({
 	if (reading.error !== undefined && list === undefined) return <ErrorLine text={reading.error} />;
 	if (list === undefined) return <RowNote>{t("loading")}</RowNote>;
 	if (chosen !== undefined) {
-		return <GatewayPanel admin={admin} provider={chosen} onBack={() => setChosen(undefined)} onRemoved={update} />;
+		const back = () => {
+			setChosen(undefined);
+			void readList();
+		};
+		return <GatewayPanel admin={admin} provider={chosen} onBack={back} onRemoved={update} />;
 	}
 	return (
-		<Stack align="stretch" gap="small" className={styles.sheet} data-litellm-gateways-sheet="">
-			<div className={styles.intro}>
-				<div className={styles.introMark} aria-hidden="true">
-					01
-				</div>
-				<div className={styles.introCopy}>
-					<span className={styles.eyebrow}>GATEWAY REGISTRY</span>
-					<RowNote>{t("note")}</RowNote>
-				</div>
-			</div>
-			{list.gateways.length > 0 ? (
-				<section className={styles.gatewaySection} aria-label="Configured gateways">
-					<div className={styles.sectionHead}>
-						<h3 className={styles.sectionTitle}>{t("configuredGateways")}</h3>
-						<span className={styles.countBadge}>{list.gateways.length}</span>
-					</div>
-					<div className={styles.gatewayList}>
-						{list.gateways.map((gateway, index) => (
-							<button
-								className={styles.gatewayCard}
-								data-litellm-gateway-open={gateway.provider}
+		<div data-litellm-gateways-sheet="">
+			<RowNote>{t("note")}</RowNote>
+			{list.gateways.length === 0 ? null : (
+				<>
+					<RowHeading>{t("configuredGateways")}</RowHeading>
+					<RowList>
+						{list.gateways.map((gateway) => (
+							<ValueRow
+								data={{ "data-litellm-gateway-open": gateway.provider }}
+								description={gateway.baseUrl || t("keyNotSet")}
 								key={gateway.provider}
-								onClick={() => setChosen(gateway.provider)}
-								type="button"
-							>
-								<span className={styles.gatewayIndex}>{String(index + 1).padStart(2, "0")}</span>
-								<span className={styles.gatewayDetails}>
-									<strong className={styles.gatewayName}>{gateway.name}</strong>
-									<span className={styles.gatewayAddress}>{gateway.baseUrl || t("keyNotSet")}</span>
-								</span>
-								<span className={styles.gatewayCount}>{t("modelCount", gateway.modelCount)}</span>
-								<span className={styles.gatewayArrow} aria-hidden="true">
-									↗
-								</span>
-							</button>
+								label={gateway.name}
+								onChoose={() => setChosen(gateway.provider)}
+								value={t("modelCount", gateway.modelCount)}
+							/>
 						))}
-					</div>
-				</section>
-			) : null}
-			<AddForm admin={admin} onAdded={(detail) => setChosen(detail.provider)} />
-		</Stack>
+					</RowList>
+				</>
+			)}
+			<RowHeading>{t("addTitle")}</RowHeading>
+			<AddForm
+				admin={admin}
+				onAdded={(detail) => {
+					setChosen(detail.provider);
+					void readList();
+				}}
+			/>
+		</div>
 	);
 }
 
@@ -229,81 +226,38 @@ function AddForm({
 		}
 	};
 	return (
-		<Form aria-label={t("addTitle")} onFormSubmit={() => void add()}>
-			<Stack align="stretch" gap="xSmall" className={styles.addCard}>
-				<div className={styles.addHead}>
-					<span className={styles.addMark} aria-hidden="true">
-						+
-					</span>
-					<div>
-						<span className={styles.eyebrow}>{t("newConnection")}</span>
-						<h3 className={styles.sectionTitle}>{t("addTitle")}</h3>
-					</div>
-				</div>
-				<div className={styles.fieldsGrid} data-litellm-add-fields="">
-					<AddField label={t("name")} onChange={setName} placeholder={t("namePlaceholder")} value={name} />
-					<AddField
-						label={t("baseUrl")}
-						onChange={setBaseUrl}
-						placeholder={t("baseUrlPlaceholder")}
-						value={baseUrl}
-					/>
-					<AddField
-						label={t("apiKey")}
-						onChange={setApiKey}
-						placeholder={t("apiKeyPlaceholder")}
-						secret
-						value={apiKey}
-					/>
-					<AddField
-						description={t("adminKeyDescription")}
-						label={t("adminKey")}
-						onChange={setAdminKey}
-						placeholder={t("apiKeyPlaceholder")}
-						secret
-						value={adminKey}
-					/>
-				</div>
-				<Stack align="end" gap="small">
-					<Button type="submit" disabled={!ready} pending={action.pending}>
-						{t("add")}
-					</Button>
-				</Stack>
-				<ErrorLine text={action.error} />
-			</Stack>
+		<Form aria-label={t("addTitle")} data-litellm-form="" onFormSubmit={() => void add()}>
+			<RowList data={{ "data-litellm-add-fields": "" }}>
+				<InputRow label={t("name")} onChange={setName} placeholder={t("namePlaceholder")} value={name} />
+				<InputRow
+					label={t("baseUrl")}
+					onChange={setBaseUrl}
+					placeholder={t("baseUrlPlaceholder")}
+					value={baseUrl}
+				/>
+				<InputRow
+					label={t("apiKey")}
+					onChange={setApiKey}
+					placeholder={t("apiKeyPlaceholder")}
+					secret
+					value={apiKey}
+				/>
+				<InputRow
+					description={t("adminKeyDescription")}
+					label={t("adminKey")}
+					onChange={setAdminKey}
+					placeholder={t("apiKeyPlaceholder")}
+					secret
+					value={adminKey}
+				/>
+			</RowList>
+			<div className={styles.actions}>
+				<Button type="submit" disabled={!ready} pending={action.pending}>
+					{t("add")}
+				</Button>
+			</div>
+			<ErrorLine text={action.error} />
 		</Form>
-	);
-}
-
-/** A compact, explicitly labelled field for the add-gateway form. */
-function AddField({
-	label,
-	description,
-	value,
-	onChange,
-	placeholder,
-	secret = false,
-}: {
-	readonly label: string;
-	readonly description?: string;
-	readonly value: string;
-	readonly onChange: (value: string) => void;
-	readonly placeholder?: string;
-	readonly secret?: boolean;
-}) {
-	return (
-		<label className={styles.addField}>
-			<span className={styles.addFieldLabel}>{label}</span>
-			{description ? <span className={styles.addFieldDescription}>{description}</span> : null}
-			<input
-				autoComplete="off"
-				className={styles.addInput}
-				onChange={(event) => onChange(event.currentTarget.value)}
-				placeholder={placeholder}
-				type={secret ? "password" : "text"}
-				value={value}
-			/>
-		</label>
 	);
 }
 
@@ -337,21 +291,26 @@ function GatewayPanel({
 		return reading.error !== undefined ? <ErrorLine text={reading.error} /> : <RowNote>{t("loading")}</RowNote>;
 	}
 	return (
-		<Stack align="stretch" gap="small" className={styles.sheet} data-litellm-gateway="">
+		<div data-litellm-gateway="">
 			<div className={styles.panelHead}>
-				<Button hierarchy="secondary" onClick={onBack}>
+				<Button density="compact" hierarchy="tertiary" iconStart={<ChevronLeftIcon />} onClick={onBack}>
 					{t("back")}
 				</Button>
 				<h2 className={styles.panelName}>{detail.name}</h2>
 			</div>
 			<GatewayFields admin={admin} detail={detail} onDetail={setDetail} />
 			{detail.problem !== "" ? <ErrorLine text={t("problem", detail.problem)} /> : null}
-			<UsageLine admin={admin} detail={detail} />
+			<RowHeading>{t("usageTitle")}</RowHeading>
+			<Usage admin={admin} detail={detail} />
 			<ModelsList admin={admin} detail={detail} onDetail={setDetail} />
-			<div className={styles.dangerZone}>
-				<Button
-					hierarchy="secondary"
-					onClick={async () => {
+			<div className={styles.gap} />
+			<RowList>
+				<ActionRow
+					danger
+					disabled={reading.pending}
+					Icon={DeleteIcon}
+					label={t("removeGateway")}
+					onChoose={async () => {
 						if (reading.pending) return;
 						const done = await reading.run((ctx) => admin.remove({ provider }, ctx));
 						if (done.kind === "done") {
@@ -359,13 +318,10 @@ function GatewayPanel({
 							onBack();
 						}
 					}}
-					pending={reading.pending}
-				>
-					{t("removeGateway")}
-				</Button>
-			</div>
+				/>
+			</RowList>
 			<ErrorLine text={reading.error} />
-		</Stack>
+		</div>
 	);
 }
 
@@ -411,52 +367,50 @@ function GatewayFields({
 		if (done.kind === "done") onDetail(done.value);
 	};
 	return (
-		<Stack align="stretch" gap="xSmall" className={styles.configCard}>
-			<Form aria-label={detail.name} onFormSubmit={() => void save()}>
-				<Stack align="stretch" gap="xSmall">
-					<InputRow
-						label={t("baseUrl")}
-						onChange={setBaseUrl}
-						placeholder={t("baseUrlPlaceholder")}
-						value={baseUrl}
-					/>
-					<InputRow
-						description={detail.hasKey ? t("keySet") : t("keyNotSet")}
-						label={t("apiKey")}
-						onChange={setApiKey}
-						placeholder={t("apiKeyPlaceholder")}
-						secret
-						value={apiKey}
-					/>
-					<InputRow
-						description={detail.hasAdminKey ? t("keySet") : t("keyNotSet")}
-						label={t("adminKey")}
-						onChange={setAdminKey}
-						placeholder={t("apiKeyPlaceholder")}
-						secret
-						value={adminKey}
-					/>
-					<RowNote>
-						{detail.refreshedAt > 0 ? t("refreshedAt", when(detail.refreshedAt)) : t("neverRefreshed")}
-					</RowNote>
-					<Stack align="end" gap="small">
-						<Button hierarchy="secondary" onClick={() => void refresh()} pending={refreshing.pending}>
-							{t("refresh")}
-						</Button>
-						<Button type="submit" disabled={!changed} pending={action.pending}>
-							{t("save")}
-						</Button>
-					</Stack>
-					<ErrorLine text={action.error} />
-					<ErrorLine text={refreshing.error} />
-				</Stack>
-			</Form>
-		</Stack>
+		<Form aria-label={detail.name} data-litellm-form="" onFormSubmit={() => void save()}>
+			<RowList>
+				<InputRow
+					label={t("baseUrl")}
+					onChange={setBaseUrl}
+					placeholder={t("baseUrlPlaceholder")}
+					value={baseUrl}
+				/>
+				<InputRow
+					description={detail.hasKey ? t("keySet") : t("keyNotSet")}
+					label={t("apiKey")}
+					onChange={setApiKey}
+					placeholder={t("apiKeyPlaceholder")}
+					secret
+					value={apiKey}
+				/>
+				<InputRow
+					description={detail.hasAdminKey ? t("keySet") : t("keyNotSet")}
+					label={t("adminKey")}
+					onChange={setAdminKey}
+					placeholder={t("apiKeyPlaceholder")}
+					secret
+					value={adminKey}
+				/>
+			</RowList>
+			<div className={styles.actions}>
+				<span className={styles.refreshed}>
+					{detail.refreshedAt > 0 ? t("refreshedAt", when(detail.refreshedAt)) : t("neverRefreshed")}
+				</span>
+				<Button hierarchy="secondary" onClick={() => void refresh()} pending={refreshing.pending}>
+					{t("refresh")}
+				</Button>
+				<Button type="submit" disabled={!changed} pending={action.pending}>
+					{t("save")}
+				</Button>
+			</div>
+			<ErrorLine text={action.error} />
+			<ErrorLine text={refreshing.error} />
+		</Form>
 	);
 }
 
 /** The gateway key's spend and budget from its own ledger (/key/info, with the admin key). */
-function UsageLine({ admin, detail }: { readonly admin: AdminAccess; readonly detail: GatewayDetail }) {
+function Usage({ admin, detail }: { readonly admin: AdminAccess; readonly detail: GatewayDetail }) {
 	const { t } = useMessages(messages);
 	const action = useAction();
 	const [answer, setAnswer] = useState<UsageAnswer>();
@@ -472,32 +426,19 @@ function UsageLine({ admin, detail }: { readonly admin: AdminAccess; readonly de
 			current = false;
 		};
 	}, [admin, detail.provider, detail.hasAdminKey, action.overlap]);
-	if (answer === undefined)
-		return (
-			<div className={styles.usageCard}>
-				<RowNote>{t("usageTitle")}</RowNote>
-			</div>
-		);
-	if (answer.kind === "noAdminKey")
-		return (
-			<div className={styles.usageCard}>
-				<RowNote>{t("usageNoAdmin")}</RowNote>
-			</div>
-		);
-	if (answer.kind === "failed")
-		return (
-			<div className={styles.usageCard}>
-				<RowNote>{t("usageFailed", answer.why)}</RowNote>
-			</div>
-		);
+	if (!detail.hasAdminKey || answer?.kind === "noAdminKey") return <RowNote>{t("usageNoAdmin")}</RowNote>;
+	if (action.error !== undefined) return <ErrorLine text={action.error} />;
+	if (answer === undefined) return <RowNote>{t("loading")}</RowNote>;
+	if (answer.kind === "failed") return <RowNote>{t("usageFailed", answer.why)}</RowNote>;
+	const budget = answer.maxBudget === undefined ? undefined : money(answer.maxBudget);
 	return (
-		<div className={styles.usageCard}>
-			<RowNote>
-				{t("usageTitle")}:{" "}
-				{t("usageSpend", money(answer.spend), answer.maxBudget === undefined ? undefined : money(answer.maxBudget))}
-				{answer.budgetResetAt === undefined ? "" : ` · ${t("usageReset", answer.budgetResetAt)}`}
-			</RowNote>
-		</div>
+		<RowList>
+			<ValueRow
+				data={{ "data-litellm-usage": "" }}
+				description={answer.budgetResetAt === undefined ? undefined : t("usageReset", day(answer.budgetResetAt))}
+				label={t("usageSpend", money(answer.spend), budget)}
+			/>
+		</RowList>
 	);
 }
 
@@ -513,16 +454,20 @@ function ModelsList({
 }) {
 	const { t } = useMessages(messages);
 	return (
-		<div className={styles.models}>
-			<div className={styles.modelsHead}>
-				<h3 className={styles.sectionTitle}>{t("modelsTitle")}</h3>
-				<RowNote>{t("modelCount", detail.models.length)}</RowNote>
-			</div>
-			{detail.models.length === 0 ? <RowNote>{t("noModels")}</RowNote> : null}
-			{detail.models.map((model) => (
-				<ModelRow key={model.id} admin={admin} detail={detail} model={model} onDetail={onDetail} />
-			))}
-		</div>
+		<>
+			<RowHeading>
+				{detail.models.length === 0 ? t("modelsTitle") : t("modelCount", detail.models.length)}
+			</RowHeading>
+			{detail.models.length === 0 ? (
+				<RowNote>{t("noModels")}</RowNote>
+			) : (
+				<RowList>
+					{detail.models.map((model) => (
+						<ModelRow key={model.id} admin={admin} detail={detail} model={model} onDetail={onDetail} />
+					))}
+				</RowList>
+			)}
+		</>
 	);
 }
 
@@ -558,47 +503,64 @@ function ModelRow({
 	const patch = (change: ModelOverride) => setOverride({ ...(model.override ?? {}), ...change });
 	const nextApi = NEXT_API[model.api] ?? "openai-completions";
 	return (
-		<div className={styles.modelCard} data-litellm-model={model.id}>
+		<li className={styles.model} data-litellm-model={model.id}>
 			<div className={styles.modelHead}>
 				<h4 className={styles.modelName}>{model.name}</h4>
-				<p className={styles.modelId}>{model.id}</p>
-				<div className={styles.modelMeta}>
-					<span className={styles.apiBadge}>{model.api}</span>
-					<span>{t("costSummary", price(model.cost.input), price(model.cost.output))}</span>
-					<span>{t("limitsSummary", tokens(model.contextWindow), tokens(model.maxTokens))}</span>
-					{model.overridden ? <span className={styles.overrideBadge}>{t("overridden")}</span> : null}
-					{model.hidden ? <span className={styles.hiddenBadge}>{t("hidden")}</span> : null}
-				</div>
+				{model.overridden ? <span className={styles.badge}>{t("overridden")}</span> : null}
+				{model.hidden ? <span className={styles.badge}>{t("hidden")}</span> : null}
 			</div>
+			{model.name === model.id ? null : <p className={styles.modelId}>{model.id}</p>}
+			<p className={styles.modelMeta}>
+				{model.api} · {t("costSummary", price(model.cost.input), price(model.cost.output))}
+				{" · "}
+				{t("limitsSummary", tokens(model.contextWindow), tokens(model.maxTokens))}
+			</p>
 			<div className={styles.modelActions}>
 				<Button
-					hierarchy="secondary"
+					density="compact"
+					hierarchy="tertiary"
 					onClick={() => void patch({ api: nextApi as ModelView["api"] })}
 					pending={action.pending}
 				>
-					{model.api} → {nextApi}
+					{t("useApi", nextApi)}
 				</Button>
 				<Button
-					hierarchy="secondary"
+					density="compact"
+					hierarchy="tertiary"
 					onClick={() => void patch({ hidden: !model.hidden })}
 					pending={action.pending}
 				>
 					{model.hidden ? t("show") : t("hide")}
 				</Button>
-				<Button hierarchy="secondary" onClick={() => setEditing((now) => !now)}>
+				<Button
+					density="compact"
+					hierarchy="tertiary"
+					aria-expanded={editing}
+					onClick={() => setEditing((now) => !now)}
+				>
 					{t("editCost")}
 				</Button>
-				<Button hierarchy="secondary" onClick={() => setLimiting((now) => !now)}>
+				<Button
+					density="compact"
+					hierarchy="tertiary"
+					aria-expanded={limiting}
+					onClick={() => setLimiting((now) => !now)}
+				>
 					{t("editLimits")}
 				</Button>
 				{model.overridden ? (
-					<Button hierarchy="secondary" onClick={() => void setOverride(null)} pending={action.pending}>
+					<Button
+						density="compact"
+						hierarchy="tertiary"
+						onClick={() => void setOverride(null)}
+						pending={action.pending}
+					>
 						{t("reset")}
 					</Button>
 				) : null}
 			</div>
 			{editing ? (
-				<div className={styles.costEditor}>
+				<div className={styles.editor}>
 					<CostEditor
 						cost={model.cost}
 						onSave={(cost) => {
@@ -609,7 +571,7 @@ function ModelRow({
 				</div>
 			) : null}
 			{limiting ? (
-				<div className={styles.costEditor}>
+				<div className={styles.editor}>
 					<LimitsEditor
 						name={model.name}
 						contextWindow={model.contextWindow}
@@ -622,7 +584,7 @@ function ModelRow({
 				</div>
 			) : null}
 			<ErrorLine text={action.error} />
-		</div>
+		</li>
 	);
 }
 
@@ -652,18 +614,18 @@ function LimitsEditor({
 				if (valid) onSave({ name: nameText.trim(), contextWindow: numbers[0]!, maxTokens: numbers[1]! });
 			}}
 		>
-			<Stack align="stretch" gap="xSmall">
-				<h4 className={styles.sectionTitle}>{t("limitsTitle")}</h4>
+			<h4 className={styles.editorTitle}>{t("limitsTitle")}</h4>
+			<RowList>
 				<InputRow label={t("limitsName")} onChange={setName} value={nameText} />
 				<InputRow label={t("limitsContext")} onChange={setContext} value={context} />
 				<InputRow label={t("limitsOutput")} onChange={setOutput} value={output} />
-				{valid ? null : <RowNote>{t("limitsInvalid")}</RowNote>}
-				<Stack align="end" gap="small">
-					<Button type="submit" disabled={!valid}>
-						{t("save")}
-					</Button>
-				</Stack>
-			</Stack>
+			</RowList>
+			{valid ? null : <RowNote>{t("limitsInvalid")}</RowNote>}
+			<div className={styles.actions}>
+				<Button type="submit" disabled={!valid}>
+					{t("save")}
+				</Button>
+			</div>
 		</Form>
 	);
 }
@@ -696,18 +658,18 @@ function CostEditor({
 					onSave({ input: numbers[0]!, output: numbers[1]!, cacheRead: numbers[2]!, cacheWrite: numbers[3]! });
 			}}
 		>
-			<Stack align="stretch" gap="xSmall">
-				<h4 className={styles.sectionTitle}>{t("costTitle")}</h4>
+			<h4 className={styles.editorTitle}>{t("costTitle")}</h4>
+			<RowList>
 				<InputRow label={t("costInput")} onChange={setInput} value={input} />
 				<InputRow label={t("costOutput")} onChange={setOutput} value={output} />
 				<InputRow label={t("costCacheRead")} onChange={setCacheRead} value={cacheRead} />
 				<InputRow label={t("costCacheWrite")} onChange={setCacheWrite} value={cacheWrite} />
-				<Stack align="end" gap="small">
-					<Button type="submit" disabled={!valid}>
-						{t("save")}
-					</Button>
-				</Stack>
-			</Stack>
+			</RowList>
+			<div className={styles.actions}>
+				<Button type="submit" disabled={!valid}>
+					{t("save")}
+				</Button>
+			</div>
 		</Form>
 	);
 }

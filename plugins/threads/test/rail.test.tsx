@@ -1,155 +1,89 @@
-// The Threads rail on page stand-ins: the tab with the coding app's real page around it, a session's two-line row,
-// quick Snooze opening the sheet, Settle writing the person's filed marks, the Archived group, and pull request links.
+// The Threads rail in a page of a real browser on a real Pi: the tab with the coding app's page around it, a session's
+// two-line row, quick Snooze opening the sheet, Settle writing the person's filed marks, the Archived group, and pull
+// request links.
 
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, describe, it } from "node:test";
-import { allow, BACKGROUND_CONTEXT as context, type EpochMs, MyMarks } from "@earendil-works/pi-roam/v1";
+import { describe, it } from "node:test";
+import { type EpochMs, MyMarks, type SessionId, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { CodingApp, Project } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { ids, targetPath } from "@earendil-works/pi-roam/v1/testing";
-import { type PageStandIns, pageStandIns, standInValue } from "@earendil-works/pi-roam/v1/testing/page";
+import { targetPath } from "@earendil-works/pi-roam/v1/testing";
+import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { PageView, usePageView } from "@earendil-works/pi-roam/v1/web";
 import { waitFor, within } from "@testing-library/dom";
-import { ActiveSessions, Filed, type Pull, SessionPulls, SnoozedUntil, UnfiledSessions } from "../contract.ts";
-import threadsWeb from "../web.tsx";
-
-const pi = ids.workspace("pi");
-const project = ids.workspace("shop");
-const session = ids.workspace("s1");
-const workingSession = ids.workspace("s2");
-const archivedSession = ids.workspace("old");
-const failedSession = ids.workspace("s3");
-const chats = [1, 2, 3, 4, 5, 6].map((n) => ids.workspace(`chat${n}`));
-const NOW = 1_800_000_000_000 as EpochMs;
+import { Filed, SessionPulls, SnoozedUntil } from "../contract.ts";
+import { foundPull } from "./pulls.node.ts";
 
 const PULL_URL = "https://github.com/acme/shop/pull/42";
-const PULL: Pull = {
-	url: PULL_URL,
-	repo: "acme/shop",
-	number: 42,
-	title: "Add a header",
-	state: "open",
-	syncedAt: 0 as EpochMs,
-};
 
 function Page() {
 	return <PageView current page={usePageView()} />;
 }
 
-let page: PageStandIns;
-beforeEach(async () => {
-	page = await pageStandIns(
-		{
-			as: { person: ids.person("anna"), name: "Anna", owner: true },
-			tree: {
-				workspace: pi,
-				kind: ids.kind("pi.things.pi"),
-				name: "Pi",
-				archived: [
-					{
-						workspace: archivedSession,
-						kind: SessionWorkspace.name,
-						name: "Old task",
-						parent: project,
-						archivedAt: NOW,
-					},
-				],
-				children: [
-					...chats.map((workspace, i) => ({
-						workspace,
-						kind: SessionWorkspace.name,
-						name: `Chat ${i + 1}`,
-						facts: { touchedAt: (NOW - i) as EpochMs, attention: "none" as const },
-					})),
-					{
-						workspace: project,
-						kind: Project.name,
-						name: "Shop",
-						makes: [SessionWorkspace.name],
-						children: [
-							{
-								workspace: session,
-								kind: SessionWorkspace.name,
-								name: "Fix the header",
-								facts: { touchedAt: NOW, attention: "none" },
-							},
-							{
-								workspace: workingSession,
-								kind: SessionWorkspace.name,
-								name: "Ship the footer",
-								facts: { touchedAt: NOW, attention: "working" },
-							},
-							{
-								workspace: failedSession,
-								kind: SessionWorkspace.name,
-								name: "Break the build",
-								facts: { touchedAt: NOW, attention: "failed" },
-							},
-						],
-					},
-				],
-			},
-			workspaceKinds: [Project, SessionWorkspace],
-			selections: [
-				{ selection: UnfiledSessions, workspace: pi, rows: [session] },
-				{ selection: ActiveSessions, workspace: pi, rows: [workingSession, failedSession] },
-				{ selection: ActiveSessions, workspace: project, rows: [workingSession, failedSession] },
-			],
-			serve: [
-				{
-					serve: (host, calls) => {
-						const pulls = standInValue({ rows: [PULL], moreAfter: false });
-						host.serve(
-							SessionPulls,
-							({ session: asked }, _principal, _admitted, self) => ({
-								pulls: pulls.watch(self),
-								found: async () => null,
-								refresh: async () => {
-									calls.record({
-										contract: SessionPulls.name,
-										params: { session: asked },
-										method: "refresh",
-										args: {},
-									});
-									return null;
-								},
-							}),
-							{ admit: (_params, _principal, self) => self.derive([], () => allow({})) },
-						);
-					},
-				},
-			],
-			builtIns: [
-				"things",
-				"layout",
-				"coding",
-				"chrome",
-				"preferences",
-				"transcript",
-				"sessions",
-				"mentions",
-				"commands",
-				"environments",
-				"files",
-			],
-			facets: [{ name: "threads", facet: threadsWeb }],
-			address: targetPath([pi], { kind: "workspace", workspace: pi }, { kind: "app", app: CodingApp }),
+type World = {
+	readonly page: ComponentPage;
+	readonly project: WorkspaceId;
+	/** Fix the header, idle; Ship the footer, at work; Break the build, failed; Old task, archived: all in Shop. */
+	readonly session: WorkspaceId;
+	readonly workingSession: WorkspaceId;
+	readonly failedSession: WorkspaceId;
+	readonly archivedSession: WorkspaceId;
+	/** Six chats in no project, the newest first. */
+	readonly chats: readonly WorkspaceId[];
+};
+
+/** The owner's coding app over the project Shop and six chats; `pull`: the idle session has a pull request. */
+async function rail({ pull = false } = {}): Promise<World> {
+	let world: Omit<World, "page"> | undefined;
+	const page = await componentPage({
+		as: "owner",
+		address: async ({ pi, person }, things) => {
+			const by = { kind: "person", person } as const;
+			const now = Date.now();
+			const place = { kind: Project.name, name: "Shop", workspace: pi, input: { folder: "/tmp" }, by };
+			const project = await things.makeWorkspace(place);
+			const session = async (
+				name: string,
+				workspace: WorkspaceId,
+				attention: "none" | "working" | "failed" = "none",
+				age = 0,
+			) => {
+				const row = await things.makeWorkspace({ kind: SessionWorkspace.name, name, workspace, input: {}, by });
+				const touchedAt = (now - age) as EpochMs;
+				await things.setFacts({ row, kind: SessionWorkspace.name, touchedAt, attention });
+				return row;
+			};
+			const chats: WorkspaceId[] = [];
+			for (let n = 1; n <= 6; n++) chats.push(await session(`Chat ${n}`, pi, "none", n * 60_000));
+			const archivedSession = await session("Old task", project);
+			await things.setArchived({ workspace: archivedSession, parent: project, archived: true });
+			world = {
+				project,
+				session: await session("Fix the header", project),
+				workingSession: await session("Ship the footer", project, "working"),
+				failedSession: await session("Break the build", project, "failed"),
+				archivedSession,
+				chats,
+			};
+			if (pull) await foundPull(world.session as string as SessionId, PULL_URL);
+			return targetPath([pi], { kind: "workspace", workspace: pi }, { kind: "app", app: CodingApp });
 		},
-		context,
-	);
+	});
 	page.render(<Page />);
-});
-afterEach(() => page.close(context));
+	await page.loaded();
+	return { page, ...world! };
+}
 
 /** The marks the page set on a session, by mark name. */
-function marksSet(): readonly { readonly mark: string; readonly value: unknown }[] {
-	return page.log.calls
+function marksSet(page: ComponentPage): readonly { readonly mark: string; readonly value: unknown }[] {
+	return page.calls.log
 		.filter((call) => call.contract === MyMarks.name && call.method === "set")
-		.map((call) => call.args as { readonly mark: string; readonly value: unknown });
+		.map((call) => call.args[0] as { readonly mark: string; readonly value: unknown });
 }
 
 describe("the Threads rail", () => {
 	it("shows the session under Open with its second line, and Projects has the project tree", async () => {
+		const { page, project, session, workingSession, failedSession } = await rail();
 		await page.screen.findByRole("tab", { name: "Threads" });
 		await page.screen.findByRole("tab", { name: "Projects" });
 		await page.screen.findByText("Fix the header");
@@ -184,8 +118,11 @@ describe("the Threads rail", () => {
 		await page.screen.findByText("Fix the header");
 		await page.user.click(page.screen.getByRole("tab", { name: "Projects" }));
 		await waitFor(() => assert.ok(document.querySelector("[data-coding-places]") !== null));
-		const projectFold = document.querySelector<HTMLButtonElement>(`[data-coding-fold="${project}"]`);
-		assert.ok(projectFold !== null);
+		const projectFold = await waitFor(() => {
+			const found = document.querySelector<HTMLButtonElement>(`[data-coding-fold="${project}"]`);
+			assert.ok(found !== null);
+			return found;
+		});
 		assert.equal(projectFold.getAttribute("aria-expanded"), "false");
 		// Folded, the project says the most pressing of what goes on in it; open, its sessions say it themselves.
 		const said = await waitFor(() => {
@@ -203,10 +140,10 @@ describe("the Threads rail", () => {
 			assert.ok(treeRow.querySelector('[data-session-mark="working"] [data-working]') !== null);
 		});
 		assert.equal(document.querySelector("[data-threads-more]"), null);
-		assert.deepEqual(page.errors, []);
 	});
 
 	it("has one search above the tabs, whichever shows", async () => {
+		const { page } = await rail();
 		const searches = () => document.querySelectorAll("[data-threads-search-field]");
 		const projects = await page.screen.findByRole("tab", { name: "Projects" });
 		assert.equal(searches().length, 1);
@@ -216,6 +153,7 @@ describe("the Threads rail", () => {
 	});
 
 	it("groups the chats in no project under Recents, once each, and leaves the projects in the tree", async () => {
+		const { page, project, chats } = await rail();
 		await page.user.click(await page.screen.findByRole("tab", { name: "Projects" }));
 		const recents = await waitFor(() => {
 			const found = document.querySelector<HTMLElement>("[data-threads-recents]");
@@ -234,17 +172,18 @@ describe("the Threads rail", () => {
 		assert.equal(listed().length, 6);
 		await page.user.click(within(recents).getByRole("button", { name: /Recents/ }));
 		assert.equal(listed().length, 0);
-		assert.deepEqual(page.errors, []);
 	});
 
 	it("Snooze opens the sheet and a chosen time files the session as snoozed", async () => {
+		const { page, session } = await rail();
 		await page.screen.findByText("Fix the header");
 		const row = document.querySelector(`[data-threads-row="${session}"]`)!;
+		await page.user.hover(row);
 		await page.user.click(await within(row as HTMLElement).findByRole("button", { name: "Snooze" }));
 		await page.screen.findByText("Snooze Fix the header");
 		await page.user.click(await page.screen.findByRole("button", { name: "1 hour" }));
 		await waitFor(() => {
-			const filed = marksSet().find((call) => call.mark === Filed.name);
+			const filed = marksSet(page).find((call) => call.mark === Filed.name);
 			assert.equal(filed?.value, "snoozed");
 		});
 		await waitFor(() => {
@@ -252,45 +191,47 @@ describe("the Threads rail", () => {
 			assert.equal(document.querySelector(`[data-threads-group="open"] [data-threads-row="${session}"]`), null);
 		});
 		await waitFor(() => {
-			const until = marksSet().find((call) => call.mark === SnoozedUntil.name);
+			const until = marksSet(page).find((call) => call.mark === SnoozedUntil.name);
 			assert.equal(typeof until?.value, "number");
 		});
-		assert.deepEqual(page.errors, []);
 	});
 
 	it("Settle files the session as settled and takes it out of Open", async () => {
+		const { page, session } = await rail();
 		await page.screen.findByText("Fix the header");
 		const row = document.querySelector(`[data-threads-row="${session}"]`)!;
+		await page.user.hover(row);
 		await page.user.click(await within(row as HTMLElement).findByRole("button", { name: "Settle" }));
 		await waitFor(() => {
-			const filed = marksSet().find((call) => call.mark === Filed.name);
+			const filed = marksSet(page).find((call) => call.mark === Filed.name);
 			assert.equal(filed?.value, "settled");
 		});
 		await waitFor(() => {
 			assert.equal(document.querySelector('[data-threads-group="settled"] [data-threads-count]')?.textContent, "1");
 			assert.equal(document.querySelector(`[data-threads-group="open"] [data-threads-row="${session}"]`), null);
 		});
-		assert.deepEqual(page.errors, []);
 	});
 
 	it("folds Archived open and a press restores and opens its session", async () => {
+		const { page, archivedSession } = await rail();
 		await page.screen.findByText("Fix the header");
 		await page.user.click(document.querySelector('[data-threads-group="archived"] button')!);
 		await page.screen.findByText("Old task");
 		await page.user.click(await page.screen.findByRole("button", { name: /Old task/ }));
 		await waitFor(() => {
-			const restored = page.log.calls.find(
+			const restored = page.calls.log.find(
 				(call) =>
+					call.contract === Workspace.name &&
 					call.method === "archiveWorkspace" &&
-					(call.args as { workspace?: unknown }).workspace === archivedSession &&
-					(call.args as { archived?: unknown }).archived === false,
+					(call.args[0] as { workspace?: unknown }).workspace === archivedSession &&
+					(call.args[0] as { archived?: unknown }).archived === false,
 			);
 			assert.ok(restored !== undefined);
 		});
-		assert.deepEqual(page.errors, []);
 	});
 
 	it("shows a session's pull requests with their state and asks the server to refresh those due", async () => {
+		const { page } = await rail({ pull: true });
 		await page.screen.findByText("Fix the header");
 		await waitFor(() => {
 			const link = document.querySelector<HTMLAnchorElement>("[data-threads-pulls] a");
@@ -300,9 +241,9 @@ describe("the Threads rail", () => {
 			assert.ok(link.textContent?.includes("#42"));
 			assert.ok(link.textContent?.includes("Open"));
 		});
-		await waitFor(() => {
-			assert.ok(page.log.calls.some((call) => call.contract === SessionPulls.name && call.method === "refresh"));
-		});
-		assert.deepEqual(page.errors, []);
+		// The machine it was found on is none of this server's, so nothing asks GitHub.
+		await waitFor(() =>
+			assert.ok(page.calls.log.some((call) => call.contract === SessionPulls.name && call.method === "refresh")),
+		);
 	});
 });

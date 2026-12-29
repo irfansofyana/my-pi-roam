@@ -1,0 +1,33 @@
+/* The mark and the words above a card that waits for an answer (`request-card.tsx`). */
+
+.request {
+	display: flex;
+	flex-direction: column;
+	gap: 1.375rem;
+}
+
+.needs {
+	display: flex;
+	align-items: center;
+	gap: 0.4375rem;
+	margin: 0.75rem 0 0;
+	font: 500 0.8125rem / 1.3125rem var(--primitive-font-family-sans-serif);
+}
+
+.needs::before {
+	box-sizing: border-box;
+	inline-size: 0.9375rem;
+	block-size: 0.9375rem;
+	padding: 0.125rem;
+	border: 1px solid var(--semantic-color-background-fill-data-viz-600);
+	border-radius: 50%;
+	background: var(--semantic-color-background-fill-data-viz-600) content-box;
+	content: "";
+}
+
+.needs > span {
+	padding-inline: 0.5rem;
+	border-radius: 99px;
+	background: var(--semantic-color-background-fill-secondary-warning);
+	color: var(--semantic-color-text-on-secondary-fill-warning);
+}

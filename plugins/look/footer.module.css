@@ -1,0 +1,196 @@
+/* The row below the message box (`footer.tsx`). Its text is a little smaller than the text of the box. The rules for
+ * the parts of Pi Roam in this row are in `look.css`, section 5. */
+
+.where,
+.place,
+.item,
+.run {
+	display: flex;
+	align-items: center;
+	min-inline-size: 0;
+	color: var(--semantic-color-text-primary);
+	font: 400 0.8125rem / 1.125rem var(--primitive-font-family-sans-serif);
+	white-space: nowrap;
+}
+
+.item {
+	gap: 0.4375rem;
+}
+
+.item > svg {
+	flex: none;
+	inline-size: 0.9375rem;
+	block-size: 0.9375rem;
+}
+
+/* The right side keeps its width. A long folder or branch gives way. */
+.where {
+	flex: 1 1 0;
+	gap: 1.125rem;
+	overflow: visible;
+}
+
+.run {
+	flex: 0 1 auto;
+	order: 1;
+	margin-inline-start: auto;
+}
+
+.place {
+	position: relative;
+	gap: 1.125rem;
+}
+
+/* The button of Pi Roam for the location lies over the folder and the machine, without its own icon. */
+.place > button {
+	position: absolute;
+	align-self: stretch;
+	inset: -0.3125rem -0.375rem;
+	inline-size: auto;
+	block-size: auto;
+	margin: 0;
+}
+
+.place > button::before {
+	inset: 0;
+	inline-size: 100%;
+	block-size: 100%;
+}
+
+.place > button > svg {
+	display: none;
+}
+
+/* The words lie over the button's fill, and a press goes through them. */
+.place > .item {
+	position: relative;
+	z-index: 1;
+	pointer-events: none;
+}
+
+.name {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.press {
+	position: relative;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	cursor: pointer;
+}
+
+.press::before {
+	position: absolute;
+	inset: -0.3125rem -0.375rem;
+	border-radius: var(--semantic-dimension-radius-small);
+	content: "";
+	transition: background-color var(--semantic-transition-feedback);
+}
+
+.press:hover::before {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.press:active::before {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.press:focus-visible {
+	outline: none;
+}
+
+.press:focus-visible::before {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+/* A narrow box: the folder and the branch say enough. The machine is one press away. */
+@container (inline-size <= 40rem) {
+	.place > [data-look-machine] {
+		display: none;
+	}
+}
+
+/* The cost, at the end of the popover of the meter. */
+.more {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	margin-block-start: 0.75rem;
+	font: 400 0.8125rem / 1.125rem var(--primitive-font-family-sans-serif);
+	font-variant-numeric: tabular-nums;
+}
+
+.more section {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	padding-block-start: 0.75rem;
+	border-block-start: 1px solid var(--look-line);
+}
+
+.more :is(header, dl > div) {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+}
+
+.more :is(h3, strong) {
+	margin: 0;
+	font: inherit;
+	font-weight: 500;
+}
+
+.more dl {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	margin: 0;
+}
+
+.more dt {
+	color: var(--semantic-color-text-secondary);
+}
+
+.more dd {
+	margin: 0;
+}
+
+.more ul {
+	max-block-size: 12rem;
+	margin: 0 -0.375rem;
+	padding: 0;
+	overflow-y: auto;
+	list-style: none;
+}
+
+.more button {
+	display: flex;
+	justify-content: space-between;
+	gap: 1rem;
+	padding: 0.25rem 0.375rem;
+	border: 0;
+	border-radius: 0.375rem;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.more ul button {
+	inline-size: 100%;
+}
+
+.more button:is(:hover, [aria-pressed="true"]) {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.more button:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	outline-offset: -2px;
+}

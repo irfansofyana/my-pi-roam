@@ -70,7 +70,7 @@ export function ThreadsRail({ model }: { readonly model: RailModel }) {
 				<Tabs.Panel value="threads" className={styles.panel}>
 					<Threads model={model} waiting={waiting} />
 				</Tabs.Panel>
-				<Tabs.Panel value="projects" className={styles.panel}>
+				<Tabs.Panel value="projects" className={styles.panel} data-threads-tree="">
 					<RailActivity value={activity}>
 						<Stack align="stretch" gap="small">
 							{body.map((section) => {

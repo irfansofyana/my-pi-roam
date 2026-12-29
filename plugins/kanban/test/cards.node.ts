@@ -1,0 +1,54 @@
+// Cards in any state, written straight into the store in the test's process: a card that failed, went quiet or was
+// stopped takes an agent and time to come by. And a project whose repository has a card's work in a worktree.
+
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { caseServer } from "@earendil-works/pi-roam/v1/testing";
+import type { BoardId, Card } from "../contract.ts";
+import { KanbanStore } from "../store.ts";
+
+/** Puts `cards` on `board` as they are, their numbers too. */
+export async function putCards(board: BoardId, cards: readonly Card[]): Promise<void> {
+	await caseServer().host.root(async (root) => {
+		const store = await root.get(KanbanStore, {});
+		try {
+			for (const body of cards) {
+				await store.addCard({ board, body }, root);
+				await store.putCard({ board, card: body.id, body }, root);
+			}
+		} finally {
+			store.release();
+		}
+	}, context);
+}
+
+/** The cards `board` has now. */
+export async function cardsOf(board: BoardId): Promise<readonly Card[]> {
+	return caseServer().host.root(async (root) => {
+		const store = await root.get(KanbanStore, {});
+		try {
+			return await store.cardsNow({ board }, root);
+		} finally {
+			store.release();
+		}
+	}, context);
+}
+
+/** Makes a repository, and a worktree of it with two changed files; answers both folders. */
+export async function repository(branch: string): Promise<{ readonly folder: string; readonly worktree: string }> {
+	const folder = join(caseServer().dataDir, "kanban-test-repository");
+	const worktree = `${folder}-card`;
+	const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, stdio: "ignore" });
+	mkdirSync(join(folder, "src"), { recursive: true });
+	writeFileSync(join(folder, "README.md"), "hello\n");
+	writeFileSync(join(folder, "src/app.ts"), "old line\n");
+	git("init", "-q", "-b", "main");
+	git("add", ".");
+	git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "first");
+	git("worktree", "add", "-q", "-b", branch, worktree);
+	writeFileSync(join(worktree, "README.md"), "hello\nhello\n");
+	writeFileSync(join(worktree, "src/app.ts"), "added line\n");
+	return { folder, worktree };
+}

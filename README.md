@@ -16,6 +16,7 @@ My [Pi Roam](https://pi.dev) plugins: one repository, each plugin in its own fol
 | [Kanban](docs/kanban.md) | `kanban` | Kanban boards for a project: cards in columns, labels, dependencies and comments shared by people and agents, with agent tools | [`plugins/kanban/`](plugins/kanban/) |
 | [Artifacts](docs/artifacts.md) | `artifacts` | Pages the agents make: opened beside the chat, edited in place, kept in the project, shared through the Pi's own sign-in | [`plugins/artifacts/`](plugins/artifacts/) |
 | [LiteLLM](docs/litellm.md) | `litellm` | Named LiteLLM gateways as model providers: address and keys in Pi's vault, models listed from the gateway, per-model API and cost overrides, key usage from the gateway | [`plugins/litellm/`](plugins/litellm/) |
+| [Look](docs/look.md) | `look` | A flat, quiet look for the whole page: sidebar, chat, a one-line message box with folder, branch, model and context below it, requests, tabs and menus, in light and dark | [`plugins/look/`](plugins/look/) |
 
 Each plugin's `README.md` is the source of truth for its latest behaviour; the pages in `docs/` explain each one in full.
 
@@ -44,7 +45,7 @@ npm install --ignore-scripts --legacy-peer-deps
 npm run format
 npm run check     # tsc, Biome, pi-roam plugin check
 npm test          # server tests (node --test with /v1/testing/register)
-npm run test:page # page tests (*.test.tsx), where a plugin has any
+npm run test:page # page tests (*.test.tsx), in a real Chromium (CHROMIUM_BIN names one)
 ```
 
 After an edit: apply it to the running Pi — `pi__control__plugins__apply` from a session, or **Apply** on the Plugins page. Pi Roam's docs live in the docs plugin's tools (`pi__docs__tools`): start at `pi:pi-roam`, then `pi:writing-plugins`, `pi:plugins` and `pi:recipes`.

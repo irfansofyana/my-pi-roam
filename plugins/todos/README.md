@@ -38,7 +38,7 @@ Simplified for Pi Roam: the whole list is sent each time (`update_todos`), inste
 | `test/todos.test.ts` | Pure tests: counts, staleness, newest input |
 | `test/server.test.ts` | `kindServer`: `setTodos` trims, validates, guards `expectedRevision`, clears; a viewer reads only |
 | `test/worker.test.ts` | `testHarness`: the model plans with the direct tool, the prompt section arrives, invalid lists are refused, a code-mode script saves the same list |
-| `test/todos-panel.test.tsx` | Page stand-ins: heading, rows and icons, `Progress:` line, `agent idle`, `from earlier`, all-done fold, clear |
+| `test/todos-panel.test.tsx` | In a real browser: heading, rows and icons, `Progress:` line, `agent idle`, `from earlier`, all-done fold, clear |
 
 ## Development
 

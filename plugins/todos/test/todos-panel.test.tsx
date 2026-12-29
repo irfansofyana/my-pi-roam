@@ -1,24 +1,14 @@
-// The Todos panel on page stand-ins: the heading counts and labels, every step in the list's own order (completed
+// The Todos panel in a page of a real browser: the heading counts and labels, every step in the list's own order (completed
 // too, so the scrollable body can reach the first and last), its status icons, an in-progress step's Progress note,
 // collapse and clear controls, "from earlier" and "agent idle", the folded all-completed heading, and a long list
 // rendered whole in order.
 
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { ids } from "@earendil-works/pi-roam/v1/testing";
-import { type PageStandIns, pageStandIns } from "@earendil-works/pi-roam/v1/testing/page";
+import { describe, it } from "node:test";
+import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
 import type { TodoStep } from "../contract.ts";
 import { TodosPanel } from "../todos-card.tsx";
-
-let page: PageStandIns;
-beforeEach(async () => {
-	page = await pageStandIns({ as: { person: ids.person("anna"), name: "Anna", owner: true }, address: "/" }, context);
-});
-afterEach(async () => {
-	await page.close(context);
-});
 
 const STEPS: readonly TodoStep[] = [
 	{ text: "Read the code", status: "completed" },
@@ -30,6 +20,7 @@ const STEPS: readonly TodoStep[] = [
 
 describe("the Todos panel", () => {
 	it("shows the heading and every step in order (completed too), with its status icons", async () => {
+		const page = await componentPage();
 		let cleared = 0;
 		page.render(
 			<TodosPanel
@@ -79,6 +70,7 @@ describe("the Todos panel", () => {
 	});
 
 	it("shows an in-progress step's note as a Progress line under its row", async () => {
+		const page = await componentPage();
 		const steps: readonly TodoStep[] = [
 			{ text: "Read the code", status: "completed" },
 			{ text: "Read the tests", status: "completed" },
@@ -100,6 +92,7 @@ describe("the Todos panel", () => {
 	});
 
 	it("shows agent idle when an unfinished step is left after the run", async () => {
+		const page = await componentPage();
 		page.render(
 			<TodosPanel
 				busy={false}
@@ -113,11 +106,13 @@ describe("the Todos panel", () => {
 	});
 
 	it("marks a list from an earlier run as from earlier", async () => {
+		const page = await componentPage();
 		page.render(<TodosPanel busy onToggle={() => {}} open stale steps={[{ text: "A", status: "pending" }]} />);
 		await page.screen.findByText(/Todos · 0\/1 completed · from earlier/);
 	});
 
 	it("folds an all-completed list to its heading with a check, opening to the completed steps", async () => {
+		const page = await componentPage();
 		let toggled = 0;
 		page.render(
 			<TodosPanel
@@ -143,6 +138,7 @@ describe("the Todos panel", () => {
 	});
 
 	it("renders a long list whole in order so the body can scroll to every step", async () => {
+		const page = await componentPage();
 		const steps = Array.from({ length: 10 }, (_, index) => ({
 			text: `Step ${index + 1}`,
 			status: (index < 4 ? "completed" : index === 4 ? "in_progress" : "pending") as TodoStep["status"],

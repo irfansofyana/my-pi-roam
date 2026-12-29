@@ -1,7 +1,7 @@
 // The learned skills plugin's page parts: the store's Settings (pending drafts to approve or reject, the active
 // skills, the two limits) and the tools kind's Settings and make form (its switches and the approval mode).
 
-import { Button, Stack, Text } from "@earendil-works/elanor-react";
+import { Button, Stack } from "@earendil-works/elanor-react";
 import type { ThingId } from "@earendil-works/pi-roam/v1";
 import { MANAGE } from "@earendil-works/pi-roam/v1/harness";
 import {
@@ -9,6 +9,7 @@ import {
 	ErrorLine,
 	type MakeProps,
 	PickRow,
+	RowHeading,
 	RowList,
 	RowNote,
 	SwitchRow,
@@ -20,7 +21,7 @@ import {
 	useWatch,
 } from "@earendil-works/pi-roam/v1/web";
 import { LimitRow, ManageRow } from "@earendil-works/pi-roam/v1/web/harness";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
 	APPROVALS,
 	type Approval,
@@ -34,6 +35,7 @@ import {
 	type Skill as SkillType,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
+import styles from "./settings.module.css";
 
 /** What the store's Settings part reads. */
 export const SKILLS_SETTINGS_READ = ["active", "pending", "maxActive", "indexLimit"] as const;
@@ -82,89 +84,70 @@ export function SkillsSettings({ held, readOnly }: ThingSettingsProps<typeof Ski
 		return null;
 	const chars = indexChars(active);
 	return (
-		<Stack gap="small" data-skills-settings>
+		<div data-skills-settings>
 			<RowNote>{t("settingsNote")}</RowNote>
-			<RowList data={{ "data-skills-pending-list": "" }}>
-				<li>
-					<RowNote>{t("pendingHeading")}</RowNote>
-				</li>
-				{pending.length === 0 ? (
-					<li>
-						<Text data-skills-pending-none>{t("pendingNone")}</Text>
-					</li>
-				) : (
-					pending.map((skill) => (
-						<li key={skill.id} data-skills-pending={skill.id}>
-							<Stack gap="xxSmall">
-								<Text data-skill-name>{skill.name}</Text>
-								<Text data-skill-description>{skill.description}</Text>
-								{skill.replaces === undefined ? null : <Text data-skill-revision>{t("revision")}</Text>}
-								<Text data-skill-body>{skill.body}</Text>
-								{curate === undefined ? null : (
-									<Stack direction="row" gap="xSmall">
-										<Button
-											data-skill-approve
-											density="compact"
-											hierarchy="secondary"
-											semantic="positive"
-											pending={action.pending}
-											onClick={() => void action.run((ctx) => curate.approve({ skill: skill.id }, ctx))}
-										>
-											{t("approve")}
-										</Button>
-										<Button
-											data-skill-reject
-											density="compact"
-											hierarchy="secondary"
-											pending={action.pending}
-											onClick={() => void action.run((ctx) => curate.reject({ skill: skill.id }, ctx))}
-										>
-											{t("reject")}
-										</Button>
-									</Stack>
-								)}
-							</Stack>
-						</li>
-					))
-				)}
-			</RowList>
-			<RowList data={{ "data-skills-active-list": "" }}>
-				<li>
-					<RowNote>{t("skillsHeading")}</RowNote>
-				</li>
-				{active.length === 0 ? (
-					<li>
-						<Text data-skills-active-none>{t("skillsNone")}</Text>
-					</li>
-				) : (
-					active.map((skill) => (
-						<li key={skill.id} data-skill={skill.id}>
-							<Stack gap="xxSmall">
-								<Text data-skill-name>{skill.name}</Text>
-								<Text data-skill-description>{skill.description}</Text>
-								{curate === undefined ? null : (
+			<RowHeading>{t("pendingHeading")}</RowHeading>
+			{pending.length === 0 ? (
+				<RowNote data={{ "data-skills-pending-none": "" }}>{t("pendingNone")}</RowNote>
+			) : (
+				<RowList data={{ "data-skills-pending-list": "" }}>
+					{pending.map((skill) => (
+						<SkillItem data={{ "data-skills-pending": skill.id }} draft key={skill.id} skill={skill}>
+							{curate === undefined ? null : (
+								<>
 									<Button
-										data-skill-remove
+										data-skill-reject
 										density="compact"
 										hierarchy="tertiary"
-										semantic="negative"
 										pending={action.pending}
-										onClick={() => void action.run((ctx) => curate.remove({ skill: skill.id }, ctx))}
+										onClick={() => void action.run((ctx) => curate.reject({ skill: skill.id }, ctx))}
 									>
-										{t("remove")}
+										{t("reject")}
 									</Button>
-								)}
-							</Stack>
-						</li>
-					))
-				)}
-			</RowList>
+									<Button
+										data-skill-approve
+										density="compact"
+										hierarchy="secondary"
+										pending={action.pending}
+										onClick={() => void action.run((ctx) => curate.approve({ skill: skill.id }, ctx))}
+									>
+										{t("approve")}
+									</Button>
+								</>
+							)}
+						</SkillItem>
+					))}
+				</RowList>
+			)}
+			<RowHeading>{t("skillsHeading")}</RowHeading>
+			{active.length === 0 ? (
+				<RowNote data={{ "data-skills-active-none": "" }}>{t("skillsNone")}</RowNote>
+			) : (
+				<RowList data={{ "data-skills-active-list": "" }}>
+					{active.map((skill) => (
+						<SkillItem data={{ "data-skill": skill.id }} key={skill.id} skill={skill}>
+							{curate === undefined ? null : (
+								<Button
+									data-skill-remove
+									density="compact"
+									hierarchy="tertiary"
+									pending={action.pending}
+									onClick={() => void action.run((ctx) => curate.remove({ skill: skill.id }, ctx))}
+								>
+									{t("remove")}
+								</Button>
+							)}
+						</SkillItem>
+					))}
+				</RowList>
+			)}
 			<ErrorLine text={action.error} />
+			<RowHeading>{t("limitsHeading")}</RowHeading>
 			<RowList>
 				<LimitRow
 					data={{ "data-skills-max-active": "" }}
 					label={t("maxActive")}
-					description={t("maxActiveNote")}
+					description={`${t("maxActiveNote")} ${t("used", active.length, maxActive)}`}
 					format={(count) => t("skills", count)}
 					presets={MAX_ACTIVE_PRESETS}
 					value={maxActive}
@@ -178,7 +161,7 @@ export function SkillsSettings({ held, readOnly }: ThingSettingsProps<typeof Ski
 				<LimitRow
 					data={{ "data-skills-index-limit": "" }}
 					label={t("indexLimit")}
-					description={t("indexLimitNote")}
+					description={`${t("indexLimitNote")} ${t("used", chars, indexLimit)}`}
 					format={(count) => t("chars", count)}
 					presets={INDEX_LIMIT_PRESETS}
 					value={indexLimit}
@@ -190,9 +173,46 @@ export function SkillsSettings({ held, readOnly }: ThingSettingsProps<typeof Ski
 					}
 				/>
 			</RowList>
-			<RowNote>{`${t("skills", active.length)} · ${t("used", chars, indexLimit)}`}</RowNote>
 			<ErrorLine text={limit.error} />
-		</Stack>
+		</div>
+	);
+}
+
+/** One skill: its name and description, a draft's instructions too, and at its end what the person may do with it. */
+function SkillItem({
+	skill,
+	draft = false,
+	data,
+	children,
+}: {
+	readonly skill: SkillType;
+	readonly draft?: boolean;
+	readonly data: Readonly<Record<`data-${string}`, string>>;
+	readonly children: ReactNode;
+}) {
+	const { t } = useMessages(messages);
+	return (
+		<li className={styles.entry} {...data}>
+			<div className={styles.words}>
+				<span className={styles.text} data-skill-name>
+					{skill.name}
+				</span>
+				<span className={styles.meta} data-skill-description>
+					{skill.description}
+				</span>
+				{skill.replaces === undefined ? null : (
+					<span className={styles.meta} data-skill-revision>
+						{t("revision")}
+					</span>
+				)}
+			</div>
+			{children === null ? null : <div className={styles.actions}>{children}</div>}
+			{draft ? (
+				<pre className={styles.body} data-skill-body>
+					{skill.body}
+				</pre>
+			) : null}
+		</li>
 	);
 }
 
