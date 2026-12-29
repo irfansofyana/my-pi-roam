@@ -13,6 +13,8 @@ import {
 	ArchivedList,
 	BACKGROUND_CONTEXT as context,
 	idOf,
+	type JsonValue,
+	Request,
 	ThingsList,
 	until,
 	withTicks,
@@ -20,6 +22,7 @@ import {
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { AgentKind, SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	agentAsks,
 	person,
 	TEST_MODEL_PROVIDER,
 	type TestServer,
@@ -27,7 +30,8 @@ import {
 	testServer,
 	thingsStore,
 } from "@earendil-works/pi-roam/v1/testing";
-import { BoardKind, type Card } from "../contract.ts";
+import { type BoardId, BoardKind, type Card, Review } from "../contract.ts";
+import { changeCard, KanbanStore } from "../store.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const POLL = 150;
@@ -112,6 +116,101 @@ it("starts a card in a worktree and session of its own, shows its changes and la
 	assert.equal(landed.status, "done");
 	assert.equal(landed.worktree, "");
 	assert.equal(await readFile(join(repo, "limiter.txt"), "utf8"), "sixty a minute\n");
+});
+
+/** A board of its own, in a project on the repository, as a person of its own sees it. */
+async function boardOf(name: string) {
+	const store = await thingsStore(t.host, context);
+	const who = await person(t, { name, in: [store.pi], role: "editor" }, context);
+	const client = await t.client(who, context);
+	const by = { kind: "person", person: who.person } as const;
+	const project = await store.makeWorkspace(
+		{ kind: Project.name, name, workspace: store.pi, input: { folder: repo }, by },
+		context,
+	);
+	const board = await store.make({ kind: BoardKind.name, name, workspace: project, input: {}, by }, context);
+	const ref = await client.get(BoardKind.contract, { workspace: project, thing: board }, context);
+	/** Card `id` once it is as `ready` says. */
+	const once = async (id: string, ready: (card: Card) => boolean): Promise<Card> => {
+		const cards = await until(ref.cards!, (all) => all.some((card) => card.id === id && ready(card)), context);
+		return cards.find((card) => card.id === id)!;
+	};
+	return { ref, once, client, board: board as BoardId };
+}
+
+it("holds up no other board while one card's setup runs", async () => {
+	const slow = await boardOf("Slow");
+	const quick = await boardOf("Quick");
+	await slow.ref.configure!({ setup: ["sleep 8"] }, context);
+	const long = await slow.ref.create!({ title: "Long setup" }, context);
+	const short = await quick.ref.create!({ title: "No setup" }, context);
+	await slow.ref.start!({ card: long.id }, context);
+	await slow.once(long.id, (card) => card.job?.step === "setup");
+	await quick.ref.start!({ card: short.id }, context);
+	await quick.once(short.id, (card) => card.session !== null);
+	const still = slow.ref.cards!.value.find((card) => card.id === long.id)!;
+	assert.equal(still.job?.step, "setup", "the other board's card got its session while this one was still set up");
+	await slow.ref.stop!({ card: long.id }, context);
+});
+
+it("doesn't blame a new start for what the stopped one ran into", async () => {
+	const { ref, once } = await boardOf("Restarted early");
+	await ref.configure!({ setup: ["sleep 2 && false"] }, context);
+	const { id } = await ref.create!({ title: "Early" }, context);
+	await ref.start!({ card: id }, context);
+	await once(id, (card) => card.job?.step === "setup");
+	await ref.stop!({ card: id }, context);
+	await ref.configure!({ setup: [] }, context);
+	await ref.start!({ card: id }, context);
+	const now = await once(id, (card) => card.problem !== null || card.session !== null);
+	assert.equal(now.problem, null);
+});
+
+it("lands a card, or sends it back with the words, as its review was answered", async () => {
+	const { ref, once, client, board } = await boardOf("Reviewed");
+	/** A card with committed work in Review, its request answered with `answer`; `session` in place of its own agent. */
+	const reviewed = async (title: string, answer: JsonValue, session?: string): Promise<string> => {
+		const { id } = await ref.create!({ title }, context);
+		await ref.start!({ card: id }, context);
+		const card = await once(id, (each) => each.session !== null);
+		await writeFile(join(card.worktree, `${title}.txt`), "done\n", "utf8");
+		execFileSync("git", ["add", "."], { cwd: card.worktree });
+		execFileSync("git", ["commit", "-q", "-m", title], { cwd: card.worktree });
+		const input = { board, card: card.id, number: card.number, title, summary: "Did it.", tests: "Ran it." };
+		const request = await agentAsks(t.host, card.session!, Review, { input, why: "A test." }, context);
+		await t.host.root(async (root) => {
+			const store = await root.get(KanbanStore, {});
+			const own = (now: Card): Card => ({
+				...now,
+				status: "review",
+				job: null,
+				...(session === undefined ? {} : { session: session as never }),
+			});
+			await changeCard(store, { board, card: card.id }, own, root);
+			await store.addReview({ board, card: card.id, request, summary: "Did it.", tests: "Ran it." }, root);
+		}, context);
+		await withTicks(await client.get(Request, { request }, context), "respond")!.answer({ answer }, context);
+		return id;
+	};
+	const landed = await reviewed("landed", { land: true });
+	assert.match((await once(landed, (card) => card.status === "done")).progress, /^Landed /);
+	assert.equal(await readFile(join(repo, "landed.txt"), "utf8"), "done\n");
+
+	const back = await once(
+		await reviewed("back", { land: false, text: "Name it better." }),
+		(card) => card.status === "working",
+	);
+	assert.deepEqual([back.comments.at(-1)?.text, back.problem], ["Name it better.", null]);
+
+	// Its agent can't be reached: the words stay on the card, which says so instead of looking busy.
+	const lost = await reviewed("lost", { land: false, text: "Try again." }, "gone");
+	const unheard = await once(lost, (card) => card.status === "working");
+	assert.equal(unheard.comments.at(-1)?.text, "Try again.");
+	assert.match(unheard.problem ?? "", /could not be told/);
+	for (let tries = 0; tries < 50 && (await ref.reviews!({}, context)).length > 0; tries += 1) {
+		await new Promise((done) => setTimeout(done, 100));
+	}
+	assert.deepEqual(await ref.reviews!({}, context), []);
 });
 
 // A session takes its assignment only once its worker runs, and Pi Roam starts workers with flags of its own Node.

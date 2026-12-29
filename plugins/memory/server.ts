@@ -3,8 +3,18 @@
 // switches and approval mode (`MemoryToolsSettings`). The things layer makes, moves and retires things; the base
 // keeps the values in the Pi's store.
 
-import { arr, defineFacet, epochNow, invalid, obj, type Static, uuidv7 } from "@earendil-works/pi-roam/v1";
-import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import {
+	arr,
+	type Ctx,
+	defineFacet,
+	epochNow,
+	invalid,
+	obj,
+	type PiRoamPrincipal,
+	type Static,
+	uuidv7,
+} from "@earendil-works/pi-roam/v1";
+import { serveRequestTypes, thingServer } from "@earendil-works/pi-roam/v1/server";
 import {
 	Approval,
 	DEFAULT_MEMORY_LIMIT,
@@ -13,10 +23,13 @@ import {
 	MEMORY_SWITCHES,
 	MEMORY_TEXT_MAX,
 	type MemoryAdd,
+	MemoryChange,
+	MemoryDraft,
 	type MemoryEntry,
 	MemoryEntry as MemoryEntrySchema,
 	MemoryKind,
 	MemoryLimit,
+	MemoryRejection,
 	type MemorySwitch,
 	type MemoryTarget,
 	MemoryToolsKind,
@@ -38,6 +51,56 @@ const MemoryValues = memoryPlugin.thingValue(MemoryKind, "store", {
 	schema: StoredMemory,
 	empty: { entries: [], pending: [], memoryLimit: DEFAULT_MEMORY_LIMIT, userLimit: DEFAULT_USER_LIMIT },
 });
+
+/**
+ * What agents proposed to change and what a person rejected: a value of its own beside the entries, so theirs keeps its
+ * first version (a stored value that moved on can't be read by the code before it).
+ */
+const StoredReview = obj({ changes: arr(MemoryChange), rejected: arr(MemoryRejection) });
+
+/** One memory store's proposed changes and rejections, keyed by the store thing's id. */
+const ReviewValues = memoryPlugin.thingValue(MemoryKind, "review", {
+	version: 1,
+	schema: StoredReview,
+	empty: { changes: [], rejected: [] },
+});
+
+/** The changes being approved now. */
+const approving = new Set<string>();
+
+/** How many rejections a store remembers; the oldest go first. */
+const REJECTED_MAX = 50;
+
+/** `text` as rejections are compared: a different case, spacing or closing punctuation is the same memory. */
+function sameText(text: string): string {
+	return text
+		.toLowerCase()
+		.replaceAll(/\s+/g, " ")
+		.replace(/[\s.!;,]+$/, "")
+		.trim();
+}
+
+/** Whether `one` is the rejection of the same thing as `what`. */
+function isRejectionOf(one: MemoryRejection, what: Pick<MemoryRejection, "kind" | "entry" | "text">): boolean {
+	if (one.kind !== what.kind || one.entry !== what.entry) return false;
+	return what.kind === "remove" || sameText(one.text) === sameText(what.text);
+}
+
+/** The refusal of what a person rejected before, with their reason, unless it is asked for `again`. */
+function refuseRejected(
+	rejected: readonly MemoryRejection[],
+	what: Pick<MemoryRejection, "kind" | "entry" | "text">,
+	again: boolean | undefined,
+): void {
+	const before = rejected.find((one) => isRejectionOf(one, what));
+	if (before === undefined || again === true) return;
+	const noun = { add: "this memory", edit: "this change", remove: "deleting this memory" }[what.kind];
+	const why = before.reason === undefined ? "" : ` (their reason: ${before.reason})`;
+	throw invalid(
+		"args",
+		`memory: a person rejected ${noun} before${why}; leave it, unless the person asks for it now: then pass \`again: true\``,
+	);
+}
 
 /** The switches the kind knows among `names`, in its order (`manage` last), each once. */
 const inKindOrder = (names: readonly string[]): MemorySwitch[] =>
@@ -95,18 +158,76 @@ function emptyValue(): Static<typeof StoredMemory> {
 	return { entries: [], pending: [], memoryLimit: DEFAULT_MEMORY_LIMIT, userLimit: DEFAULT_USER_LIMIT };
 }
 
-export default defineFacet((host) => {
+export default defineFacet((host, self) => {
+	serveRequestTypes(self, [MemoryDraft]);
 	thingServer(host, MemoryKind, {
-		values: [MemoryValues],
+		values: [MemoryValues, ReviewValues],
 		implement: ({ thing, self }) => {
 			const values = MemoryValues.at(self, thing);
+			const review = ReviewValues.at(self, thing);
+			/** Forgets the rejection of what was asked for again. */
+			const forget = async (what: Pick<MemoryRejection, "kind" | "entry" | "text">, ctx: Ctx<PiRoamPrincipal>) => {
+				if (!review.value.value.rejected.some((one) => isRejectionOf(one, what))) return;
+				await review.update((current) => {
+					current.rejected = current.rejected.filter((one) => !isRejectionOf(one, what));
+					return current;
+				}, ctx);
+			};
+			/** Applies `change` to its entry, which must still have the text it was proposed on. */
+			const apply = async (change: MemoryChange, ctx: Ctx<PiRoamPrincipal>): Promise<MemoryEntry> => {
+				let entry: MemoryEntry | undefined;
+				await values.update((current) => {
+					const found = current.entries.find((one) => one.id === change.entry);
+					if (found === undefined)
+						throw invalid("args", "memory: the entry this changes is gone; reject the change");
+					if (found.text !== change.was) {
+						throw invalid(
+							"args",
+							"memory: the entry changed since this was proposed; reject it and ask for a new one",
+						);
+					}
+					if (change.kind === "remove") {
+						entry = { ...found };
+						current.entries = current.entries.filter((one) => one.id !== change.entry);
+						return current;
+					}
+					const used = usedChars(current.entries, found.target) + change.text.length - found.text.length;
+					const limit = limitFor(current, found.target);
+					if (used > limit && change.text.length > found.text.length) {
+						throw invalid(
+							"args",
+							`memory: approving this change passes the ${targetName(found.target)} budget (${used}/${limit} chars); remove or shorten entries first`,
+						);
+					}
+					if (duplicateIn(current.entries, change.text, found.id)) {
+						throw invalid("args", "memory: another entry already has this text");
+					}
+					const next: MemoryEntry = { ...found, text: change.text };
+					entry = { ...next };
+					current.entries = current.entries.map((one) => (one.id === next.id ? next : one));
+					return current;
+				}, ctx);
+				return entry!;
+			};
+			/** Drops the changes proposed to `entry`, which is gone, or the change `entry` is itself. */
+			const dropChanges = async (entry: string, ctx: Ctx<PiRoamPrincipal>) => {
+				if (!review.value.value.changes.some((one) => one.entry === entry || one.id === entry)) return;
+				await review.update((current) => {
+					current.changes = current.changes.filter((one) => one.entry !== entry && one.id !== entry);
+					return current;
+				}, ctx);
+			};
 			return {
+				changes: () => self.derive([review.value], ([{ changes }]) => changes),
+				rejected: () => self.derive([review.value], ([{ rejected }]) => rejected),
 				entries: () => self.derive([values.value], ([{ entries }]) => entries),
 				pending: () => self.derive([values.value], ([{ pending }]) => pending),
 				memoryLimit: () => self.derive([values.value], ([{ memoryLimit }]) => memoryLimit),
 				userLimit: () => self.derive([values.value], ([{ userLimit }]) => userLimit),
 				stage: async (input, ctx) => {
 					const parts = newEntry(input);
+					const what = { kind: "add", text: parts.text } as const;
+					refuseRejected(review.value.value.rejected, what, input.again);
 					let created: MemoryEntry | undefined;
 					await values.update((current) => {
 						if (duplicateIn(current.entries, parts.text) ?? duplicateIn(current.pending, parts.text)) {
@@ -117,10 +238,13 @@ export default defineFacet((host) => {
 						current.pending = [...current.pending, created];
 						return current;
 					}, ctx);
+					await forget(what, ctx);
 					return created!;
 				},
 				add: async (input, ctx) => {
 					const parts = newEntry(input);
+					const what = { kind: "add", text: parts.text } as const;
+					refuseRejected(review.value.value.rejected, what, input.again);
 					let created: MemoryEntry | undefined;
 					await values.update((current) => {
 						if (duplicateIn(current.entries, parts.text) ?? duplicateIn(current.pending, parts.text)) {
@@ -131,9 +255,117 @@ export default defineFacet((host) => {
 						current.entries = [...current.entries, created];
 						return current;
 					}, ctx);
+					await forget(what, ctx);
 					return created!;
 				},
+				propose: async ({ entry, text, again }, ctx) => {
+					const next = text?.trim();
+					const why = next === undefined ? undefined : checkText(next, MEMORY_TEXT_MAX);
+					if (why !== undefined) throw invalid("args", `memory: ${why}`);
+					const { entries, pending } = values.value.value;
+					const draft = pending.find((one) => one.id === entry);
+					if (draft !== undefined) {
+						// Nobody approved a draft yet: it is altered as it waits, and its own ask shows it.
+						let altered: MemoryEntry = { ...draft };
+						await values.update((current) => {
+							const at = current.pending.find((one) => one.id === entry);
+							if (at === undefined) throw invalid("args", `memory: no entry ${entry}`);
+							if (next === undefined) {
+								current.pending = current.pending.filter((one) => one.id !== entry);
+								return current;
+							}
+							if (duplicateIn(current.entries, next) ?? duplicateIn(current.pending, next, entry)) {
+								throw invalid("args", "memory: another entry already has this text");
+							}
+							const delta = next.length - at.text.length;
+							if (delta > 0) overBudget(current, at.target, delta);
+							altered = { ...at, text: next };
+							current.pending = current.pending.map((one) => (one.id === entry ? altered : one));
+							return current;
+						}, ctx);
+						return { entry: { ...altered }, fresh: false };
+					}
+					const waiting = review.value.value.changes.find((one) => one.id === entry);
+					const found = entries.find((one) => one.id === (waiting?.entry ?? entry));
+					if (found === undefined) throw invalid("args", `memory: no entry ${entry}`);
+					if (waiting !== undefined && next === undefined) {
+						await review.update((current) => {
+							current.changes = current.changes.filter((one) => one.id !== entry);
+							return current;
+						}, ctx);
+						return { entry: { ...found }, fresh: false };
+					}
+					if (next !== undefined && duplicateIn(entries, next)) {
+						throw invalid("args", "memory: an entry already has this text");
+					}
+					const kind = next === undefined ? ("remove" as const) : ("edit" as const);
+					const what = { kind, entry: found.id, text: next ?? found.text };
+					refuseRejected(review.value.value.rejected, what, again);
+					let change: MemoryChange | undefined;
+					let fresh = false;
+					await review.update((current) => {
+						if (waiting !== undefined && !current.changes.some((one) => one.id === entry)) {
+							throw invalid("args", "memory: this change is no longer waiting; list the memories again");
+						}
+						const kept =
+							current.changes.find((one) => one.id === entry && one.kind === "edit") ??
+							current.changes.find(
+								(one) =>
+									one.entry === found.id &&
+									one.kind === kind &&
+									one.text === what.text &&
+									one.was === found.text,
+							);
+						fresh = kept === undefined;
+						change = {
+							id: kept?.id ?? uuidv7(),
+							entry: found.id,
+							kind,
+							target: found.target,
+							type: found.type,
+							was: found.text,
+							text: what.text,
+							createdAt: kept?.createdAt ?? epochNow(),
+						};
+						const made = change;
+						current.changes = fresh
+							? [...current.changes, made]
+							: current.changes.map((one) => (one.id === made.id ? made : one));
+						current.rejected = current.rejected.filter((one) => !isRejectionOf(one, what));
+						return current;
+					}, ctx);
+					return { entry: { ...found, text: what.text }, change: { ...change! }, fresh };
+				},
 				approve: async ({ entry }, ctx) => {
+					if (review.value.value.changes.some((one) => one.id === entry)) {
+						// It leaves the list only once it is made: a server that stops in between still has it. Making it
+						// twice does nothing, for the entry no longer has the text it was proposed on.
+						if (approving.has(entry)) throw invalid("args", "memory: this change is being approved");
+						approving.add(entry);
+						try {
+							let change: MemoryChange | undefined;
+							await review.update((current) => {
+								const found = current.changes.find((one) => one.id === entry);
+								change = found === undefined ? undefined : { ...found };
+								return current;
+							}, ctx);
+							if (change === undefined) throw invalid("args", "memory: this change is no longer waiting");
+							const made = change;
+							const applied = await apply(made, ctx);
+							await review.update((current) => {
+								current.changes = current.changes.flatMap((one) => {
+									if (made.kind === "remove" && one.entry === made.entry) return [];
+									if (one.id !== made.id) return [one];
+									// Altered by an agent meanwhile: the new text was not what the person approved, so it waits on.
+									return one.text === made.text ? [] : [{ ...one, was: applied.text }];
+								});
+								return current;
+							}, ctx);
+							return applied;
+						} finally {
+							approving.delete(entry);
+						}
+					}
 					let approved: MemoryEntry | undefined;
 					await values.update((current) => {
 						const existing = current.entries.find((one) => one.id === entry);
@@ -158,11 +390,31 @@ export default defineFacet((host) => {
 					}, ctx);
 					return approved!;
 				},
-				reject: async ({ entry }, ctx) => {
+				reject: async ({ entry, reason }, ctx) => {
+					if (approving.has(entry)) throw invalid("args", "memory: this change is being approved");
+					let what: Pick<MemoryRejection, "kind" | "entry" | "text"> | undefined;
 					await values.update((current) => {
-						if (current.pending.some((one) => one.id === entry)) {
+						const draft = current.pending.find((one) => one.id === entry);
+						if (draft !== undefined) {
+							what = { kind: "add", text: draft.text };
 							current.pending = current.pending.filter((one) => one.id !== entry);
 						}
+						return current;
+					}, ctx);
+					if (what === undefined && !review.value.value.changes.some((one) => one.id === entry)) return {};
+					const why = reason?.trim();
+					await review.update((current) => {
+						const change = current.changes.find((one) => one.id === entry);
+						if (change !== undefined) {
+							what = { kind: change.kind, entry: change.entry, text: change.text };
+							current.changes = current.changes.filter((one) => one.id !== entry);
+						}
+						if (what === undefined) return current;
+						const now = what;
+						current.rejected = [
+							...current.rejected.filter((one) => !isRejectionOf(one, now)),
+							{ ...now, ...(why ? { reason: why } : {}), rejectedAt: epochNow() },
+						].slice(-REJECTED_MAX);
 						return current;
 					}, ctx);
 					return {};
@@ -204,6 +456,7 @@ export default defineFacet((host) => {
 						}
 						return current;
 					}, ctx);
+					await dropChanges(entry, ctx);
 					return {};
 				},
 				configure: async (change, ctx) => {

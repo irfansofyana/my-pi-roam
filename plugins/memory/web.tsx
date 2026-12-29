@@ -2,8 +2,9 @@
 // and its texts.
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { MemoryIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
-import { MemoryKind, MemoryToolsKind } from "./contract.ts";
+import { MemoryIcon, requestForm, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { MemoryDraft, MemoryKind, MemoryToolsKind } from "./contract.ts";
+import { MemoryDraftForm } from "./draft-form.tsx";
 import { messages } from "./messages.ts";
 import {
 	MEMORY_SETTINGS_READ,
@@ -30,5 +31,6 @@ export default defineFacet((_host, self) => {
 		settings: { component: MemoryToolsSettings, read: TOOLS_SETTINGS_READ },
 		hiddenLine: messages.message("toolsHidden"),
 	});
+	requestForm(self, MemoryDraft, MemoryDraftForm);
 	self.contribute(Translations, messages.translations);
 });

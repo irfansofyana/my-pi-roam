@@ -145,6 +145,30 @@ export async function ensureWorktree(
 	]);
 }
 
+/** The commit `branch` is at. */
+export async function headOf(run: Run, repo: Repo, branch: string): Promise<string> {
+	const commit = await commitOf(run, repo, `refs/heads/${branch}`);
+	if (commit === undefined) throw new GitError(`There is no branch "${branch}" in ${repo.top}.`);
+	return commit;
+}
+
+/**
+ * Removes a card's worktree and branch, given the commit `head` whose work is known to be safe. Answers why it left them
+ * instead: someone committed since, or the worktree can't go (it has changes no commit holds).
+ */
+export async function clearCardWork(
+	run: Run,
+	repo: Repo,
+	work: { readonly worktree: string; readonly branch: string; readonly head: string },
+): Promise<string | undefined> {
+	if ((await headOf(run, repo, work.branch)) !== work.head) return `${work.branch} has newer commits`;
+	const removed = await git(run, repo.top, ["worktree", "remove", work.worktree]);
+	if (removed.code !== 0) return resultText(removed) || "the worktree could not be removed";
+	// Deleted only while it is still at `head`: a commit made a moment ago keeps its branch.
+	await git(run, repo.top, ["update-ref", "-d", `refs/heads/${work.branch}`, work.head]);
+	return undefined;
+}
+
 /** Runs the board's setup commands in `cwd`; the first failure's output is thrown. */
 export async function runCommands(run: Run, cwd: string, commands: readonly string[]): Promise<void> {
 	for (const command of commands) {

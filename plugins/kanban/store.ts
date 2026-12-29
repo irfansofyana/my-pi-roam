@@ -5,6 +5,7 @@
 import {
 	arr,
 	bool,
+	type Ctx,
 	EpochMs,
 	eq,
 	evolveTable,
@@ -35,6 +36,7 @@ import {
 	CardV2,
 	CardV3,
 	Config,
+	ConfigChange,
 	ConfigV1,
 	ConfigV2,
 	ConfigV3,
@@ -44,6 +46,7 @@ import {
 	Status,
 } from "./contract.ts";
 import { kanbanPlugin } from "./plugin.ts";
+import { holdsSlot } from "./rules.ts";
 
 const BoardColumn = str<BoardId>();
 const CardColumn = str<CardId>();
@@ -259,7 +262,8 @@ export const KanbanStore = kanbanPlugin.local("store", {
 			}),
 			bool(),
 		),
-		putBoard: method(obj({ board: BoardId, config: Config, statuses: arr(Status) }), StoredBoard),
+		/** Changes the settings named in `change`, on the settings as they are then. */
+		putBoard: method(obj({ board: BoardId, change: ConfigChange }), StoredBoard),
 		seedBoard: method(
 			obj({ board: BoardId, workspace: WorkspaceId, owner: PersonId, config: Config, statuses: arr(Status) }),
 			StoredBoard,
@@ -293,7 +297,20 @@ export const KanbanStore = kanbanPlugin.local("store", {
 		attachment: method(obj({ board: BoardId, attachment: str() }), union([Attachment, nul()])),
 		attachmentPart: method(obj({ board: BoardId, attachment: str(), part: int() }), str()),
 		dropAttachment: method(obj({ board: BoardId, attachment: str() }), nul()),
-		putCard: method(obj({ board: BoardId, card: CardId, body: Card, expectedRev: opt(int({ min: 1 })) }), StoredCard),
+		/**
+		 * Writes a card, refused when it is no longer at `expectedRev`. With `slot`, `body` takes one of the board's
+		 * `atOnce` places; when none is free, `full` is written instead. Change a card with `changeCard`, never with this.
+		 */
+		putCard: method(
+			obj({
+				board: BoardId,
+				card: CardId,
+				body: Card,
+				expectedRev: opt(int({ min: 1 })),
+				slot: opt(obj({ atOnce: int({ min: 1 }), full: Card })),
+			}),
+			StoredCard,
+		),
 		addReview: method(obj({ board: BoardId, card: CardId, request: str(), summary: str(), tests: str() }), nul()),
 		reviews: method(
 			obj({}),
@@ -303,6 +320,34 @@ export const KanbanStore = kanbanPlugin.local("store", {
 	},
 });
 export type Store = import("@earendil-works/pi-roam/v1").Reference<typeof KanbanStore>;
+
+/**
+ * Changes a card: `change` is given the card as it stands and answers how it should be, or `undefined` to leave it. When
+ * someone else wrote the card meanwhile it is asked again with theirs, so no write undoes another; it must do nothing
+ * but answer. With `slot`, see `putCard`. Answers the card, or `null` when there is none.
+ */
+export async function changeCard(
+	store: Store,
+	at: { readonly board: BoardId; readonly card: CardId },
+	change: (card: Card) => Card | undefined | Promise<Card | undefined>,
+	ctx: Ctx<PiRoamPrincipal>,
+	slot?: { readonly atOnce: number; readonly full: (card: Card) => Card | Promise<Card> },
+): Promise<Card | null> {
+	const { board, card } = at;
+	for (;;) {
+		const row = await store.card({ board, card }, ctx);
+		if (row === null) return null;
+		const body = await change(row.body);
+		if (body === undefined) return row.body;
+		const taking = slot === undefined ? {} : { slot: { atOnce: slot.atOnce, full: await slot.full(row.body) } };
+		try {
+			return (await store.putCard({ board, card, body, expectedRev: row.rev, ...taking }, ctx)).body;
+		} catch (error) {
+			const now = await store.card({ board, card }, ctx);
+			if (now === null || now.rev === row.rev) throw error;
+		}
+	}
+}
 
 /** Serves the store's queries and transactions on `host`. */
 export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
@@ -357,12 +402,13 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.put(boards, row);
 					return { ...row };
 				}, ctx),
-			putBoard: ({ board, config, statuses }, ctx) =>
+			putBoard: ({ board, change }, ctx) =>
 				self.tx(async (tx) => {
 					const row = await tx.get(boards, { board });
 					if (row === undefined) throw new Error(`kanban: no board ${board}`);
-					tx.update(boards, { board }, { config, statuses });
-					return { ...row, config, statuses };
+					const config = { ...row.config, ...change };
+					tx.update(boards, { board }, { config });
+					return { ...row, config };
 				}, ctx),
 			setSteward: ({ board, session, at }, ctx) =>
 				self.tx(async (tx) => {
@@ -508,7 +554,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				}, ctx);
 				return null;
 			},
-			putCard: ({ board, card, body, expectedRev }, ctx) =>
+			putCard: ({ board, card, body: wanted, expectedRev, slot }, ctx) =>
 				self.tx(async (tx) => {
 					const row = await tx.get(cards, { board, card });
 					if (row === undefined) throw new Error(`kanban: no card ${card} on board ${board}`);
@@ -516,6 +562,17 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					// step (a landing, a setup) cannot quietly undo a comment or an edit.
 					if (expectedRev !== undefined && row.rev !== expectedRev) {
 						throw invalid("args", `kanban: card ${card} changed while this was read`);
+					}
+					let body = wanted;
+					if (slot !== undefined) {
+						// Counted in the write's own transaction: two cards started at once can't both take the last place.
+						const statuses = (await tx.get(boards, { board }))?.statuses ?? [];
+						let held = 0;
+						const others = query(Cards).where((one) => eq(one.board, board));
+						for await (const one of tx.rows(cards, others)) {
+							if (one.card !== card && holdsSlot(one.body, statuses)) held += 1;
+						}
+						if (held >= slot.atOnce) body = slot.full;
 					}
 					const stored = { board, card, rev: row.rev + 1, body };
 					tx.update(

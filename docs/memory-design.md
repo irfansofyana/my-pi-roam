@@ -21,7 +21,7 @@ Two plugins in this repository give the agents persistent memory and procedures,
 - Stores are additive along the place chain (Global → workspace → session); a store is a thing, its entries/drafts/limits are its value.
 - Tools kinds implement `AgentTools`, are `override` kinds (one in effect per place), seeded in Pi, shown in Settings → Agent tools.
 - Tools run behind Code Mode (`memory__tools__*`, `learned_skills__tools__*`), one verb each, guarded on every call by the nearest thing in effect, its grant, its switch and the approval mode.
-- A write in `review` mode stages a draft and raises a `Question` card in the asking conversation; the person approves or rejects it in the store's Settings page (Settings → Things → Memory / Learned skills).
+- A write in `review` mode stages a draft and asks for its review in the asking conversation and the Inbox; the person approves or rejects it there or in the store's Settings page (Settings → Things → Memory / Learned skills).
 - Server-side checks on every write: content scan (invisible/control characters, prompt-injection shapes, obvious secrets/exfiltration), duplicate detection, character budgets and skill quotas.
 - The content scan lives in each plugin's `guard.ts`; ids use `uuidv7()`; timestamps use `epochNow()`.
 

@@ -31,6 +31,41 @@
 	font: var(--semantic-typography-ui-secondary);
 }
 
+/* What a proposed change takes away, and what it puts in its place. */
+.was,
+.now {
+	border-radius: var(--semantic-dimension-radius-small);
+	padding-inline: var(--semantic-dimension-space-gap-x-small);
+	overflow-wrap: anywhere;
+	font: var(--semantic-typography-ui-primary);
+}
+
+.was {
+	background: var(--semantic-color-background-fill-secondary-negative);
+	color: var(--semantic-color-text-on-secondary-fill-negative);
+}
+
+.now {
+	background: var(--semantic-color-background-fill-secondary-positive);
+	color: var(--semantic-color-text-on-secondary-fill-positive);
+	text-decoration: none;
+}
+
+/* The reason of a rejection: its field takes the line its buttons leave. */
+.reason {
+	display: flex;
+	inline-size: 28rem;
+	max-inline-size: 100%;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.reason > :first-child {
+	flex: 1 1 12rem;
+}
+
 .actions {
 	display: flex;
 	flex: none;

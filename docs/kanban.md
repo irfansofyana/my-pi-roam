@@ -15,13 +15,15 @@ worktree folder, setup commands, agents at once and pause (Editor only).
 - **Cards:** numbered (`#1`, `#2`, …), with title, description, labels, `blockedBy` dependencies, author/times,
   comments and an archive flag. Numbers are never reused.
 - **Moving:** a card moves to the end of another column; it is refused past Backlog while any blocker is not Done.
+  An agent can't move a card that was worked on to Done: that takes a landing, or `finish`. A person who takes a card out
+  of work (to Backlog or Done) takes its agent off it, as **Stop** does.
 - **Settling:** a review row goes when the card leaves Review — answered, moved or archived — so a request stops asking
   once the card no longer does.
 - **Comments:** every card keeps who wrote each comment and when. A person's comment on a started card is
 delivered to that card's agent as one input (the card keeps it even when the agent cannot be reached), so the doer
 reads it at its next step. The box works as a chat's: Enter sends (the button on a touch screen), and files are picked
 with **+**, pasted or dropped. They go with the comment, and its message tells the agent how to open them.
-- **Archive:** hides a card; **Show archived** reveals it and restores it.
+- **Archive:** hides a card, and stops its agent if one is on it; **Show archived** reveals it and restores it.
 - **Access:** Read lets a Viewer see the board; Write creates, edits, moves, comments, archives and runs card
   lifecycle actions. Editors configure and make boards. One board per project place.
 - **Capture:** one field, on an empty board and under Backlog's **Add a card**: the first line becomes the title and the
@@ -50,7 +52,8 @@ with **+**, pasted or dropped. They go with the comment, and its message tells t
 - A started agent card creates a `card/<number>-<slug>` branch and a worktree under the configured worktree folder,
   runs setup commands, creates an ordinary card session in a `SessionWorkspace`, and sends the assignment to it.
 - Start jobs are persisted step by step (`queued → worktree → setup → session → assigning`) so the engine can resume
-  after restart. Capacity is bounded by `atOnce`; Backlog cards with `autoStart` queue in column/card order.
+  after restart. Capacity is bounded by `atOnce`, counted in the transaction
+  that takes the place, so cards started together can't pass it; Backlog cards with `autoStart` queue in column/card order.
 - **Restarts:** a card remembers the sessions it let go of (`oldSessions`). When a new session has taken the assignment,
   they are archived, so one card shows one open session; they stay readable under Archive. Stop alone archives nothing,
   and Retry keeps using the session a failed card still has.
@@ -121,7 +124,8 @@ with **+**, pasted or dropped. They go with the comment, and its message tells t
   base checked out in the project folder; they refuse with that reason instead of half-landing. Store `boards` v2.
 - **Agents may land work** (`agentsLand`, off by default): off, only a person lands and the server refuses `land` from
   anyone else; on, an agent may land a card that is in Review. Only a person may turn it on.
-- Landing runs one card at a time per tick and per repository, so two boards sharing a repository never land at once.
+- Cards start, finish and land side by side, so a long setup or check holds up no other card. What changes a repository's
+  branches and worktrees goes one at a time per repository, so two boards sharing one never land at once.
 
 ### Changes (partial)
 
@@ -145,7 +149,8 @@ travels cut at 200 KB; the file list stays whole. Line notes and the agent's `no
 
 - Pi Inbox shows `kanban.review` requests with a review form: **Land it** or **Request changes**.
 - Request changes returns the card to Working, adds a person comment, and sends the text once to the same card
-  session.
+  session. When the session can't be reached, the card says so and can be started again.
+- A review's row is removed only once its answer is on the card, so a server that stops in between carries it out later.
 - **Land it** performs local squash landing: clean-worktree check, merges the card's branch with the base as it
   stands now into one squash commit (Git 2.38 or later; a conflict stops it and names the files), fast-forwards the
   project's checked-out base branch (or updates the base ref), moves the session to the project folder, removes the
@@ -157,14 +162,15 @@ travels cut at 200 KB; the file list stays whole. Line notes and the agent's `no
 - A session whose run fails (no model chosen, a provider error) leaves its card looking busy until it goes quiet after
   15 minutes: a plugin can't read a session's run state yet.
 - **Agents may land work** guards the board's own `land`. An agent with a shell on the machine can still run Git there.
-- Moving a card from Review to Done with the Column field, or archiving it, leaves its worktree and branch behind.
+- Moving a card to Done with the Column field, or archiving it, leaves its worktree and branch behind.
+- With *Open a pull request*, a card is Done once its pull request opens, so cards it blocks may start before it is merged.
 
 ## Pending todos
 
 ### Phase 1 hardening
 
 - Detect stalled/failed/stopped cards from session state, show the state and release working slots for queued cards.
-- Archive cleanup: stop the session, ask keep/discard when unlanded work exists, remove worktree/branch safely.
+- Archive cleanup: ask keep/discard when unlanded work exists, remove worktree/branch safely.
 - Recover worktrees/branches with missing sessions and orphan worktrees; add engine tests for start/stop/queue edges.
 - Personal-card/responsible UI polish, Threads **Open card** menu action and card-state words.
 
@@ -185,10 +191,11 @@ travels cut at 200 KB; the file list stays whole. Line notes and the agent's `no
 ## How it is built
 
 The server facet serves `kanban.board` with `thingServer` over Durable tables (`boards`, `cards`, `reviews`).
-Board settings/statuses live on the board row; cards are rows with a revision; one board per place. Writes run in
-store transactions and return plain card snapshots. A server engine polls persisted jobs (start/finish), follows
+Board settings/statuses live on the board row; cards are rows with a revision; one board per place. Every
+change to a card goes through `changeCard` (`store.ts`): it is made on the card as it stands and made again when someone
+else wrote the card meanwhile, so no write undoes another. A server engine polls persisted jobs (start/finish), follows
 review request outcomes, and fills free slots from queued Backlog cards. Git runs on the project machine on the
-project folder/worktree; worktrees are not a sandbox.
+project folder/worktree; worktrees are not a sandbox. The loop only launches a card's work, one piece per card at a time.
 
 The reference `mitsuhiko/pi-kanban-orchestrator` was studied for product shape and constraints; its code is not
 copied.

@@ -28,6 +28,7 @@ import {
 	DEFAULT_MEMORY_LIMIT,
 	DEFAULT_USER_LIMIT,
 	MEMORY_TOOLS,
+	type MemoryChange,
 	type MemoryEntry,
 	type MemoryKind,
 	type MemorySwitch,
@@ -40,7 +41,7 @@ import { messages } from "./messages.ts";
 import styles from "./settings.module.css";
 
 /** What the store's Settings part reads. */
-export const MEMORY_SETTINGS_READ = ["entries", "pending", "memoryLimit", "userLimit"] as const;
+export const MEMORY_SETTINGS_READ = ["entries", "pending", "changes", "memoryLimit", "userLimit"] as const;
 
 /** What the tools kind's Settings part reads. */
 export const TOOLS_SETTINGS_READ = ["disabled", "approval"] as const;
@@ -68,7 +69,7 @@ const APPROVAL_LABELS = {
 } as const satisfies Record<Approval, string>;
 
 /** Each entry type's label key. */
-const TYPE_LABELS = {
+export const TYPE_LABELS = {
 	fact: "typeFact",
 	preference: "typePreference",
 	convention: "typeConvention",
@@ -86,12 +87,19 @@ export function MemorySettings({ held, readOnly }: ThingSettingsProps<typeof Mem
 	const { t } = useMessages(messages);
 	const entries = useWatch(held.can.read?.entries);
 	const pending = useWatch(held.can.read?.pending);
+	const changes = useWatch(held.can.read?.changes);
 	const memoryLimit = useWatch(held.can.read?.memoryLimit);
 	const userLimit = useWatch(held.can.read?.userLimit);
 	const curate = readOnly ? undefined : held.can.curate;
 	const action = useAction(held);
 	const limit = useAction(held);
-	if (entries === undefined || pending === undefined || memoryLimit === undefined || userLimit === undefined)
+	if (
+		entries === undefined ||
+		pending === undefined ||
+		changes === undefined ||
+		memoryLimit === undefined ||
+		userLimit === undefined
+	)
 		return null;
 	const noteUsed = used(entries, "memory") + used(pending, "memory");
 	const profileUsed = used(entries, "user") + used(pending, "user");
@@ -99,7 +107,7 @@ export function MemorySettings({ held, readOnly }: ThingSettingsProps<typeof Mem
 		<div data-memory-settings>
 			<RowNote>{t("settingsNote")}</RowNote>
 			<RowHeading>{t("pendingHeading")}</RowHeading>
-			{pending.length === 0 ? (
+			{pending.length + changes.length === 0 ? (
 				<RowNote data={{ "data-memory-pending-none": "" }}>{t("pendingNone")}</RowNote>
 			) : (
 				<RowList data={{ "data-memory-pending-list": "" }}>
@@ -128,6 +136,33 @@ export function MemorySettings({ held, readOnly }: ThingSettingsProps<typeof Mem
 								</>
 							)}
 						</Entry>
+					))}
+					{changes.map((change) => (
+						<li className={styles.entry} data-memory-change={change.id} key={change.id}>
+							<ChangeWords change={change} />
+							{curate === undefined ? null : (
+								<div className={styles.actions}>
+									<Button
+										data-memory-reject
+										density="compact"
+										hierarchy="tertiary"
+										pending={action.pending}
+										onClick={() => void action.run((ctx) => curate.reject({ entry: change.id }, ctx))}
+									>
+										{t(change.kind === "remove" ? "keep" : "reject")}
+									</Button>
+									<Button
+										data-memory-approve
+										density="compact"
+										hierarchy="secondary"
+										pending={action.pending}
+										onClick={() => void action.run((ctx) => curate.approve({ entry: change.id }, ctx))}
+									>
+										{t(change.kind === "remove" ? "remove" : "approve")}
+									</Button>
+								</div>
+							)}
+						</li>
 					))}
 				</RowList>
 			)}
@@ -213,6 +248,27 @@ function Entry({
 			</div>
 			{children === null ? null : <div className={styles.actions}>{children}</div>}
 		</li>
+	);
+}
+
+/** A proposed change in words: what it takes away, what it puts there, and what kind of entry it is. */
+export function ChangeWords({ change }: { readonly change: MemoryChange }) {
+	const { t } = useMessages(messages);
+	return (
+		<div className={styles.words}>
+			<del className={styles.was} data-memory-change-was="">
+				{change.was}
+			</del>
+			{change.kind === "remove" ? null : (
+				<ins className={styles.now} data-memory-change-now="">
+					{change.text}
+				</ins>
+			)}
+			<span className={styles.meta} data-memory-change-kind="">
+				{t(change.kind === "remove" ? "changeRemove" : "changeEdit")} ·{" "}
+				{t(change.target === "user" ? "profileLabel" : "notesLabel")} · {t(TYPE_LABELS[change.type])}
+			</span>
+		</div>
 	);
 }
 

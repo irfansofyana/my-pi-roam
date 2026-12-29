@@ -6,6 +6,7 @@ import {
 	type Ctx,
 	contribute,
 	idOf,
+	invalid,
 	type PiRoamPrincipal,
 	type Reference,
 	type SessionId,
@@ -23,13 +24,16 @@ import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { makeWorkspace, RequestOutcomeOf, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { AgentKind, SessionControl, SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import type { Attachment, Card } from "./contract.ts";
+import type { Attachment, BoardId, Card } from "./contract.ts";
 import {
 	baseBranch,
 	baseCommitOf,
+	clearCardWork,
 	ensureWorktree,
+	headOf,
 	landCardWork,
 	openPullRequest,
+	type Repo,
 	type Run,
 	repoOf,
 	runChecks,
@@ -40,6 +44,7 @@ import {
 import { kanbanPlugin } from "./plugin.ts";
 import {
 	filesSaid,
+	holdsSlot,
 	letGo,
 	orderAtEnd,
 	roomForComments,
@@ -48,7 +53,7 @@ import {
 	stewardNeeds,
 	unfinishedBlockers,
 } from "./rules.ts";
-import { KanbanStore, type Store, type StoredBoard, type StoredCard } from "./store.ts";
+import { changeCard, KanbanStore, type Store, type StoredBoard, type StoredCard } from "./store.ts";
 
 const POLL_MS = (): number => Number(process.env.KANBAN_POLL_MS || 1_500);
 
@@ -131,27 +136,43 @@ function assignment(board: StoredBoard, card: Card, files: readonly Attachment[]
 		.join("\n\n");
 }
 
-async function fail(store: Store, row: StoredCard, error: unknown, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
-	const now = Date.now();
-	// The card as it stands now: the step that failed may have run for minutes, and a comment made meanwhile stays.
-	const fresh = await store.card({ board: row.board, card: row.card }, ctx);
-	// A person who stopped the card ended its job: what the job then ran into is no longer the card's problem.
-	if (fresh === null || fresh.body.job === null) return;
-	await store.putCard(
-		{
-			board: row.board,
-			card: row.card,
-			body: {
-				...fresh.body,
-				job: null,
-				progress: "",
-				problem: errorWords(error),
-				updatedAt: now as never,
-			},
-			expectedRev: fresh.rev,
-		},
+/** Ends `row`'s job, the one `since` then, with what it ran into. */
+async function fail(
+	store: Store,
+	row: StoredCard,
+	since: number | undefined,
+	error: unknown,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<void> {
+	// A person who stopped the card ended its job: what that ran into is no problem of the card's, nor of a later start's.
+	await changeCard(
+		store,
+		row,
+		(card) =>
+			card.job === null || card.job.since !== since
+				? undefined
+				: { ...card, job: null, progress: "", problem: errorWords(error), updatedAt: Date.now() as never },
 		ctx,
 	);
+}
+
+/** What runs in each repository, by machine and Git folder: its last piece of work. */
+const repoWork = new Map<string, Promise<unknown>>();
+
+/**
+ * Runs `work` once whatever else this server does to `repo` is done: cards start and land side by side, but two of them
+ * changing one repository's branches and worktrees at once would trip over each other's locks and base.
+ */
+async function inTurn<T>(machine: MachineId, repo: Repo, work: () => Promise<T>): Promise<T> {
+	const key = `${machine} ${repo.common}`;
+	const mine = (repoWork.get(key) ?? Promise.resolve()).then(work);
+	const settled = mine.catch(() => undefined);
+	repoWork.set(key, settled);
+	try {
+		return await mine;
+	} finally {
+		if (repoWork.get(key) === settled) repoWork.delete(key);
+	}
 }
 
 /** The card's job was ended (a Stop) or replaced while a step ran: the loop leaves the card alone. */
@@ -165,7 +186,7 @@ async function advanceStart(
 	row: StoredCard,
 	ctx: Ctx<PiRoamPrincipal>,
 ): Promise<void> {
-	const card = row.body;
+	const card = { ...row.body };
 	try {
 		// A paused board starts nothing: the job waits where it is and resumes when the board does.
 		if (board.config.paused) return;
@@ -182,26 +203,31 @@ async function advanceStart(
 			// The card is read again before each step's write: a setup or a session can take minutes, and a person may
 			// have commented, moved or archived the card meanwhile. Only the fields this step owns are written, on the
 			// body as it stands now, so nothing a person did is undone.
-			const fresh = await store.card({ board: board.board, card: row.card }, ctx);
-			const job = fresh?.body.job ?? null;
-			if (fresh === null || job === null || job.step !== card.job?.step || job.since !== card.job.since) {
-				throw new JobEnded();
-			}
-			const body: Card = {
-				...fresh.body,
-				...patch,
-				job: step === null ? null : { kind: "start", step, since: Date.now() as never },
-				updatedAt: Date.now() as never,
-			};
-			const saved = await store.putCard({ board: board.board, card: row.card, body, expectedRev: fresh.rev }, ctx);
-			Object.assign(row, saved);
-			Object.assign(card, saved.body);
+			const { step: was, since } = card.job ?? {};
+			const saved = await changeCard(
+				store,
+				row,
+				(fresh) => {
+					if (fresh.job === null || fresh.job.step !== was || fresh.job.since !== since) throw new JobEnded();
+					return {
+						...fresh,
+						...patch,
+						job: step === null ? null : { kind: "start", step, since: Date.now() as never },
+						updatedAt: Date.now() as never,
+					};
+				},
+				ctx,
+			);
+			if (saved === null) throw new JobEnded();
+			Object.assign(card, saved);
 		};
 		if (card.job?.step === "queued") {
 			await next({ branch, worktree: path, baseCommit }, "worktree");
 		}
 		if (card.job?.step === "worktree") {
-			await ensureWorktree(run, repo, { branch: card.branch, path: card.worktree, base });
+			await inTurn(location.machine, repo, () =>
+				ensureWorktree(run, repo, { branch: card.branch, path: card.worktree, base }),
+			);
 			await next({}, "setup");
 		}
 		if (card.job?.step === "setup") {
@@ -267,7 +293,7 @@ async function advanceStart(
 		}
 	} catch (error) {
 		if (error instanceof JobEnded) return;
-		await fail(store, row, error, ctx);
+		await fail(store, row, card.job?.since, error, ctx);
 	}
 }
 
@@ -287,58 +313,76 @@ async function advanceFinish(
 		const repo = await repoOf(run, location.folder);
 		if (repo === undefined) throw new Error("The project folder is not in a Git repository.");
 		if (card.worktree !== "" && card.branch !== "") {
-			const status = await run(["git", "status", "--porcelain"], { cwd: card.worktree });
-			if (status.code !== 0) throw new Error(status.err.trim() || "Could not inspect the card worktree.");
-			if (status.out.trim() !== "")
-				throw new Error(`finish refused: the worktree has uncommitted changes:\n${status.out.trim()}`);
-			const base = await baseBranch(run, repo, board.config.base);
-			const ahead = await run(["git", "rev-list", "--count", `${base}..${card.branch}`], { cwd: repo.top });
-			if (ahead.code !== 0) throw new Error(ahead.err.trim() || "Could not inspect the card branch.");
-			if (Number(ahead.out.trim()) > 0)
-				throw new Error(
-					`finish refused: the branch has ${ahead.out.trim()} unlanded commit(s). Use ready or land instead.`,
-				);
-			if (card.session !== null) await moveSession(card.session, location, ctx).catch(() => undefined);
-			const removed = await run(["git", "worktree", "remove", card.worktree], { cwd: repo.top });
-			if (removed.code !== 0) throw new Error(removed.err.trim() || "Could not remove the worktree.");
-			await run(["git", "branch", "-D", card.branch], { cwd: repo.top });
+			// Looked at in its turn, not before: what the agent commits while others hold the repository is seen too.
+			await inTurn(location.machine, repo, async () => {
+				const status = await run(["git", "status", "--porcelain"], { cwd: card.worktree });
+				if (status.code !== 0) throw new Error(status.err.trim() || "Could not inspect the card worktree.");
+				if (status.out.trim() !== "")
+					throw new Error(`finish refused: the worktree has uncommitted changes:\n${status.out.trim()}`);
+				const base = await baseBranch(run, repo, board.config.base);
+				const head = await headOf(run, repo, card.branch);
+				const ahead = await run(["git", "rev-list", "--count", `${base}..${head}`], { cwd: repo.top });
+				if (ahead.code !== 0) throw new Error(ahead.err.trim() || "Could not inspect the card branch.");
+				if (Number(ahead.out.trim()) > 0)
+					throw new Error(
+						`finish refused: the branch has ${ahead.out.trim()} unlanded commit(s). Use ready or land instead.`,
+					);
+				const kept = await clearWork(run, repo, location, card, head, ctx);
+				if (kept !== undefined) throw new Error(`finish refused: ${kept}.`);
+			});
 		}
 		const done = board.statuses.find((entry) => entry.stage === "done");
 		if (done === undefined) throw new Error("The board has no Done column.");
 		const now = Date.now();
-		// What a person wrote on the card while the worktree went stays on it.
-		const fresh = await store.card({ board: board.board, card: row.card }, ctx);
-		if (fresh === null) return;
-		await store.putCard(
-			{
-				board: board.board,
-				card: row.card,
-				expectedRev: fresh.rev,
-				body: {
-					...fresh.body,
-					status: done.id,
-					job: null,
-					problem: null,
-					worktree: "",
-					branch: "",
-					progress: "Finished",
-					progressAt: Date.now() as never,
-					finishSummary: undefined,
-					updatedAt: now as never,
-					comments: roomForComments(fresh.body.comments, {
-						id: uuidv7(),
-						author: { kind: "agent", id: card.session ?? "", name: "Agent" },
-						text: card.finishSummary ?? "Finished.",
-						at: now as never,
-					}),
-				},
-			},
+		// What a person wrote on the card while the worktree went stays on it; one they took out of work stays there.
+		await changeCard(
+			store,
+			row,
+			(fresh) =>
+				fresh.job?.kind !== "finish"
+					? undefined
+					: {
+							...fresh,
+							status: done.id,
+							job: null,
+							problem: null,
+							worktree: "",
+							branch: "",
+							progress: "Finished",
+							progressAt: now as never,
+							finishSummary: undefined,
+							updatedAt: now as never,
+							comments: roomForComments(fresh.comments, {
+								id: uuidv7(),
+								author: { kind: "agent", id: card.session ?? "", name: "Agent" },
+								text: card.finishSummary ?? "Finished.",
+								at: now as never,
+							}),
+						},
 			ctx,
 		);
 	} catch (error) {
-		await fail(store, row, error, ctx);
+		await fail(store, row, card.job?.since, error, ctx);
 	}
 }
+
+/**
+ * Removes a card's work, its session moved to the project folder first, or moved back when the work has to stay. Answers
+ * why it stayed. The move is given a moment and no more: whatever else waits for the repository waits for this.
+ */
+async function clearWork(run: Run, repo: Repo, to: Location, card: Card, head: string, ctx: Ctx<PiRoamPrincipal>) {
+	const move = async (location: Location) => {
+		if (card.session === null) return;
+		await Promise.race([moveSession(card.session, location, ctx), sleep(MOVE_MS, ctx)]).catch(() => undefined);
+	};
+	await move(to);
+	const kept = await clearCardWork(run, repo, { worktree: card.worktree, branch: card.branch, head });
+	if (kept !== undefined) await move({ ...to, folder: card.worktree as Location["folder"] });
+	return kept;
+}
+
+/** How long a session has to move out of a worktree before the worktree goes. */
+const MOVE_MS = 10_000;
 
 /** Archives `session` where it lives. One that is gone already, or can't be archived, never holds its card up. */
 async function archiveSession(session: SessionId, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
@@ -400,6 +444,32 @@ export async function landCard(
 	row: StoredCard,
 	ctx: Ctx<PiRoamPrincipal>,
 ): Promise<Card> {
+	// The board's Land and a review's answer may come together: the card lands once.
+	if (landing.has(row.card)) throw invalid("args", "kanban: this card is being landed already");
+	landing.add(row.card);
+	try {
+		return await landOnce(things, keep, board, row, ctx);
+	} finally {
+		landing.delete(row.card);
+	}
+}
+
+/** The cards being landed now. */
+const landing = new Set<string>();
+
+/** `card` with what landing it changed: whatever else was written on it while it landed stays. */
+export function withLanding(card: Card, landed: Card): Card {
+	const { status, progress, progressAt, problem, branch, worktree, baseCommit, updatedAt } = landed;
+	return { ...card, status, progress, progressAt, problem, job: null, branch, worktree, baseCommit, updatedAt };
+}
+
+async function landOnce(
+	things: Reference<typeof Things>,
+	keep: MachineKeep,
+	board: StoredBoard,
+	row: StoredCard,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<Card> {
 	const card = row.body;
 	if (card.worktree === "" || card.branch === "") throw new Error("The card has no worktree to land.");
 	const location = await projectLocation(board.workspace, ctx);
@@ -433,63 +503,73 @@ export async function landCard(
 			updatedAt: Date.now() as never,
 		};
 	}
-	const { landed } = await landCardWork(run, repo, {
-		worktree: card.worktree,
-		branch: card.branch,
-		base,
-		shape: board.config.shape,
-		message: `Land #${card.number} ${card.title}`,
-	});
-	// Pushing is the board's choice; a failed push leaves the card landed and says so rather than pretending it failed.
-	let pushNote = "";
-	if (board.config.publish === "push") {
-		const remotes = await run(["git", "remote"], { cwd: repo.top });
-		if (remotes.out.trim() !== "") {
-			const push = await run(["git", "push", "--quiet", "origin", `refs/heads/${base}:refs/heads/${base}`], {
-				cwd: repo.top,
-			});
-			if (push.code !== 0) {
-				pushNote = ` (push failed: ${(push.err.trim() || push.out.trim()).split("\n")[0]?.slice(0, 200)})`;
+	return inTurn(location.machine, repo, async () => {
+		const before = await headOf(run, repo, card.branch);
+		const { landed } = await landCardWork(run, repo, {
+			worktree: card.worktree,
+			branch: card.branch,
+			base,
+			shape: board.config.shape,
+			message: `Land #${card.number} ${card.title}`,
+		});
+		// Pushing is the board's choice; a failed push leaves the card landed and says so rather than pretending it failed.
+		let pushNote = "";
+		if (board.config.publish === "push") {
+			const remotes = await run(["git", "remote"], { cwd: repo.top });
+			if (remotes.out.trim() !== "") {
+				const push = await run(["git", "push", "--quiet", "origin", `refs/heads/${base}:refs/heads/${base}`], {
+					cwd: repo.top,
+					timeout: 120_000,
+				});
+				if (push.code !== 0) {
+					pushNote = ` (push failed: ${(push.err.trim() || push.out.trim()).split("\n")[0]?.slice(0, 200)})`;
+				}
 			}
 		}
-	}
-	if (card.session !== null) await moveSession(card.session, location, ctx).catch(() => undefined);
-	const removed = await run(["git", "worktree", "remove", card.worktree], { cwd: repo.top });
-	if (removed.code !== 0) throw new Error(removed.err.trim() || "Could not remove the worktree.");
-	await run(["git", "branch", "-D", card.branch], { cwd: repo.top });
-	return {
-		...card,
-		status: done.id,
-		worktree: "",
-		branch: "",
-		baseCommit: landed,
-		progress: `Landed ${landed.slice(0, 8)}${pushNote}`,
-		progressAt: Date.now() as never,
-		problem: null,
-		updatedAt: Date.now() as never,
-	};
+		// A rebase moved the branch to what landed; otherwise what landed is where it was.
+		const head = board.config.shape === "rebase" ? landed : before;
+		const kept = await clearWork(run, repo, location, card, head, ctx);
+		return {
+			...card,
+			status: done.id,
+			...(kept === undefined ? { worktree: "", branch: "" } : {}),
+			baseCommit: landed,
+			progress: `Landed ${landed.slice(0, 8)}${pushNote}${kept === undefined ? "" : ` (worktree kept: ${kept.split("\n")[0]?.slice(0, 200)})`}`,
+			progressAt: Date.now() as never,
+			problem: null,
+			updatedAt: Date.now() as never,
+		};
+	});
 }
+
+/** Starts a piece of a card's work, unless one runs already for `card`; it goes on beside the loop. */
+type Launch = (
+	card: string,
+	work: (things: Reference<typeof Things>, ctx: Ctx<PiRoamPrincipal>) => Promise<void>,
+) => void;
 
 async function tick(
 	store: Store,
 	things: Reference<typeof Things>,
 	keep: MachineKeep,
+	launch: Launch,
 	ctx: Ctx<PiRoamPrincipal>,
 ): Promise<void> {
 	const boards = await store.allBoards({}, ctx);
-	const boardById = new Map(boards.map((board) => [board.board, board]));
-	const cards = await store.allCards({}, ctx);
-	for (const row of cards) {
-		if (row.body.job?.kind === "start") {
-			const board = boardById.get(row.board);
-			if (board !== undefined) await advanceStart(store, things, keep, board, row, ctx);
-		}
-		if (row.body.job?.kind === "finish") {
-			const board = boardById.get(row.board);
-			if (board !== undefined) await advanceFinish(store, things, keep, board, row, ctx);
-		}
+	for (const { board, card, body } of await store.allCards({}, ctx)) {
+		if (body.job === null) continue;
+		launch(card, async (things, ctx) => {
+			// Read again: the job this pass saw may have ended with the work before this one.
+			const row = await store.card({ board, card }, ctx);
+			const on = await store.board({ board }, ctx);
+			if (row === null || on === null) return;
+			if (row.body.job?.kind === "start") await advanceStart(store, things, keep, on, row, ctx);
+			if (row.body.job?.kind === "finish") await advanceFinish(store, things, keep, on, row, ctx);
+		});
 	}
-	await followReviews(store, things, keep, ctx);
+	for (const review of await store.reviews({}, ctx)) {
+		launch(review.card, (things, ctx) => followReview(store, things, keep, review, ctx));
+	}
 	for (const board of boards) {
 		// A steward that cannot be woken must never stall the boards' own work: the queue behind it still runs.
 		try {
@@ -501,13 +581,7 @@ async function tick(
 	for (const board of boards) {
 		if (board.config.paused) continue;
 		const nowCards = await store.cardsNow({ board: board.board }, ctx);
-		const busy = nowCards.filter(
-			(card) =>
-				!card.archived &&
-				card.worker === "agent" &&
-				(card.job?.kind === "start" ||
-					(card.session !== null && card.problem === null && stageOf(board.statuses, card.status) === "working")),
-		).length;
+		const busy = nowCards.filter((card) => holdsSlot(card, board.statuses)).length;
 		let room = board.config.atOnce - busy;
 		if (room <= 0) continue;
 		const queued = nowCards
@@ -525,24 +599,28 @@ async function tick(
 		if (working === undefined) continue;
 		for (const card of queued) {
 			if (room <= 0) break;
-			const now = Date.now();
-			await store.putCard(
-				{
-					board: board.board,
-					card: card.id,
-					body: {
-						...card,
+			// It may have been moved, archived or taken out of the queue since: then it is left as it is.
+			await changeCard(
+				store,
+				{ board: board.board, card: card.id },
+				(fresh) => {
+					const waits = fresh.autoStart && !fresh.archived && fresh.job === null && fresh.status === card.status;
+					if (!waits) return undefined;
+					const now = Date.now() as never;
+					return {
+						...fresh,
 						status: working.id,
 						order: orderAtEnd(nowCards, working.id),
 						autoStart: false,
-						job: { kind: "start", step: "queued", since: now as never },
+						job: { kind: "start", step: "queued", since: now },
 						progress: "Queued",
-						progressAt: now as never,
+						progressAt: now,
 						problem: null,
-						updatedAt: now as never,
-					},
+						updatedAt: now,
+					};
 				},
 				ctx,
+				{ atOnce: board.config.atOnce, full: (fresh) => fresh },
 			);
 			room -= 1;
 		}
@@ -616,164 +694,127 @@ async function advanceSteward(
 	}
 }
 
-async function followReviews(
+/**
+ * Carries out the answer to one card's review. The review's row goes last, once the answer is on the card: a server that
+ * stops halfway finds it again and finishes, where a row removed first would lose what the person said.
+ */
+async function followReview(
 	store: Store,
 	things: Reference<typeof Things>,
 	keep: MachineKeep,
+	review: { readonly board: BoardId; readonly card: Card["id"]; readonly request: string },
 	ctx: Ctx<PiRoamPrincipal>,
 ): Promise<void> {
-	const reviews = await store.reviews({}, ctx);
-	for (const review of reviews) {
-		// A card that left Review was settled by moving it: the request no longer asks anything, so its row goes.
-		const moved = await store.card({ board: review.board, card: review.card }, ctx);
-		const boardNow = await store.board({ board: review.board }, ctx);
-		if (
-			moved === null ||
-			boardNow === null ||
-			stageOf(boardNow.statuses, moved.body.status) !== "review" ||
-			moved.body.archived
-		) {
-			await store.removeReview({ board: review.board, card: review.card }, ctx);
-			continue;
-		}
-		const ref = await ctx.get(RequestOutcomeOf, { request: review.request as never });
-		const outcome = await until(ref.outcome, () => true, ctx);
-		if (outcome.kind === "open") continue;
-		await store.removeReview({ board: review.board, card: review.card }, ctx);
-		const board = await store.board({ board: review.board }, ctx);
-		const row = await store.card({ board: review.board, card: review.card }, ctx);
-		if (board === null || row === null) continue;
-		if (outcome.kind === "gone") {
-			// The request no longer exists (a removal took it): the row goes, and the card says why it needs a person.
-			await store.putCard(
-				{
-					board: review.board,
-					card: review.card,
-					body: {
-						...row.body,
-						problem: "The review request is gone; offer the card again or move it yourself.",
-						updatedAt: Date.now() as never,
-					},
-					expectedRev: row.rev,
-				},
-				ctx,
-			);
-			continue;
-		}
-		if (outcome.kind === "expired" || outcome.kind === "declined" || outcome.kind === "closed") {
-			// Nobody answered: the card returns to Working with the reason, instead of sitting in Review with no request.
-			const working = board.statuses.find((status) => status.stage === "working");
-			if (working === undefined) continue;
-			const at = Date.now();
-			await store.putCard(
-				{
-					board: review.board,
-					card: review.card,
-					body: {
-						...row.body,
-						status: working.id,
-						order: orderAtEnd(
-							(await store.cardsNow({ board: review.board }, ctx)).filter((each) => each.id !== review.card),
-							working.id,
-						),
-						progress: "",
-						progressAt: at as never,
-						problem:
-							outcome.kind === "expired"
-								? "The review request expired; carry on and offer the card again."
-								: outcome.kind === "declined"
-									? "The review was declined; carry on and offer the card again."
-									: "The review request closed; carry on and offer the card again.",
-						updatedAt: at as never,
-					},
-					expectedRev: row.rev,
-				},
-				ctx,
-			);
-			continue;
-		}
-		if (outcome.kind === "resolved") {
-			const answer = outcome.result as { land: true } | { land: false; text: string };
-			if (answer.land) {
-				try {
-					const landed = await landCard(things, keep, board, row, ctx);
-					const fresh = await store.card({ board: review.board, card: review.card }, ctx);
-					if (fresh !== null) {
-						await store.putCard(
-							{
-								board: review.board,
-								card: review.card,
-								body: {
-									...fresh.body,
-									status: landed.status,
-									progress: landed.progress,
-									progressAt: landed.progressAt,
-									problem: landed.problem,
-									job: landed.job,
-									session: landed.session,
-									branch: landed.branch,
-									worktree: landed.worktree,
-									baseCommit: landed.baseCommit,
-									updatedAt: landed.updatedAt,
-								},
-								expectedRev: fresh.rev,
-							},
-							ctx,
-						);
-					}
-				} catch (error) {
-					const fresh = await store.card({ board: review.board, card: review.card }, ctx);
-					if (fresh !== null) {
-						await store.putCard(
-							{
-								board: review.board,
-								card: review.card,
-								body: { ...fresh.body, problem: errorWords(error), updatedAt: Date.now() as never },
-								expectedRev: fresh.rev,
-							},
-							ctx,
-						);
-					}
-				}
-				continue;
-			}
-			const working = board.statuses.find((status) => status.stage === "working");
-			if (working === undefined) continue;
-			const who = outcome.answers[0];
-			const at = Date.now();
-			const body = {
-				...row.body,
-				status: working.id,
-				problem: null,
-				progress: "",
-				// A card sent back is working again: its quiet timer starts now, so a silent agent is noticed.
-				progressAt: at as never,
-				updatedAt: at as never,
-				comments: roomForComments(row.body.comments, {
-					id: uuidv7(),
-					author: { kind: "person" as const, id: who?.person ?? "", name: who?.name ?? "Someone" },
-					text: answer.text,
-					at: at as never,
-				}),
-			};
-			await store.putCard({ board: review.board, card: review.card, body }, ctx);
-			if (row.body.session !== null) {
-				const control = await ctx.get(SessionControl, { session: row.body.session });
-				try {
-					await control.send(
-						{
-							text: answer.text,
-							author: { kind: "plugin", plugin: "kanban" as never, name: "Kanban review" },
-							requestId: `kanban:changes:${row.card}:${at}`,
-							whenBusy: "followUp",
+	const at = { board: review.board, card: review.card };
+	const settled = () => store.removeReview(at, ctx);
+	const row = await store.card(at, ctx);
+	const board = await store.board({ board: review.board }, ctx);
+	const waits = (card: Card) => board !== null && !card.archived && stageOf(board.statuses, card.status) === "review";
+	// A card that left Review was settled by moving it: the request no longer asks anything, so its row goes.
+	if (row === null || board === null || !waits(row.body)) {
+		await settled();
+		return;
+	}
+	const ref = await ctx.get(RequestOutcomeOf, { request: review.request as never });
+	const outcome = await until(ref.outcome, () => true, ctx);
+	if (outcome.kind === "open") return;
+	/** Writes `problem` on the card where it is. */
+	const says = (problem: string) =>
+		changeCard(
+			store,
+			at,
+			(card) => (waits(card) ? { ...card, problem, updatedAt: Date.now() as never } : undefined),
+			ctx,
+		);
+	/** Puts the card back to work, with `problem` or with `comment` for its agent. */
+	const sendBack = async (
+		problem: string | null,
+		comment?: Pick<Card["comments"][number], "author" | "text">,
+	): Promise<void> => {
+		const working = board.statuses.find((status) => status.stage === "working");
+		if (working === undefined) return;
+		const others = await store.cardsNow({ board: review.board }, ctx);
+		const now = Date.now() as never;
+		await changeCard(
+			store,
+			at,
+			(card) =>
+				!waits(card)
+					? undefined
+					: {
+							...card,
+							status: working.id,
+							order: orderAtEnd(others, working.id),
+							problem,
+							progress: "",
+							// A card sent back is working again: its quiet timer starts now, so a silent agent is noticed.
+							progressAt: now,
+							updatedAt: now,
+							comments:
+								comment === undefined
+									? card.comments
+									: roomForComments(card.comments, { id: uuidv7(), ...comment, at: now }),
 						},
-						ctx,
-					);
-				} finally {
-					control.release();
-				}
+			ctx,
+		);
+	};
+	if (outcome.kind === "gone") {
+		// The request no longer exists (a removal took it): the row goes, and the card says why it needs a person.
+		await says("The review request is gone; offer the card again or move it yourself.");
+	} else if (outcome.kind === "expired") {
+		await sendBack("The review request expired; carry on and offer the card again.");
+	} else if (outcome.kind === "declined") {
+		await sendBack("The review was declined; carry on and offer the card again.");
+	} else if (outcome.kind === "closed") {
+		await sendBack("The review request closed; carry on and offer the card again.");
+	} else if (outcome.kind === "resolved") {
+		const answer = outcome.result as { land: true } | { land: false; text: string };
+		if (answer.land) {
+			try {
+				const landed = await landCard(things, keep, board, row, ctx);
+				await changeCard(store, at, (card) => withLanding(card, landed), ctx);
+			} catch (error) {
+				await says(errorWords(error));
 			}
+		} else {
+			// The agent is told first, under the request's own id: told again after a restart, it hears it once.
+			const told = await tellChanges(review.request, row.body.session, answer.text, ctx);
+			const who = outcome.answers[0];
+			await sendBack(told ? null : "The card's agent could not be told what to change. Start the card again.", {
+				author: { kind: "person", id: who?.person ?? "", name: who?.name ?? "Someone" },
+				text: answer.text,
+			});
 		}
+	}
+	await settled();
+}
+
+/** Sends a card's agent what a review asked to change; whether it took it. A card without an agent has none to tell. */
+async function tellChanges(
+	request: string,
+	session: SessionId | null,
+	text: string,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<boolean> {
+	if (session === null) return true;
+	try {
+		const control = await ctx.get(SessionControl, { session });
+		try {
+			await control.send(
+				{
+					text,
+					author: { kind: "plugin", plugin: kanbanPlugin.name, name: "Kanban review" },
+					requestId: `kanban:changes:${request}`,
+					whenBusy: "followUp",
+				},
+				ctx,
+			);
+		} finally {
+			control.release();
+		}
+		return true;
+	} catch {
+		return false;
 	}
 }
 
@@ -784,17 +825,29 @@ export function serveEngine(host: Parameters<typeof contribute>[0]): void {
 		const runtime = self.registry(ServerRuntime);
 		const keep = self.registry(MachineConnections);
 		self.onLive(async (ctx) => {
+			// A card's work runs beside the loop: a long setup or landing holds up no other card and no other board.
+			const running = new Map<string, Promise<void>>();
+			const launch: Launch = (card, work) => {
+				if (running.has(card)) return;
+				const done = runtime.value.host
+					.root(async (root) => work(await root.get(Things, {}), root), ctx)
+					// What it did not write is found again by the next pass.
+					.catch(() => undefined)
+					.finally(() => running.delete(card));
+				running.set(card, done);
+			};
 			while (!ctx.abortSignal?.aborted) {
 				try {
 					await runtime.value.host.root(async (root) => {
 						const things = await root.get(Things, {});
-						await tick(store, things, keep.value, root);
+						await tick(store, things, keep.value, launch, root);
 					}, ctx);
 				} catch {
-					if (ctx.abortSignal?.aborted) return;
+					if (ctx.abortSignal?.aborted) break;
 				}
-				await sleep(POLL_MS(), ctx);
+				await sleep(POLL_MS(), ctx).catch(() => undefined);
 			}
+			await Promise.all(running.values());
 		});
 	});
 }

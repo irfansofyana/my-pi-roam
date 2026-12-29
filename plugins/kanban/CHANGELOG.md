@@ -19,6 +19,16 @@
 
 ### Fixed
 
+- Changes made to a card at the same time erased each other: of ten comments sent at once, one was kept.
+- An agent could move its own unlanded work to Done, past the review and **Agents may land work**.
+- Cards started at the same time could pass the board's limit of agents at once.
+- One card's setup, checks or landing held up every other card on every board.
+- Archiving a card, or moving it to Backlog or Done, left its agent running and uncounted. It now stops, as with **Stop**.
+- A review's answer could be lost when the server stopped, or a write failed, while it was carried out. A card whose agent
+  can't be told what to change says so.
+- Finishing or landing a card deleted what its agent committed while that ran. The worktree and branch now stay when they
+  hold anything new, and the card says so.
+- A push that hangs is given up after two minutes instead of holding the landing forever.
 - Landing a card squashed keeps what landed on the base after the card started. It used to commit the card's own copy of
   the project, which undid that work. A card that conflicts with the base now stays in Review with the files named. This
   needs Git 2.38 or later on the board's machine.
