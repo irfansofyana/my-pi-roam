@@ -5,16 +5,22 @@
 import {
 	agentTool,
 	arr,
+	type Ctx,
 	defineFacet,
 	int,
+	Locate,
+	mayMake,
+	NOT_ASKED,
 	obj,
 	opt,
+	type PiRoamPrincipal,
 	PublicBase,
 	str,
 	ThingsList,
 	Workspace,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
@@ -47,6 +53,9 @@ export const PAGE_GUIDE = [
 	WHEN,
 	`Make one with \`artifacts__page__make\`, then show it beside the chat with \`${OPEN}({ thing: page })\`: the ` +
 		"person sees nothing until you do.",
+	"A page is saved in your session's project when you may make one there, so the project's other sessions see it, else " +
+		"in your session, which the answer's `note` says: tell the person, who can move the page to the project. Pass your " +
+		"session as `workspace` for a page only this session needs.",
 	"A Markdown page is one live text: headings, lists, tables, links, code blocks, TeX formulas and ```mermaid diagrams " +
 		"are drawn, and of raw HTML only plain formatting such as `<b>`, `<kbd>` or `<details>`. Change it with `edit` (exact replacements), which merges with what the person " +
 		"types meanwhile. `write` replaces the whole source: pass `expectedVersion` from your last `read`, so only what you " +
@@ -100,14 +109,40 @@ export default defineFacet((_host, self) => {
 	}));
 });
 
+/** What a make answers when its page stayed in the session although a project is above it. */
+const IN_SESSION =
+	"Saved in your session, where the project's other sessions don't see it: you may not make pages in the project. " +
+	"Tell the person, who can move it there.";
+
+/**
+ * Where a make that names no place goes: the project the session is in (`project`), when the agents may make a page
+ * there and its things show in the session; else the session (`undefined`), with a `note` when they may not.
+ */
+async function defaultPlace(
+	here: SessionObjects["here"],
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<{ readonly project?: WorkspaceId; readonly note?: string }> {
+	const { info } = here;
+	const { located } = await ctx.get(Locate, { ...NOT_ASKED, workspace: info.value.workspace });
+	const above = located.value.kind === "ready" ? located.value.path : [];
+	const project = above.findLast((row) => row.kind === Project.name);
+	// A session that shows nothing from above wouldn't show the page either.
+	if (project === undefined || !info.value.present || !info.value.showsThings) return {};
+	// Most sessions' agents have no role above their session: the project is then on their path, and closed to them.
+	if (!project.present) return { note: IN_SESSION };
+	const { makes } = await ctx.get(Workspace, { workspace: project.workspace });
+	return makes !== undefined && mayMake(makes.value, PageKind) ? { project: project.workspace } : { note: IN_SESSION };
+}
+
 /** `artifacts__page__make`: makes a page, starting from `source`. */
 function make(here: SessionObjects["here"]) {
 	return defineTool({
 		name: "make",
 		description:
-			"Makes an artifact page from `source` (left out: empty), in your session, or in a place " +
-			`(${WORKSPACE_FROM}). \`format\`: \`markdown\` or \`html\` (left out: HTML for a whole HTML document, else ` +
-			"Markdown). Answers `{ page }`, with `blocked` when the HTML asks for outside addresses, which don't load. " +
+			"Makes an artifact page from `source` (left out: empty), in your session's project when you may make one there, " +
+			`else in your session, or in a place (${WORKSPACE_FROM}). \`format\`: \`markdown\` or \`html\` (left out: HTML for a whole HTML document, else ` +
+			"Markdown). Answers `{ page }`, with `blocked` when the HTML asks for outside addresses, which don't load, and " +
+			"`note` when it stayed in your session. " +
 			`Next, show it: ${OPEN}({ thing: page }). ${MAKER_NOTE}`,
 		parameters: obj({
 			workspace: opt(WorkspaceId),
@@ -115,13 +150,18 @@ function make(here: SessionObjects["here"]) {
 			format: opt(PageFormat),
 			source: opt(PageSource),
 		}),
-		structuredOutputSchema: obj({ page: PageId, blocked: opt(arr(str())) }),
+		structuredOutputSchema: obj({ page: PageId, blocked: opt(arr(str())), note: opt(str()) }),
 		subject: ({ name }, outcome) => ({ ...pageOf(outcome?.structuredOutput), name }),
 		execute: async ({ workspace, name, source = "", format: asked }, _api, context) => {
 			const format = asked ?? (looksLikeHtml(source) ? "html" : "markdown");
 			const input = { source, format };
-			const page = await chord((ctx) => makeAsAgents(here, workspace, PageKind, { name, input }, ctx), context);
-			return answered({ page, ...blockedIn(source, format) });
+			return answered(
+				await chord(async (ctx) => {
+					const { project, note } = workspace === undefined ? await defaultPlace(here, ctx) : {};
+					const page = await makeAsAgents(here, workspace ?? project, PageKind, { name, input }, ctx);
+					return { page, ...blockedIn(source, format), ...(note === undefined ? {} : { note }) };
+				}, context),
+			);
 		},
 	});
 }

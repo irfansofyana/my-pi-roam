@@ -1,8 +1,9 @@
 // The page's side pane in a session: one page beside the chat (`page-body.tsx`), or without a page, the
-// pages the reader sees from here, each opening in place, and New page making one in this session, where its agent's pages go.
+// pages the reader sees from here, each opening in place, and New page making one in the session's project (else in it).
 
 import { Button, IconButton } from "@earendil-works/elanor-react";
-import { compareNames, mayMake, type SessionId } from "@earendil-works/pi-roam/v1";
+import { compareNames, mayMake, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import {
 	AddIcon,
 	ArrowBackIcon,
@@ -31,12 +32,28 @@ export function SidePaneView({ session, route }: SidePartProps<PageId | undefine
 	return <PageBeside key={page} session={session} page={page} onBack={() => route.go(undefined)} />;
 }
 
+/**
+ * Where New page makes one: the session's project when the reader may make a page there and its things show in the
+ * session, else the session; `undefined` while that loads, and where they may make none.
+ */
+function useNewPlace(session: SessionId): WorkspaceId | undefined {
+	const here = useWorkspace(session, ["info", "makes"]);
+	const info = here.kind === "ready" ? here.held.data.info : undefined;
+	const parent = info?.present === true && info.showsThings ? (info.parent ?? undefined) : undefined;
+	const above = useWorkspace(parent, ["info", "makes"]);
+	// Each `makes` is looked at whenever it is held: the page warns of a member followed and not used.
+	const inSession = here.kind === "ready" && mayMake(here.held.data.makes, PageKind);
+	const inAbove = above.kind === "ready" && mayMake(above.held.data.makes, PageKind);
+	if (parent !== undefined && above.kind === "loading") return undefined;
+	if (inAbove && above.held.data.info.kind === Project.name) return parent;
+	return inSession ? session : undefined;
+}
+
 /** The pages the reader sees from this session, and New page. */
 function PagePicker({ session, onPick }: { readonly session: SessionId; readonly onPick: (page: PageId) => void }) {
 	const { t } = useMessages(messages);
 	const pages = useThings(session, { kind: PageKind });
-	const here = useWorkspace(session, ["makes"]);
-	const canMake = here.kind === "ready" && mayMake(here.held.data.makes, PageKind);
+	const place = useNewPlace(session);
 	const make = useMakeIn();
 	const action = useAction();
 	const rows = pages.kind === "ready" ? [...pages.rows].sort(compareNames) : undefined;
@@ -49,7 +66,7 @@ function PagePicker({ session, onPick }: { readonly session: SessionId; readonly
 					</span>
 					<span className={styles.title}>{t("pickTitle")}</span>
 					<span className={styles.spacer} />
-					{canMake ? (
+					{place !== undefined ? (
 						<Button
 							density="compact"
 							iconStart={<AddIcon />}
@@ -57,7 +74,7 @@ function PagePicker({ session, onPick }: { readonly session: SessionId; readonly
 							data-artifacts-picker-new=""
 							onClick={async () => {
 								const done = await action.run((ctx) =>
-									make(session, PageKind, { name: t("newPageName"), input: { format: "markdown" } }, ctx),
+									make(place, PageKind, { name: t("newPageName"), input: { format: "markdown" } }, ctx),
 								);
 								if (done.kind === "done") onPick(done.value.thing as PageId);
 							}}
