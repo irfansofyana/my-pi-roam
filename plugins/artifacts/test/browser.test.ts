@@ -7,6 +7,7 @@ import { after, before, describe, it } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type ThingId } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import {
 	type OpenedPage,
 	openPage,
@@ -14,6 +15,7 @@ import {
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
 	testHarness,
+	thingsStore,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 
@@ -378,4 +380,45 @@ describe("artifacts in a browser", { skip, timeout: 90_000 }, () => {
 		await p.browser.evaluate(`${editor}.focus()`);
 		await p.browser.call("Input.insertText", { text: words });
 	}
+
+	// Last, with the one after it: it moves the session, whose address the cases above use.
+	it("makes a page beside the chat in the session's project, for its other sessions too", async () => {
+		const store = await thingsStore(p.server.host, context);
+		const by = { kind: "person", person: (await owner(p.server, context)).person } as const;
+		const project = await store.makeWorkspace(
+			{ kind: Project.name, name: "Site", workspace: store.pi, input: { folder: "/tmp" }, by },
+			context,
+		);
+		await store.moveWorkspace({ workspace: h.workspace, parent: store.pi, to: project }, context);
+		await p.open(`/w/${pi}/${project}/${h.session}/-/~side/artifacts.pane?app=pi.coding.app`);
+		await p.browser.wait("document.querySelector('[data-artifacts-picker-new]') !== null");
+		await p.browser.click("[data-artifacts-picker-new]");
+		await p.browser.wait("document.querySelector('[data-artifacts-side-page]') !== null");
+		const page = await p.browser.evaluate<ThingId>(
+			"document.querySelector('[data-artifacts-side-page]').dataset.artifactsSidePage",
+		);
+		assert.equal((await store.placeOf(page, context))?.workspace, project);
+		assert.deepEqual(p.browser.errors, []);
+	});
+
+	it("moves an agent's page from its session to the project, in place, its versions and link kept", async () => {
+		const page = await made("From the agent", "# Hello");
+		await agent(
+			`return await tools.artifacts__page__edit({ page: "${page}", edits: [{ old: "Hello", new: "Again" }] });`,
+		);
+		const link = await agent(`return await tools.artifacts__page__publish({ page: "${page}" });`);
+		const store = await thingsStore(p.server.host, context);
+		assert.equal((await store.placeOf(page, context))?.workspace, h.workspace);
+		const project = (await store.workspace(h.workspace, context))!.parent as string;
+		await p.open(`/w/${pi}/${project}/${h.session}/-/~side/artifacts.pane/${page}?app=pi.coding.app`);
+		await p.browser.wait("document.querySelector('[data-artifacts-to-project]') !== null");
+		await p.browser.click("[data-artifacts-to-project]");
+		// The pane keeps the page, which has nowhere further to go.
+		await p.browser.wait("document.querySelector('[data-artifacts-to-project]') === null");
+		await p.browser.wait(`(${text("[data-artifacts-markdown]")}).includes("Again")`);
+		assert.equal((await store.placeOf(page, context))?.workspace, project);
+		assert.match(await agent(`return await tools.artifacts__page__read({ page: "${page}" });`), /"version": ?2/);
+		assert.equal(await agent(`return await tools.artifacts__page__publish({ page: "${page}" });`), link);
+		assert.deepEqual(p.browser.errors, []);
+	});
 });

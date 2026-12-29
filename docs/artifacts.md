@@ -21,8 +21,8 @@ Not alike yet: a paragraph broken over several source lines keeps those breaks w
 
 ## Where pages are
 
-- **Beside the chat:** the pane's `+` menu, Artifact. New page there makes one in the session, where its agent's pages are. An agent's call in the chat's steps names its page, with Open.
-- **The library** (`?app=artifacts.library`, and the coding rail's Projects tab): every page in Global, in projects and in sessions, the newest save first. An agent's page lives in its session unless it is told another place. A page last saved before the library read its rows from the page shows no version until its next save.
+- **Beside the chat:** the pane's `+` menu, Artifact. New page there makes one in the session's project, so the project's other sessions see it; in the session when there is no project, or you may not make pages in it. An agent's call in the chat's steps names its page, with Open.
+- **The library** (`?app=artifacts.library`, and the coding rail's Projects tab): every page in Global, in projects and in sessions, the newest save first. An agent's page goes to its session's project when the agent may make pages there. By default a session's agents have no role above their session, so the page stays in the session, the agent is told so, and **Move to project** in the page's header puts it there, keeping its versions and its link. The button shows when you may make that move: Admin of the page, and Move in both places. A page last saved before the library read its rows from the page shows no version until its next save.
 
 ## Versions
 

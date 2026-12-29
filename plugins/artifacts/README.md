@@ -13,6 +13,7 @@ Pages an agent and a person write together: Markdown edited live beside the chat
 - `page-body.tsx`, `markdown-page.tsx`, `page-frame.tsx`: a page's header and body, in the pane (`side-pane.tsx`) and on its own page (`page-view.tsx`).
 - `formatted.ts`, `shapes.ts`, `formatted-style.ts`, `editor-view.ts`: typing in a Markdown page as it looks: the editor's decorations, where they go, their look, and the way to the editor's CodeMirror.
 - `caret.ts`, `markdown-source.ts`, `task-line.ts`: where a press on the rendered page is in its source, and a task's tick.
+- `move-to-project.ts`: moving a session's page to its project.
 - `share-panel.tsx`, `shared-view.tsx`, `shared-route.ts`: sharing a page, and the screen its link opens.
 - `tool-cards.tsx`: the agent's calls in the chat, each naming its page.
 - `library.tsx`: the library page and rail section.

@@ -34,6 +34,8 @@ export function PageScreen({ workspace, thing, held, route }: PageScreenProps) {
 		<div className={styles.page} data-artifacts-page={thing}>
 			<PageBody
 				key={thing}
+				at={workspace}
+				page={thing}
 				held={held}
 				title={title}
 				shown={route.value.version ?? undefined}
