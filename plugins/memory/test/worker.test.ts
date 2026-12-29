@@ -20,7 +20,7 @@ import {
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import { MemoryKind } from "../contract.ts";
+import { MemoryKind, MemoryToolsKind } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -110,4 +110,36 @@ it("waits for a person before an approved memory changes or goes", async () => {
 	const answer = h.results().at(-1)!.text.replaceAll(/\s/g, "");
 	assert.ok(answer.includes('["pending","pending",["Usestabs"],2]'), answer);
 	assert.deepEqual((await asks()).map((ask) => ask.input.change).sort(), ["edit", "remove"]);
+});
+
+it("withdraws a change that waited since before the mode was auto, and says what still waits", async () => {
+	const { entry, change } = await t.host.root(async (root) => {
+		const at = async (kind: typeof MemoryKind.name | typeof MemoryToolsKind.name) => {
+			const things = await root.get(ThingsList, { workspace: PI_WORKSPACE, kind, from: "" });
+			return (await until(things.list, (list) => list.rows.length > 0, root)).rows[0]!.thing as never;
+		};
+		const store = await root.get(MemoryKind.contract, {
+			workspace: PI_WORKSPACE,
+			thing: await at(MemoryKind.name),
+		});
+		const { id } = await store.add!({ text: "Uses tabs" }, root);
+		const proposed = await store.propose!({ entry: id }, root);
+		const tools = await root.get(MemoryToolsKind.contract, {
+			workspace: PI_WORKSPACE,
+			thing: await at(MemoryToolsKind.name),
+		});
+		await tools.configure!({ approval: "auto" }, root);
+		return { entry: id, change: proposed.change!.id };
+	}, context);
+	const code =
+		`const { status } = await tools.memory__tools__remove(${JSON.stringify({ entry: change })}); ` +
+		"const { entries, changes } = await tools.memory__tools__list({}); " +
+		"return [status, entries.map((one) => one.entry.id), changes.length];";
+	h.respond([
+		fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxText("Withdrawn.")]),
+	]);
+	assert.equal((await h.ask("Keep the tabs after all.", context)).status, "done");
+	const answer = h.results().at(-1)!.text.replaceAll(/\s/g, "");
+	assert.ok(answer.includes(`["removed",["${entry}"],0]`), answer);
 });

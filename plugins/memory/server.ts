@@ -65,6 +65,9 @@ const ReviewValues = memoryPlugin.thingValue(MemoryKind, "review", {
 	empty: { changes: [], rejected: [] },
 });
 
+/** The changes being approved now. */
+const approving = new Set<string>();
+
 /** How many rejections a store remembers; the oldest go first. */
 const REJECTED_MAX = 50;
 
@@ -206,11 +209,11 @@ export default defineFacet((host, self) => {
 				}, ctx);
 				return entry!;
 			};
-			/** Drops the changes proposed to `entry`, which is gone. */
+			/** Drops the changes proposed to `entry`, which is gone, or the change `entry` is itself. */
 			const dropChanges = async (entry: string, ctx: Ctx<PiRoamPrincipal>) => {
-				if (!review.value.value.changes.some((one) => one.entry === entry)) return;
+				if (!review.value.value.changes.some((one) => one.entry === entry || one.id === entry)) return;
 				await review.update((current) => {
-					current.changes = current.changes.filter((one) => one.entry !== entry);
+					current.changes = current.changes.filter((one) => one.entry !== entry && one.id !== entry);
 					return current;
 				}, ctx);
 			};
@@ -301,6 +304,9 @@ export default defineFacet((host, self) => {
 					let change: MemoryChange | undefined;
 					let fresh = false;
 					await review.update((current) => {
+						if (waiting !== undefined && !current.changes.some((one) => one.id === entry)) {
+							throw invalid("args", "memory: this change is no longer waiting; list the memories again");
+						}
 						const kept =
 							current.changes.find((one) => one.id === entry && one.kind === "edit") ??
 							current.changes.find(
@@ -331,30 +337,34 @@ export default defineFacet((host, self) => {
 					return { entry: { ...found, text: what.text }, change: { ...change! }, fresh };
 				},
 				approve: async ({ entry }, ctx) => {
-					// A change leaves the list first, so two approvals at once apply it once; one refused goes back.
-					let change: MemoryChange | undefined;
 					if (review.value.value.changes.some((one) => one.id === entry)) {
-						await review.update((current) => {
-							const found = current.changes.find((one) => one.id === entry);
-							change = found === undefined ? undefined : { ...found };
-							current.changes = current.changes.filter((one) => one.id !== entry);
-							return current;
-						}, ctx);
-					}
-					if (change !== undefined) {
-						const taken = change;
-						let applied: MemoryEntry;
+						// It leaves the list only once it is made: a server that stops in between still has it. Making it
+						// twice does nothing, for the entry no longer has the text it was proposed on.
+						if (approving.has(entry)) throw invalid("args", "memory: this change is being approved");
+						approving.add(entry);
 						try {
-							applied = await apply(taken, ctx);
-						} catch (error) {
+							let change: MemoryChange | undefined;
 							await review.update((current) => {
-								current.changes = [...current.changes, taken];
+								const found = current.changes.find((one) => one.id === entry);
+								change = found === undefined ? undefined : { ...found };
 								return current;
 							}, ctx);
-							throw error;
+							if (change === undefined) throw invalid("args", "memory: this change is no longer waiting");
+							const made = change;
+							const applied = await apply(made, ctx);
+							await review.update((current) => {
+								current.changes = current.changes.flatMap((one) => {
+									if (made.kind === "remove" && one.entry === made.entry) return [];
+									if (one.id !== made.id) return [one];
+									// Altered by an agent meanwhile: the new text was not what the person approved, so it waits on.
+									return one.text === made.text ? [] : [{ ...one, was: applied.text }];
+								});
+								return current;
+							}, ctx);
+							return applied;
+						} finally {
+							approving.delete(entry);
 						}
-						if (taken.kind === "remove") await dropChanges(taken.entry, ctx);
-						return applied;
 					}
 					let approved: MemoryEntry | undefined;
 					await values.update((current) => {
@@ -381,6 +391,7 @@ export default defineFacet((host, self) => {
 					return approved!;
 				},
 				reject: async ({ entry, reason }, ctx) => {
+					if (approving.has(entry)) throw invalid("args", "memory: this change is being approved");
 					let what: Pick<MemoryRejection, "kind" | "entry" | "text"> | undefined;
 					await values.update((current) => {
 						const draft = current.pending.find((one) => one.id === entry);

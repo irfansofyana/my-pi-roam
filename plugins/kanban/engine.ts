@@ -28,7 +28,9 @@ import type { Attachment, BoardId, Card } from "./contract.ts";
 import {
 	baseBranch,
 	baseCommitOf,
+	clearCardWork,
 	ensureWorktree,
+	headOf,
 	landCardWork,
 	openPullRequest,
 	type Repo,
@@ -311,19 +313,23 @@ async function advanceFinish(
 		const repo = await repoOf(run, location.folder);
 		if (repo === undefined) throw new Error("The project folder is not in a Git repository.");
 		if (card.worktree !== "" && card.branch !== "") {
-			const status = await run(["git", "status", "--porcelain"], { cwd: card.worktree });
-			if (status.code !== 0) throw new Error(status.err.trim() || "Could not inspect the card worktree.");
-			if (status.out.trim() !== "")
-				throw new Error(`finish refused: the worktree has uncommitted changes:\n${status.out.trim()}`);
-			const base = await baseBranch(run, repo, board.config.base);
-			const ahead = await run(["git", "rev-list", "--count", `${base}..${card.branch}`], { cwd: repo.top });
-			if (ahead.code !== 0) throw new Error(ahead.err.trim() || "Could not inspect the card branch.");
-			if (Number(ahead.out.trim()) > 0)
-				throw new Error(
-					`finish refused: the branch has ${ahead.out.trim()} unlanded commit(s). Use ready or land instead.`,
-				);
-			if (card.session !== null) await moveSession(card.session, location, ctx).catch(() => undefined);
-			await inTurn(location.machine, repo, () => clearWork(run, repo, card));
+			// Looked at in its turn, not before: what the agent commits while others hold the repository is seen too.
+			await inTurn(location.machine, repo, async () => {
+				const status = await run(["git", "status", "--porcelain"], { cwd: card.worktree });
+				if (status.code !== 0) throw new Error(status.err.trim() || "Could not inspect the card worktree.");
+				if (status.out.trim() !== "")
+					throw new Error(`finish refused: the worktree has uncommitted changes:\n${status.out.trim()}`);
+				const base = await baseBranch(run, repo, board.config.base);
+				const head = await headOf(run, repo, card.branch);
+				const ahead = await run(["git", "rev-list", "--count", `${base}..${head}`], { cwd: repo.top });
+				if (ahead.code !== 0) throw new Error(ahead.err.trim() || "Could not inspect the card branch.");
+				if (Number(ahead.out.trim()) > 0)
+					throw new Error(
+						`finish refused: the branch has ${ahead.out.trim()} unlanded commit(s). Use ready or land instead.`,
+					);
+				const kept = await clearWork(run, repo, location, card, head, ctx);
+				if (kept !== undefined) throw new Error(`finish refused: ${kept}.`);
+			});
 		}
 		const done = board.statuses.find((entry) => entry.stage === "done");
 		if (done === undefined) throw new Error("The board has no Done column.");
@@ -360,12 +366,23 @@ async function advanceFinish(
 	}
 }
 
-/** Removes a card's worktree and its branch. */
-async function clearWork(run: Run, repo: Repo, card: Card): Promise<void> {
-	const removed = await run(["git", "worktree", "remove", card.worktree], { cwd: repo.top });
-	if (removed.code !== 0) throw new Error(removed.err.trim() || "Could not remove the worktree.");
-	await run(["git", "branch", "-D", card.branch], { cwd: repo.top });
+/**
+ * Removes a card's work, its session moved to the project folder first, or moved back when the work has to stay. Answers
+ * why it stayed. The move is given a moment and no more: whatever else waits for the repository waits for this.
+ */
+async function clearWork(run: Run, repo: Repo, to: Location, card: Card, head: string, ctx: Ctx<PiRoamPrincipal>) {
+	const move = async (location: Location) => {
+		if (card.session === null) return;
+		await Promise.race([moveSession(card.session, location, ctx), sleep(MOVE_MS, ctx)]).catch(() => undefined);
+	};
+	await move(to);
+	const kept = await clearCardWork(run, repo, { worktree: card.worktree, branch: card.branch, head });
+	if (kept !== undefined) await move({ ...to, folder: card.worktree as Location["folder"] });
+	return kept;
 }
+
+/** How long a session has to move out of a worktree before the worktree goes. */
+const MOVE_MS = 10_000;
 
 /** Archives `session` where it lives. One that is gone already, or can't be archived, never holds its card up. */
 async function archiveSession(session: SessionId, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
@@ -487,6 +504,7 @@ async function landOnce(
 		};
 	}
 	return inTurn(location.machine, repo, async () => {
+		const before = await headOf(run, repo, card.branch);
 		const { landed } = await landCardWork(run, repo, {
 			worktree: card.worktree,
 			branch: card.branch,
@@ -501,21 +519,22 @@ async function landOnce(
 			if (remotes.out.trim() !== "") {
 				const push = await run(["git", "push", "--quiet", "origin", `refs/heads/${base}:refs/heads/${base}`], {
 					cwd: repo.top,
+					timeout: 120_000,
 				});
 				if (push.code !== 0) {
 					pushNote = ` (push failed: ${(push.err.trim() || push.out.trim()).split("\n")[0]?.slice(0, 200)})`;
 				}
 			}
 		}
-		if (card.session !== null) await moveSession(card.session, location, ctx).catch(() => undefined);
-		await clearWork(run, repo, card);
+		// A rebase moved the branch to what landed; otherwise what landed is where it was.
+		const head = board.config.shape === "rebase" ? landed : before;
+		const kept = await clearWork(run, repo, location, card, head, ctx);
 		return {
 			...card,
 			status: done.id,
-			worktree: "",
-			branch: "",
+			...(kept === undefined ? { worktree: "", branch: "" } : {}),
 			baseCommit: landed,
-			progress: `Landed ${landed.slice(0, 8)}${pushNote}`,
+			progress: `Landed ${landed.slice(0, 8)}${pushNote}${kept === undefined ? "" : ` (worktree kept: ${kept.split("\n")[0]?.slice(0, 200)})`}`,
 			progressAt: Date.now() as never,
 			problem: null,
 			updatedAt: Date.now() as never,

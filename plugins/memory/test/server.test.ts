@@ -110,6 +110,26 @@ describe("memory store", () => {
 		});
 	});
 
+	it("drops a waiting change given its own id, and leaves the entry", async () => {
+		await asEditor(async (ref, ctx) => {
+			const { id } = await ref.add!({ text: "Uses tabs" }, ctx);
+			const { change } = await ref.propose!({ entry: id }, ctx);
+			await ref.remove!({ entry: change!.id }, ctx);
+			await until(ref.changes!, (all) => all.length === 0, within("no changes", ctx));
+			assert.equal(ref.entries!.value.length, 1);
+		});
+	});
+
+	it("makes a change once when it is approved twice at the same time", async () => {
+		await asEditor(async (ref, ctx) => {
+			const { id } = await ref.add!({ text: "Uses tabs" }, ctx);
+			const { change } = await ref.propose!({ entry: id, text: "Uses spaces" }, ctx);
+			const both = await Promise.allSettled([1, 2].map(() => ref.approve!({ entry: change!.id }, ctx)));
+			assert.equal(both.filter((one) => one.status === "fulfilled").length, 1);
+			await until(ref.changes!, (all) => all.length === 0, within("no changes", ctx));
+		});
+	});
+
 	it("refuses an entry past its budget, a duplicate and an injection shape", async () => {
 		const ann = await k.person("Ann");
 		const store = await k.thingIn(k.pi, "Memory", {});

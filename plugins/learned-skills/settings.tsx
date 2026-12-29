@@ -156,7 +156,11 @@ export function SkillsSettings({ held, readOnly }: ThingSettingsProps<typeof Ski
 									</Button>
 								</div>
 							)}
-							<ChangeBody change={change} body={active.find((skill) => skill.id === change.skill)?.body} />
+							<ChangeBody
+								change={change}
+								body={active.find((skill) => skill.id === change.skill)?.body}
+								approving={action.pending}
+							/>
 						</li>
 					))}
 				</RowList>
@@ -263,13 +267,24 @@ const SIGNS = { same: "  ", was: "- ", now: "+ ", gap: "" } as const;
 
 /**
  * What `change` does to `body`, its skill's instructions now: the lines an edit takes away and puts in, or, for a
- * deletion, all that goes. An edit that no longer fits says so.
+ * deletion, all that goes. An edit that no longer fits says so, but not while it is `approving`: the body then moves
+ * under it because it was made.
  */
-export function ChangeBody({ change, body }: { readonly change: SkillChange; readonly body: string | undefined }) {
+export function ChangeBody({
+	change,
+	body,
+	approving,
+}: {
+	readonly change: SkillChange;
+	readonly body: string | undefined;
+	readonly approving: boolean;
+}) {
 	const { t } = useMessages(messages);
 	const next = body === undefined ? undefined : applyEdits(body, change.edits);
-	if (body === undefined || next === undefined)
+	if (body === undefined || next === undefined) {
+		if (approving) return null;
 		return <RowNote data={{ "data-skill-change-stale": "" }}>{t("changedSince")}</RowNote>;
+	}
 	if (change.kind === "remove") {
 		return (
 			<pre className={styles.body} data-skill-body>

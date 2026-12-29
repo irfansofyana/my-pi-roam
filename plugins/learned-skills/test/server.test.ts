@@ -131,6 +131,31 @@ describe("skills store", () => {
 		});
 	});
 
+	it("keeps edits added to a waiting change at once, and those added while it is approved", async () => {
+		await asEditor(async (ref, ctx) => {
+			const { id } = await ref.add!({ name: "deploy", description: "Deploy", body: "one\ntwo\nthree\nfour" }, ctx);
+			const add = (skill: string, oldText: string, newText: string) =>
+				ref.propose!({ skill, edit: { oldText, newText } }, ctx);
+			const change = (await add(id, "one", "1")).change!.id;
+			await Promise.all([add(change, "two", "2"), add(change, "three", "3")]);
+			const [, late] = await Promise.allSettled([ref.approve!({ skill: change }, ctx), add(change, "four", "4")]);
+			// Added in time it waits or was approved; too late it is refused. It never just disappears.
+			if (late.status === "fulfilled" && ref.changes!.value.length > 0) await ref.approve!({ skill: change }, ctx);
+			const { body } = await ref.patch!({ skill: id, oldText: "1", newText: "1st" }, ctx);
+			assert.equal(body, `1st\n2\n3\n${late.status === "fulfilled" ? "4" : "four"}`);
+		});
+	});
+
+	it("drops a waiting change given its own id, and leaves the skill", async () => {
+		await asEditor(async (ref, ctx) => {
+			const { id } = await ref.add!({ name: "deploy", description: "Deploy", body: "one" }, ctx);
+			const { change } = await ref.propose!({ skill: id }, ctx);
+			await ref.remove!({ skill: change!.id }, ctx);
+			await until(ref.changes!, (all) => all.length === 0, within("no changes", ctx));
+			assert.equal(ref.active!.value.length, 1);
+		});
+	});
+
 	it("refuses duplicate names, a second active skill and an injection shape", async () => {
 		const ann = await k.person("Ann");
 		const store = await k.thingIn(k.pi, "Learned skills", {});

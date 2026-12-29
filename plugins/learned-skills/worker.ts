@@ -302,7 +302,9 @@ async function change(
 		if (id === undefined) throw invalid("args", `learned-skills: no skill ${args.skill} in this store`);
 		const store = await getThingWith(SkillsKind, id, "write", ctx);
 		const { skill, edit } = args;
-		if (approval === "review") {
+		// A change that waits already goes on waiting, whatever the mode is by now: it is altered or withdrawn as one.
+		const waiting = store.changes.value.some((one) => one.id === skill);
+		if (approval === "review" || waiting) {
 			const proposed = await store.propose(
 				{
 					skill,

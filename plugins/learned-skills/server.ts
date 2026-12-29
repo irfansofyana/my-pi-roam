@@ -10,8 +10,10 @@ import {
 	epochNow,
 	invalid,
 	obj,
+	opt,
 	type PiRoamPrincipal,
 	type Static,
+	str,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
 import { serveRequestTypes, thingServer } from "@earendil-works/pi-roam/v1/server";
@@ -27,6 +29,7 @@ import {
 	Skill,
 	SkillChange,
 	SkillDraft,
+	SkillId,
 	SkillIndexLimit,
 	type SkillInput,
 	type SkillLimits,
@@ -64,7 +67,18 @@ const SkillValues = learnedSkillsPlugin.thingValue(SkillsKind, "store", {
  * What agents proposed to change and what a person rejected: a value of its own beside the skills, so theirs keeps its
  * first version (a stored value that moved on can't be read by the code before it).
  */
-const StoredReview = obj({ changes: arr(SkillChange), rejected: arr(SkillRejection) });
+const StoredReview = obj({
+	changes: arr(SkillChange),
+	rejected: arr(SkillRejection),
+	/** The body each edit being approved leaves its skill with, hashed (see `approve`). */
+	applying: opt(arr(obj({ change: SkillId, result: str({ max: 64 }) }))),
+});
+
+/** The changes being approved now. */
+const approving = new Set<string>();
+
+/** `text`'s hash. */
+const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** One store's proposed changes and rejections, keyed by the store thing's id. */
 const ReviewValues = learnedSkillsPlugin.thingValue(SkillsKind, "review", {
@@ -83,7 +97,7 @@ type Rejected = Pick<SkillRejection, "kind" | "name" | "skill" | "mark">;
 function rejectedChange(change: Pick<SkillChange, "kind" | "name" | "skill" | "edits">): Rejected {
 	const { kind, name, skill, edits } = change;
 	if (kind === "remove") return { kind, name, skill };
-	return { kind, name, skill, mark: createHash("sha256").update(JSON.stringify(edits)).digest("hex") };
+	return { kind, name, skill, mark: hashOf(JSON.stringify(edits)) };
 }
 
 /** Whether `one` is the rejection of the same thing as `what`: a new skill by its name, a change by its skill. */
@@ -227,8 +241,12 @@ export default defineFacet((host, self) => {
 					return current;
 				}, ctx);
 			};
-			/** Makes `change` on its skill as it is now. */
-			const apply = async (change: SkillChange, ctx: Ctx<PiRoamPrincipal>): Promise<Skill> => {
+			/** Makes `change` on its skill as it is now, unless that has the body `applied` already. */
+			const apply = async (
+				change: SkillChange,
+				applied: string | undefined,
+				ctx: Ctx<PiRoamPrincipal>,
+			): Promise<Skill> => {
 				let skill: Skill | undefined;
 				await values.update((current) => {
 					const found = current.active.find((one) => one.id === change.skill);
@@ -240,6 +258,10 @@ export default defineFacet((host, self) => {
 						current.active = current.active.filter((one) => one.id !== change.skill);
 						return current;
 					}
+					if (hashOf(found.body) === applied) {
+						skill = { ...found };
+						return current;
+					}
 					const next: Skill = { ...found, body: editedBody(found.body, change.edits) };
 					skill = { ...next };
 					current.active = current.active.map((one) => (one.id === next.id ? next : one));
@@ -247,11 +269,11 @@ export default defineFacet((host, self) => {
 				}, ctx);
 				return skill!;
 			};
-			/** Drops the changes proposed to `skill`, which is gone. */
+			/** Drops the changes proposed to `skill`, which is gone, or the change `skill` is itself. */
 			const dropChanges = async (skill: string, ctx: Ctx<PiRoamPrincipal>) => {
-				if (!review.value.value.changes.some((one) => one.skill === skill)) return;
+				if (!review.value.value.changes.some((one) => one.skill === skill || one.id === skill)) return;
 				await review.update((current) => {
-					current.changes = current.changes.filter((one) => one.skill !== skill);
+					current.changes = current.changes.filter((one) => one.skill !== skill && one.id !== skill);
 					return current;
 				}, ctx);
 			};
@@ -303,31 +325,47 @@ export default defineFacet((host, self) => {
 					return { ...created! };
 				},
 				approve: async ({ skill }, ctx) => {
-					// A change leaves the list first, so two approvals at once make it once; one refused goes back.
-					let change: SkillChange | undefined;
 					if (review.value.value.changes.some((one) => one.id === skill)) {
-						await review.update((current) => {
-							const found = current.changes.find((one) => one.id === skill);
-							change =
-								found === undefined ? undefined : { ...found, edits: found.edits.map((edit) => ({ ...edit })) };
-							current.changes = current.changes.filter((one) => one.id !== skill);
-							return current;
-						}, ctx);
-					}
-					if (change !== undefined) {
-						const taken = change;
-						let changed: Skill;
+						// It leaves the list only once it is made: a server that stops in between still has it, and
+						// `applying` tells the next approval whether it was made, so none is made twice.
+						if (approving.has(skill)) throw invalid("args", "learned-skills: this change is being approved");
+						approving.add(skill);
 						try {
-							changed = await apply(taken, ctx);
-						} catch (error) {
+							let change: SkillChange | undefined;
+							let applied: string | undefined;
 							await review.update((current) => {
-								current.changes = [...current.changes, taken];
+								const found = current.changes.find((one) => one.id === skill);
+								if (found === undefined) return current;
+								change = { ...found, edits: found.edits.map((edit) => ({ ...edit })) };
+								const body = values.value.value.active.find((one) => one.id === found.skill)?.body;
+								const kept = (current.applying ?? []).filter((one) => one.change !== skill);
+								applied = current.applying?.find((one) => one.change === skill)?.result;
+								if (found.kind === "remove" || body === undefined || hashOf(body) === applied) return current;
+								const next = applyEdits(body, found.edits);
+								current.applying =
+									next === undefined ? kept : [...kept, { change: skill, result: hashOf(next) }];
 								return current;
 							}, ctx);
-							throw error;
+							if (change === undefined) {
+								throw invalid("args", "learned-skills: this change is no longer waiting");
+							}
+							const made = change;
+							const changed = await apply(made, applied, ctx);
+							await review.update((current) => {
+								current.changes = current.changes.flatMap((one) => {
+									if (made.kind === "remove" && one.skill === made.skill) return [];
+									if (one.id !== made.id) return [one];
+									// An edit an agent added meanwhile was not in what the person approved: it waits on.
+									const added = one.edits.slice(made.edits.length);
+									return added.length === 0 ? [] : [{ ...one, edits: added }];
+								});
+								current.applying = (current.applying ?? []).filter((one) => one.change !== skill);
+								return current;
+							}, ctx);
+							return changed;
+						} finally {
+							approving.delete(skill);
 						}
-						if (taken.kind === "remove") await dropChanges(taken.skill, ctx);
-						return changed;
 					}
 					let approved: Skill | undefined;
 					await values.update((current) => {
@@ -357,6 +395,7 @@ export default defineFacet((host, self) => {
 					return { ...approved! };
 				},
 				reject: async ({ skill, reason }, ctx) => {
+					if (approving.has(skill)) throw invalid("args", "learned-skills: this change is being approved");
 					let what: Rejected | undefined;
 					let dropped = false;
 					await values.update((current) => {
@@ -440,19 +479,25 @@ export default defineFacet((host, self) => {
 						throw invalid("args", "learned-skills: that change deletes the skill; edit the skill itself instead");
 					}
 					const kind = edit === undefined ? ("remove" as const) : ("edit" as const);
-					const edits = [...(waiting?.edits ?? []), ...(edit === undefined ? [] : [edit])].map((one) => ({
-						...one,
-					}));
 					let body = found.body;
-					for (const one of edits) body = replaceOnce(body, one.oldText, one.newText);
-					if (body.trim().length === 0) throw invalid("args", "learned-skills: the body would be empty");
-					const what = rejectedChange({ kind, name: found.name, skill: found.id, edits });
-					refuseRejected(review.value.value.rejected, what, again);
 					let change: SkillChange | undefined;
 					let fresh = false;
 					await review.update((current) => {
+						// Added to the change as it is here, not as it was read: edits sent together all stay.
+						const before = current.changes.find((one) => one.id === skill);
+						if (waiting !== undefined && before === undefined) {
+							throw invalid("args", "learned-skills: this change is no longer waiting; list the skills again");
+						}
+						const edits = [...(before?.edits ?? []), ...(edit === undefined ? [] : [edit])].map((one) => ({
+							...one,
+						}));
+						body = found.body;
+						for (const one of edits) body = replaceOnce(body, one.oldText, one.newText);
+						if (body.trim().length === 0) throw invalid("args", "learned-skills: the body would be empty");
+						const what = rejectedChange({ kind, name: found.name, skill: found.id, edits });
+						refuseRejected(current.rejected, what, again);
 						const kept =
-							current.changes.find((one) => one.id === skill) ??
+							before ??
 							current.changes.find((one) =>
 								isRejectionOf({ ...rejectedChange(one), rejectedAt: epochNow() }, what),
 							);

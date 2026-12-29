@@ -73,5 +73,5 @@ it("shows a proposed change with the drafts, and makes it when approved", async 
 	assert.equal(all("change-was")[0]!.textContent, "Uses tabs.");
 	await page.user.click(all("approve")[0]!);
 	await waitFor(() => assert.equal(all("entry-text")[0]!.textContent, "Uses spaces."));
-	assert.equal(all("pending-none").length, 1);
+	await waitFor(() => assert.equal(all("pending-none").length, 1));
 });

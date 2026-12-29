@@ -11,7 +11,9 @@ import {
 	baseBranch,
 	baseCommitOf,
 	changesOf,
+	clearCardWork,
 	ensureWorktree,
+	headOf,
 	landCardWork,
 	openPullRequest,
 	type Run,
@@ -81,6 +83,46 @@ it("finds the repository, creates a card worktree idempotently, and runs a setup
 		const marker = await run(["cat", "marker.txt"], { cwd: path });
 		assert.equal(marker.out.trim(), "prepared");
 		assert.equal(baseCommit.length >= 40, true);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+it("removes a card's worktree and branch only while they hold nothing new", async () => {
+	const root = await mkdtemp(join(tmpdir(), "kanban-git-"));
+	try {
+		const run = runFor();
+		const git = async (cwd: string, ...args: string[]) => {
+			const answer = await run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
+				cwd,
+			});
+			assert.equal(answer.code, 0, answer.err);
+			return answer.out.trim();
+		};
+		await git(root, "init", "-q", "-b", "main");
+		await git(root, "commit", "-q", "--allow-empty", "-m", "first");
+		const repo = (await repoOf(run, root))!;
+		const branch = "card/1-late";
+		const worktree = worktreePath(repo, ".worktrees", "1-late");
+		await ensureWorktree(run, repo, { branch, path: worktree, base: "main" });
+		const checked = await headOf(run, repo, branch);
+
+		// The agent commits after the look that found nothing unlanded.
+		await writeFile(join(worktree, "late.txt"), "late\n", "utf8");
+		await git(worktree, "add", "late.txt");
+		await git(worktree, "commit", "-q", "-m", "late");
+		assert.match((await clearCardWork(run, repo, { worktree, branch, head: checked })) ?? "", /newer commits/);
+		assert.equal(await readFile(join(worktree, "late.txt"), "utf8"), "late\n");
+
+		// Work no commit holds stays as well.
+		const head = await headOf(run, repo, branch);
+		await writeFile(join(worktree, "draft.txt"), "draft\n", "utf8");
+		assert.notEqual(await clearCardWork(run, repo, { worktree, branch, head }), undefined);
+		assert.equal(await headOf(run, repo, branch), head);
+
+		await rm(join(worktree, "draft.txt"));
+		assert.equal(await clearCardWork(run, repo, { worktree, branch, head }), undefined);
+		assert.equal(await git(root, "branch", "--list", branch), "");
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

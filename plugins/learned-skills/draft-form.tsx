@@ -129,11 +129,7 @@ export function SkillDraftForm(form: Props) {
 			{"change" in waiting ? (
 				<>
 					<Text data-skill-draft-change="">{t(removal ? "changeRemove" : "changeEdit")}</Text>
-					{/* While it is approved the body moves under it: nothing is drawn as no longer fitting then. */}
-					{action.pending &&
-					(body === undefined || applyEdits(body, waiting.change.edits) === undefined) ? null : (
-						<ChangeBody body={body} change={waiting.change} />
-					)}
+					<ChangeBody approving={action.pending} body={body} change={waiting.change} />
 				</>
 			) : (
 				<pre className={styles.body} data-skill-draft-body="">

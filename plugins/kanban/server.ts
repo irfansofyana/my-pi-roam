@@ -298,9 +298,10 @@ export default defineFacet((host, self) => {
 							// A card taken out of work takes its agent off it, or the agent would run on unseen and uncounted.
 							// An agent that puts its own card back isn't cut off in the middle of its step.
 							const own = caller.kind === "agent" && before.session === caller.session;
-							const stops =
-								(target.stage === "backlog" || target.stage === "done") && !own && isAtWork(before, statuses);
-							if (stops) stopped = before.session;
+							const leaves = (target.stage === "backlog" || target.stage === "done") && !own;
+							const stops = leaves && isAtWork(before, statuses);
+							// One in Review keeps its session, whose run a comment may have started again: that stops too.
+							if (leaves) stopped = before.session;
 							return {
 								...before,
 								...(stops
@@ -388,7 +389,8 @@ export default defineFacet((host, self) => {
 						id,
 						(before) => {
 							const stops = archived && isAtWork(before, statuses);
-							stopped = stops ? before.session : null;
+							// Whatever column it is in: a comment may have set its agent to work again.
+							stopped = archived ? before.session : null;
 							return {
 								...before,
 								...(stops ? stoppedNow(before) : {}),

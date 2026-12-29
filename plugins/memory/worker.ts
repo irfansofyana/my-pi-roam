@@ -289,7 +289,9 @@ async function change(
 		const id = args.store ?? (await nearestStore(here, ctx));
 		const store = await getThingWith(MemoryKind, id, "write", ctx);
 		const { entry, text } = args;
-		if (approval === "review") {
+		// A change that waits already goes on waiting, whatever the mode is by now: it is altered or withdrawn as one.
+		const waiting = store.changes.value.some((one) => one.id === entry);
+		if (approval === "review" || waiting) {
 			const proposed = await store.propose(
 				{
 					entry,
