@@ -17,7 +17,7 @@ So a session blocked on a request appears in both places, on purpose: the reques
   | Group | What is in it |
   | --- | --- |
   | **Needs you** | Sessions that failed or have an open request, first in the list. |
-  | **Pinned** | Sessions you pinned with the coding app's own pin; shown while there are any. Hidden while snoozed or settled. |
+  | **Pinned** | Sessions you pinned with the coding app's own pin; shown while there are any. Hidden while snoozed or settled. **Pin** and **Unpin** are in a session's row menu on both tabs, and in ⌘K for the session shown. |
   | **Working** | Sessions with a run going and no open request. |
   | **Open** | The other sessions in play: finished or idle. |
   | **Snoozed** | Sessions put away until a time, or until you wake them. |

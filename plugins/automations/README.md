@@ -5,7 +5,7 @@ Saved prompts on a schedule or webhook: start a new session or wake an existing 
 ## What it adds
 
 - **Automation** (`automations.automation`): a thing living in a place with a trigger (schedule: once, interval, fixed time on chosen weekdays, or 5-field cron in an IANA time zone; or webhook), a prompt, a target (new session in the place or an existing session), a tool policy (`read`, `standard`, `full`), a guardrail (`ask` or `deny`), limits, and a run history.
-- **Automations app** (`automations.app`): the list of automations the reader may see, their recent runs, a New automation button, the owner's Pause all switch, and a per-place Pause switch for place admins (not at Global, where Pause all covers it). Also a left-rail **Automations** entry.
+- **Automations app** (`automations.app`): the list of automations the reader may see, their recent runs, a page for each (a press on its row, with an arrow back to the list), a New automation button, the owner's Pause all switch, and a per-place Pause switch for place admins (not at Global, where Pause all covers it). Also a left-rail **Automations** entry.
 - **Automation view**: enable/disable, Run now, Preview, next runs, webhook URL/secret, and the editor.
 - **Global pause** (`automations.pause`): the one switch seeded in Pi; per-place pause is `automations.place-switches` (created on demand from the app by an admin). Manual Run now still works while paused.
 - **Agent tools** (`automations.tools`, seeded as **Automation tools**): switches for `list`, `read`, `make`, `change`, `switch`, `run`, `runs`, `times`; agents cannot create webhook triggers or full-access automations.

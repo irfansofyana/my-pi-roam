@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "session-names",
+	"version": "0.1.0",
+	"title": "Session names",
+	"description": "Names each session by what it is about, with the session's own model, in place of its first message. A name someone chose is never replaced.",
+	"icon": "title",
+	"requires": ["pi.harness", "pi.sessions"]
+}

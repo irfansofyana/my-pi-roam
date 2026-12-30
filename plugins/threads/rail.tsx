@@ -28,6 +28,9 @@ import { Threads } from "./threads.tsx";
 import { useWaiting } from "./use-waiting.ts";
 import { threadsWeb } from "./web-plugin.ts";
 
+/** The coding app's own Pinned section, by name: its declaration is the coding plugin's. */
+const PINNED_SECTION = "pi.coding.pinned-section";
+
 const VIEWS = ["threads", "projects"] as const;
 type View = (typeof VIEWS)[number];
 
@@ -69,6 +72,7 @@ export function ThreadsRail({ model }: { readonly model: RailModel }) {
 				</div>
 				<Tabs.Panel value="threads" className={styles.panel}>
 					<Threads model={model} waiting={waiting} />
+					<PinsForMenus model={model} sections={body} />
 				</Tabs.Panel>
 				<Tabs.Panel value="projects" className={styles.panel} data-threads-tree="">
 					<RailActivity value={activity}>
@@ -89,6 +93,25 @@ export function ThreadsRail({ model }: { readonly model: RailModel }) {
 			</Tabs.Root>
 			<SnoozeHost />
 		</nav>
+	);
+}
+
+/**
+ * The coding app's own Pinned section, out of sight: its row menus and ⌘K offer Pin and Unpin only while that section
+ * is there with its list, and on this tab our Pinned group shows those sessions instead.
+ */
+function PinsForMenus({
+	model,
+	sections,
+}: {
+	readonly model: RailModel;
+	readonly sections: readonly CodingRailSection[];
+}) {
+	const pinned = sections.find((section) => section.part === PINNED_SECTION);
+	return pinned === undefined ? null : (
+		<div hidden>
+			<Section model={model} root={model.root} section={pinned} />
+		</div>
 	);
 }
 

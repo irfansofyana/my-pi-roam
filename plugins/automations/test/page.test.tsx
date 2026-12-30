@@ -55,7 +55,7 @@ async function automation() {
 				held.release();
 			}
 		}, context);
-	return { page, open, theirs };
+	return { page, thing, open, theirs };
 }
 
 describe("an automation's page", () => {
@@ -146,6 +146,27 @@ describe("the Automations app", () => {
 	const row = (workspace: WorkspaceId) =>
 		({ workspace, kind: "pi", name: "Pi", present: true, opensWith: null }) as never;
 	const pauses = () => document.querySelectorAll("[data-automations-pause], [data-automations-place-pause]");
+
+	it("opens the automation its address names, with a way back to the list", async () => {
+		const { page, thing } = await automation();
+		const focus = { kind: "thing", workspace: page.team, thing } as const;
+		const path = [row(page.pi), row(page.team)];
+		const show = (at: typeof focus | null) =>
+			page.render(<AutomationsPage focus={at} path={path} root={null} route={{} as never} />);
+		show(null);
+		const link = await waitFor(() => {
+			const found = page.screen.getByRole<HTMLAnchorElement>("link", { name: /Deploy check/ });
+			assert.ok(found.href.includes(thing));
+			return found;
+		});
+		assert.ok(link !== null && field("prompt") === null);
+		show(focus);
+		await waitFor(() => assert.equal(field("prompt")?.value, "Check the deploy"));
+		assert.equal(document.querySelector("[data-automations-page]"), null);
+		await page.user.click(await page.screen.findByRole("button", { name: "All automations" }));
+		await waitFor(() => assert.match(page.moves.at(-1)?.to ?? "", /app=automations\.app/));
+		assert.ok(!page.moves.at(-1)!.to.includes(thing));
+	});
 
 	it("has one pause switch at Pi itself, and the place's own below it", async () => {
 		const page = await componentPage({ as: "owner" });
