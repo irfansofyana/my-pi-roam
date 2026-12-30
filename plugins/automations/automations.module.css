@@ -146,11 +146,27 @@
 	opacity: var(--semantic-number-opacity-disabled);
 }
 
+/* A field to mend: its border, and under it what to do. */
+.field[data-wrong] :is(input, textarea, select) {
+	border-color: var(--semantic-color-border-negative);
+}
+
+.field > .wrong,
+.form > .wrong {
+	color: var(--semantic-color-text-negative);
+	font: var(--semantic-typography-ui-secondary);
+}
+
 .inline {
 	display: flex;
 	flex-wrap: wrap;
-	align-items: flex-end;
+	align-items: flex-start;
 	gap: var(--semantic-dimension-space-gap-small);
+}
+
+/* A button beside fields stands level with their controls, not their labels. */
+.inline > button {
+	align-self: flex-end;
 }
 
 .inline > .field {

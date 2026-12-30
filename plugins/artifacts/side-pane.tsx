@@ -13,6 +13,7 @@ import {
 	useAction,
 	useMakeIn,
 	useMessages,
+	usePageSlot,
 	useThing,
 	useThings,
 	useWorkspace,
@@ -21,6 +22,7 @@ import type { SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useState } from "react";
 import styles from "./artifacts.module.css";
 import { type PageId, PageKind } from "./contract.ts";
+import { JustMade } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 import { PAGE_READ, PageBody } from "./page-body.tsx";
 import { nameOf } from "./page-view.tsx";
@@ -55,6 +57,7 @@ function PagePicker({ session, onPick }: { readonly session: SessionId; readonly
 	const pages = useThings(session, { kind: PageKind });
 	const place = useNewPlace(session);
 	const make = useMakeIn();
+	const [, setMade] = usePageSlot(JustMade);
 	const action = useAction();
 	const rows = pages.kind === "ready" ? [...pages.rows].sort(compareNames) : undefined;
 	return (
@@ -76,7 +79,9 @@ function PagePicker({ session, onPick }: { readonly session: SessionId; readonly
 								const done = await action.run((ctx) =>
 									make(place, PageKind, { name: t("newPageName"), input: { format: "markdown" } }, ctx),
 								);
-								if (done.kind === "done") onPick(done.value.thing as PageId);
+								if (done.kind !== "done") return;
+								setMade(done.value.thing as PageId);
+								onPick(done.value.thing as PageId);
 							}}
 						>
 							{t("newPage")}

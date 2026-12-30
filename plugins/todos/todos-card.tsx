@@ -98,6 +98,7 @@ export function TodosPanel({ steps, busy, stale, open, onToggle, canClear, clear
 	const rows = panelRows(steps);
 	const expanded = rows.length > 0 && open;
 	const focus = focusRow(rows);
+	const working = rows.findIndex((row) => row.kind === "step" && row.step.status === "in_progress");
 	const list = useRef<HTMLOListElement>(null);
 	// Only when another step matters, or the list opens: where a person scrolled to stays otherwise. The list alone
 	// scrolls: `scrollIntoView` would move the page too.
@@ -105,8 +106,14 @@ export function TodosPanel({ steps, busy, stale, open, onToggle, canClear, clear
 		const body = list.current;
 		const row = expanded ? body?.children[focus] : undefined;
 		if (body === null || row === undefined) return;
-		body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top;
-	}, [focus, expanded]);
+		// From the step in progress when the blocked one below it still fits, so both are in sight.
+		const above = working >= 0 && working < focus ? body.children[working] : undefined;
+		const fits =
+			above !== undefined &&
+			row.getBoundingClientRect().bottom - above.getBoundingClientRect().top <= body.clientHeight;
+		const top = fits ? above : row;
+		body.scrollTop += top.getBoundingClientRect().top - body.getBoundingClientRect().top;
+	}, [focus, working, expanded]);
 	const headingText = [
 		t("heading", completed, total),
 		...(blocked > 0 ? [t("blockedCount", blocked)] : []),

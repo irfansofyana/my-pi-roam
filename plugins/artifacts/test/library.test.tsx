@@ -48,6 +48,17 @@ describe("the library", () => {
 		assert.doesNotMatch(row("Sprint board")?.textContent ?? "", /shared/);
 	});
 
+	it("says which rows are HTML and which are Markdown", async () => {
+		const page = await library();
+		const by = { kind: "person", person: page.person } as const;
+		const input = { source: "# Notes" };
+		await page.things.make({ kind: PageKind.name, name: "Notes", workspace: page.pi, input, by });
+		mountLibrary(page);
+		const format = (name: string) => row(name)?.querySelector<HTMLElement>("[data-artifacts-format]")?.dataset;
+		await waitFor(() => assert.equal(format("Notes")?.artifactsFormat, "markdown"));
+		await waitFor(() => assert.equal(format("Sprint board")?.artifactsFormat, "html"));
+	});
+
 	it("narrows the list to a title search", async () => {
 		const page = await library();
 		mountLibrary(page);

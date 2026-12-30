@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { framed, frameHeaders, linkAsked, looksLikeHtml, outsideAddresses, standalone } from "../frame.ts";
+import { framed, frameHeaders, linkAsked, looksLikeHtml, outsideAddresses, plainLook, standalone } from "../frame.ts";
 
 it("names the outside addresses a page loads or opens, in its tags, styles and scripts", () => {
 	const loads: Record<string, string> = {
@@ -62,6 +62,23 @@ it("lets a frame run its forms, and neither open, leave nor send by itself", () 
 	assert.match(policy, /default-src 'none'/);
 	assert.match(framed("<p>x"), /artifactsOpen/);
 	assert.doesNotMatch(standalone("<p>x"), /artifactsOpen/, "a downloaded page has its links as they are");
+});
+
+it("gives a page with no look of its own the reader's, and leaves every other as it is", () => {
+	assert.match(framed("<h1>Sales</h1><table border=1><tr><td>1</td></tr></table>"), /color-scheme: light dark/);
+	assert.doesNotMatch(standalone("<h1>Sales</h1>"), /color-scheme/);
+	const own = [
+		"<style>p{color:red}</style><p>x",
+		'<p style="color:red">x',
+		'<body bgcolor="white">x',
+		'<svg viewBox="0 0 1 1"></svg>',
+		"<canvas></canvas>",
+		'<p id=a>x</p><script>a.style.color = "red"</script>',
+	];
+	for (const source of own) {
+		assert.ok(!plainLook(source), source);
+		assert.doesNotMatch(framed(source), /color-scheme/, source);
+	}
 });
 
 it("hears from a frame only web and mail addresses outside the Pi", () => {

@@ -32,6 +32,7 @@ import {
 	type RunStatus,
 	SwitchesKind,
 } from "./contract.ts";
+import { whenText } from "./form.ts";
 import { messages } from "./messages.ts";
 
 const MINE_READ = ["list", "runs", "paused"] as const;
@@ -46,6 +47,8 @@ export function AutomationsPage({ focus, root, path }: AppProps) {
 	const [adding, setAdding] = useState(false);
 	const place: WorkspaceId =
 		focus?.kind === "workspace" ? focus.workspace : (root ?? path[path.length - 1]?.workspace ?? PI_WORKSPACE);
+	// At Pi itself "Pause all" already covers the place, so its own switch shows only to undo a pause set there before.
+	const atPi = place === PI_WORKSPACE || place === path[0]?.workspace;
 	if (hold.kind === "loading") return null;
 	if (hold.kind === "unavailable") return <RowNote>{t("loading")}</RowNote>;
 	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
@@ -101,7 +104,7 @@ export function AutomationsPage({ focus, root, path }: AppProps) {
 				</Tabs.List>
 				<Tabs.Panel className={styles.panel} value="all">
 					<GlobalPause />
-					<PlacePause place={place} />
+					{atPi && !placeIsPaused ? null : <PlacePause place={place} />}
 					{list.length === 0 ? (
 						<RowList data={{ "data-automations-none": "" }}>
 							<li>
@@ -150,18 +153,13 @@ function Row({ row }: { readonly row: ListedAutomation }) {
 	const edit = hold.kind === "ready" ? hold.held.can.edit : undefined;
 	const action = useAction(hold.kind === "ready" ? hold.held : undefined);
 	const enabled = hold.kind === "ready" ? hold.held.data.enabled : row.enabled;
-	const next =
-		row.enabled && row.nextAt > 0
-			? new Date(row.nextAt).toLocaleString()
-			: row.enabled
-				? t("noNextRun")
-				: t("disable");
+	const next = row.enabled && row.nextAt > 0 ? whenText(row.nextAt) : row.enabled ? t("noNextRun") : t("disable");
 	const line = [
 		row.paused ? t("pausedBadge") : undefined,
 		row.triggerSummary,
 		next,
 		row.last === null ? undefined : t("lastRun", row.last.status),
-		row.expiresAt > 0 ? t("expiresAt", new Date(row.expiresAt).toLocaleString()) : undefined,
+		row.expiresAt > 0 ? t("expiresAt", whenText(row.expiresAt)) : undefined,
 		t("toolsLine", row.tools),
 	]
 		.filter((part): part is string => part !== undefined)
@@ -210,7 +208,6 @@ function PlacePause({ place }: { readonly place: WorkspaceId }) {
 	const things = useThings(place, { kind: PlaceSwitchesKind });
 	const workspace = useWorkspace(place, []);
 	const makes = useWatch(workspace.kind === "ready" ? workspace.held.can.present?.makes : undefined);
-	if (place === PI_WORKSPACE) return null;
 	if (things.kind !== "ready") return null;
 	const row = things.rows[0];
 	if (row !== undefined) return <PlacePauseSwitch place={place} id={idOf(PlaceSwitchesKind, row) as string} />;
@@ -281,7 +278,7 @@ function Runs({ runs, names }: { readonly runs: readonly RunRow[]; readonly name
 							<Chip.Label>{run.status}</Chip.Label>
 						</Chip.Root>
 						<span className={styles.runMeta}>
-							{run.source} · {new Date(run.at).toLocaleString()}
+							{run.source} · {whenText(run.at)}
 						</span>
 						{run.session !== "" ? (
 							<a

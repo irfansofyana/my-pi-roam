@@ -3,9 +3,10 @@
 
 import { allow, constant, defineFacet, deny } from "@earendil-works/pi-roam/v1";
 import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
+import { serveSelections } from "@earendil-works/pi-roam/v1/server";
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { serveAutomation, serveRequests, serveSwitches } from "./automation.ts";
-import { AUTOMATION_SWITCHES, AutomationToolsKind } from "./contract.ts";
+import { AUTOMATION_SWITCHES, AutomationToolsKind, WakeableSessions } from "./contract.ts";
 import { serveHooks } from "./hook-route.ts";
 import { serveMine } from "./mine.ts";
 import { RunReports } from "./own.ts";
@@ -26,6 +27,7 @@ export default defineFacet((host, self) => {
 	serveSwitches(host);
 	serveRequests(self);
 	serveMine(host);
+	serveSelections(host, [WakeableSessions]);
 	serveRunner(host);
 	serveHooks(host);
 	host.serve(

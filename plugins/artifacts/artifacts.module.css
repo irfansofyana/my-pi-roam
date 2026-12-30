@@ -29,14 +29,52 @@
 }
 
 .title {
-	flex: 0 1 auto;
-	min-width: 0;
+	flex: 1 1 0;
+	min-width: 6rem;
 	margin: 0;
 	font-size: 15px;
 	font-weight: 600;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+.titleButton {
+	max-width: 100%;
+	padding: 2px 6px;
+	margin-inline-start: -6px;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: none;
+	color: inherit;
+	font: inherit;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	cursor: text;
+}
+
+.titleButton:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.titleForm {
+	flex: 1 1 0;
+	min-width: 6rem;
+}
+
+.titleField {
+	box-sizing: border-box;
+	width: 100%;
+	max-width: 28rem;
+	padding: 2px 6px;
+	margin-inline-start: -6px;
+	border: 1px solid var(--semantic-color-border-primary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+	font-size: 15px;
+	font-weight: 600;
 }
 
 .spacer {
@@ -82,10 +120,22 @@
 }
 
 .row:hover {
-	background: var(--semantic-color-background-hover);
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.row:focus-visible {
+	outline: 2px solid var(--semantic-color-border-information);
+	outline-offset: -2px;
+}
+
+.rowIcon {
+	display: inline-flex;
+	flex: none;
+	color: var(--semantic-color-text-secondary);
 }
 
 .rowName {
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -203,6 +253,17 @@
 	flex-direction: column;
 }
 
+/* A finger's room: the bar's controls are 24px tall for a pointer. */
+@media (pointer: coarse) {
+	.bar :is(button, select) {
+		min-block-size: var(--semantic-dimension-size-medium);
+	}
+
+	.bar [data-icon-button] {
+		min-inline-size: var(--semantic-dimension-size-medium);
+	}
+}
+
 /* A Markdown page: rendered at a reading measure, or in the live editor with its preview beside it where it fits. */
 
 .document {
@@ -279,8 +340,13 @@
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
-	gap: 8px;
-	padding: 12px;
+	gap: var(--semantic-dimension-space-gap-medium);
+	inline-size: 100%;
+	max-inline-size: var(--semantic-dimension-size-max-width-content-medium);
+	margin-inline: auto;
+	box-sizing: border-box;
+	padding-block: var(--semantic-dimension-space-padding-large);
+	padding-inline: var(--semantic-dimension-space-padding-medium);
 }
 
 .libraryHead {
@@ -294,8 +360,9 @@
 .library {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: var(--semantic-dimension-space-gap-small);
 	min-height: 0;
+	container: library / inline-size;
 }
 
 .newIn {
@@ -320,13 +387,19 @@
 	border-radius: 6px;
 	background: var(--semantic-color-background-surface);
 	color: var(--semantic-color-text-primary);
-	font: inherit;
-	font-size: 12px;
+	font: var(--semantic-typography-ui-secondary);
 }
 
 .search {
-	flex: 1 1 140px;
+	flex: 1 1 0;
 	min-width: 0;
+}
+
+/* As wide as the search allows, whatever the longest place is called. */
+.libraryBar .placeFilter {
+	flex: 0 1 12rem;
+	min-width: 0;
+	max-width: 45%;
 }
 
 .libraryList {
@@ -342,13 +415,35 @@
 	min-width: 0;
 }
 
+/* A row's name with its facts beside it, under it where the list is narrow. */
+.rowWords {
+	flex: 1 1 auto;
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 0 var(--semantic-dimension-space-gap-medium);
+	min-width: 0;
+}
+
 .rowLine {
-	margin-left: auto;
+	flex: none;
+	max-width: 60%;
 	color: var(--semantic-color-text-secondary);
-	font-size: 11px;
+	font: var(--semantic-typography-ui-tertiary);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+@container library (max-width: 36rem) {
+	.rowWords {
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.rowLine {
+		max-width: 100%;
+	}
 }
 
 .libraryList a.row {

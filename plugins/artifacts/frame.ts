@@ -74,9 +74,35 @@ export function linkAsked(data: unknown, origin: string): string | undefined {
 	return /^(https?|mailto):$/.test(url.protocol) && url.origin !== origin ? url.href : undefined;
 }
 
+/**
+ * What a page with no look of its own is drawn with: the reader's light or dark, a plain font and a reading measure,
+ * instead of the browser's black serif on white.
+ */
+const PLAIN = `<style>
+:root { color-scheme: light dark; font: 16px/1.6 system-ui, sans-serif; }
+body { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; }
+h1, h2, h3 { line-height: 1.25; }
+table { border-collapse: collapse; }
+th, td { padding: 6px 12px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); text-align: start; }
+img, video { max-width: 100%; height: auto; }
+</style>`;
+
+/**
+ * Anything a page sets its own look with, or draws in colors it chose for a white page: styles, old color attributes,
+ * a drawing, a script that styles.
+ */
+const OWN_LOOK =
+	/<(style|font|svg|canvas)\b|\s(style|bgcolor|color|background)\s*=|stylesheet|color-scheme|\.style\b|\.cssText\b/i;
+
+/** Whether `source` says nothing of how it looks. */
+export function plainLook(source: string): boolean {
+	return !OWN_LOOK.test(source);
+}
+
 /** `source` as a whole document with a viewport, so a page behaves on a phone, and its links asked for. */
 export function framed(source: string): string {
-	return withHead(source, `<meta name="viewport" content="width=device-width, initial-scale=1">${LINKS}`);
+	const look = plainLook(source) ? PLAIN : "";
+	return withHead(source, `<meta name="viewport" content="width=device-width, initial-scale=1">${look}${LINKS}`);
 }
 
 /** `source` as a file of its own: its policy goes with it, as no route adds it there. */

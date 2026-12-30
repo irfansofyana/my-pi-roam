@@ -12,7 +12,7 @@ Saved prompts on a schedule or webhook: start a new session or wake one, with ru
   - a guardrail: `ask` (park destructive calls for a person's approval) or `deny`;
   - limits: catch-up hours and webhook runs per hour;
   - a run history (newest 100 retrievable per automation; global log up to 500 rows).
-- **Automations app** (`automations.app`): all automations the reader may see, each row's next run and last outcome, an enable switch, Run now, New automation, recent runs, the owner's global Pause all switch, and a per-place Pause switch for place admins.
+- **Automations app** (`automations.app`): all automations the reader may see, each row's next run and last outcome, an enable switch, Run now, New automation, recent runs, the owner's global Pause all switch, and a per-place Pause switch for place admins (not at Global, where Pause all covers it).
 - **Left-side rail entry** (`rail.tsx`): the coding rail below **+ New** shows **Automations** (opens the app, where New automation makes one in the current place).
 - **Automation view**: status, switch, Run now, Preview, next run times, editor, and for webhooks the URL and one-time secret row.
 - **Global pause** (`automations.pause`, seeded in Pi) and per-place pause (`automations.place-switches`, created on demand by a place admin); manual Run now still works while triggers are paused.
@@ -20,11 +20,11 @@ Saved prompts on a schedule or webhook: start a new session or wake one, with ru
 - **Guardrail**: `standard` runs gate destructive calls — recursive delete, hard reset, force push, remote branch delete, PR merge/close, destructive DB queries, `sudo`, kill, power control, disk format/write, package publish, common deploy commands, and the built-in remove tool. `ask` parks the call for a person's approval via a request; `deny` blocks with a clear message. Read-only runs allow only reading tools.
 - **Webhook endpoint**: `POST /x/automations/hook/<automation>` with token, HMAC-SHA256, Standard Webhooks or local-only auth; filters on headers/body/query; dedupe key template; coalescing windows (latest payload wins); 1 MiB body cap and per-automation hourly limit; untrusted payloads fenced in `<untrusted_event>`.
 - **Reliability**: agent-made recurring schedules expire after 30 days unless a person edits or enables them; 3 consecutive failures auto-pause; desktop failure notices on macOS/Linux (`AUTOMATIONS_NOTIFY=0` disables); stale running runs reconcile lost worker reports from session answers within ~10 minutes (`AUTOMATIONS_RECONCILE_MS`).
-- **Editor**: model picker for optional model override, and a webhook filter editor (equals / one-of on dotted paths).
+- **Editor**: model picker for optional model override, and a webhook filter editor (equals / one-of on dotted paths). Edits stay in the page until they are saved or discarded, so leaving the automation keeps them (a reload does not). Save sends only what changed, and a wrong field says so under it. A session to wake is picked by name, and a setting shows only where it applies.
 
 ## Batch 1 status
 
-All previously deferred Batch 1 gaps are implemented: coalescing, per-place pause UI, desktop failure notices and lost-report reconciliation, 30-day expiry of agent-made recurring schedules, model picker, and webhook filter editor. Automated tests cover the backend/agent paths; browser interaction coverage is limited to type/plugin checks for the UI. Both Batch 1 surfaces stay free of any Threads dependency.
+All previously deferred Batch 1 gaps are implemented: coalescing, per-place pause UI, desktop failure notices and lost-report reconciliation, 30-day expiry of agent-made recurring schedules, model picker, and webhook filter editor. Automated tests cover the backend/agent paths; page tests cover the editor and the pause switches in a real browser. Both Batch 1 surfaces stay free of any Threads dependency.
 
 ## Files
 
@@ -42,8 +42,10 @@ All previously deferred Batch 1 gaps are implemented: coalescing, per-place paus
 | `hook-route.ts` | Webhook route, auth verification, filters, limits |
 | `mine.ts` | Live `MyAutomations` reader list filtered by `Gives` |
 | `worker.ts` | Code Mode agent tools, guardrail hook, run report hooks |
+| `form.ts` | What the editor works out: remaining edits, what is wrong with a field, date-times |
+| `web-plugin.ts` | The maker of the page's names (the unsaved edits' page slot) |
 | `web.tsx`, `rail.tsx`, `page.tsx`, `automation-view.tsx`, `automations.module.css` | App, left-rail controls, detail/editor, make form |
-| `test/` | Schedule/DST, prompt/guardrail, server kind, worker tool, webhook route/coalesce/expiry/reconcile tests |
+| `test/` | Schedule/DST, prompt/guardrail, server kind, worker tool, webhook route/coalesce/expiry/reconcile, form and page tests |
 
 ## Develop
 
