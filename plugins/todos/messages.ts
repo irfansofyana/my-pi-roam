@@ -17,7 +17,7 @@ export const messages = todosPlugin.messages({
 			"Write the todo list shown in the chat: steps with pending, in progress, blocked or completed.",
 		clearTodos: "Clear todos",
 		cardLabel: "Todo list of what Pi is doing",
-		heading: (completed: number, total: number) => `Todos · ${completed}/${total} completed`,
+		heading: (completed: number, total: number) => `Todos · ${completed}/${total} done`,
 		blockedCount: (count: number) => `${count} blocked`,
 		agentIdle: "agent idle",
 		fromEarlier: "from earlier",

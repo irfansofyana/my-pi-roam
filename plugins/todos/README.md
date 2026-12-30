@@ -4,9 +4,9 @@ A small checklist card in the chat for what the agent is doing: the agent breaks
 
 ## What it adds
 
-- **A resting Todos card above the composer, in the conversation's column** (a composer `below` part that portals itself between the transcript and the dock). It reads the session's todo list thing (`todos.list`, written by `update_todos` and followed live) and the conversation's run state (`useSessionAgent`), so it shows at once, whatever way the call was made:
-  - **Heading:** `Todos · 2/5 completed` (+ `· 1 blocked` when any step is blocked; + `· agent idle` when a step is `in_progress` but the agent stopped — it never completes a step by itself).
-  - **Every step in the list's own order**, in a body that shows about three rows and scrolls for the rest (so a long list stays small and the first and last steps are both reachable): completed steps with a check in the positive colour, blocked steps with `!` and their note (`Fix the tests · waiting on the API`), the step in progress with a loading circle and its `note` as an indented `Progress: …` line when it differs from the title, pending steps with a hollow circle.
+- **A resting Todos card above the composer, in the conversation's dock** (a composer `below` part that portals itself there as the first row, so Invite and the subagents' bar stand above it). It reads the session's todo list thing (`todos.list`, written by `update_todos` and followed live) and the conversation's run state (`useSessionAgent`), so it shows at once, whatever way the call was made:
+  - **Heading:** `Todos · 2/5 done` (+ `· 1 blocked` when any step is blocked; + `· agent idle` when a step is `in_progress` but the agent stopped — it never completes a step by itself).
+  - **Every step in the list's own order**, in a body that shows about four rows and scrolls for the rest (so a long list stays small and the first and last steps are both reachable). It opens at the first blocked step, else the one in progress, else the next to do, and moves when that changes: completed steps with a check in the positive colour, blocked steps with `!` and their note (`Fix the tests · waiting on the API`), the step in progress with a loading circle and its `note` as an indented `Progress: …` line when it differs from the title, pending steps with a hollow circle.
   - **All done** starts folded to the heading with a check; pressing the heading collapses or opens the list (the choice is kept per conversation in a page slot; unfinished lists start open), and a quiet × clears the list for someone who may write the thing.
   - **Before the list arrives** while the agent works, one quiet line: `◌ Working…`.
   - Nothing shows at idle with no list for the current run.
@@ -31,14 +31,14 @@ Simplified for Pi Roam: the whole list is sent each time (`update_todos`), inste
 | `todos.ts` | Pure: `todoCounts` for the heading |
 | `worker.ts` | The `update_todos` direct tool (validated, gated by the tools kind's switch, finds or makes the session's list thing, calls `setTodos`) and the prompt section; `switchesTools` for the kind's own tools |
 | `tool-card.ts` | The tool's card in the transcript: its words, description, summary and no raw input |
-| `todos-card.tsx` | The card and its portal into the conversation's column |
+| `todos-card.tsx` | The card and its portal into the conversation's dock |
 | `web.tsx` | The web facet: `composerPart({ slot: "below" })`, `toolCard`, `switchesPage` for the tools kind, the translations |
 | `web-plugin.ts` | The page name maker (the `todos.collapsed` page slot) |
 | `messages.ts`, `todos.module.css` | Texts and styles (Elanor tokens only) |
 | `test/todos.test.ts` | Pure tests: counts, staleness, newest input |
 | `test/server.test.ts` | `kindServer`: `setTodos` trims, validates, guards `expectedRevision`, clears; a viewer reads only |
 | `test/worker.test.ts` | `testHarness`: the model plans with the direct tool, the prompt section arrives, invalid lists are refused, a code-mode script saves the same list |
-| `test/todos-panel.test.tsx` | In a real browser: heading, rows and icons, `Progress:` line, `agent idle`, `from earlier`, all-done fold, clear |
+| `test/todos-panel.test.tsx` | In a real browser: heading, rows and icons, `Progress:` line, `agent idle`, `from earlier`, all-done fold, clear, the step in sight |
 
 ## Development
 
