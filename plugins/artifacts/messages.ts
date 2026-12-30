@@ -83,6 +83,7 @@ export const messages = artifactsPlugin.messages({
 		openPi: "Open Pi Roam",
 		loading: "Loading…",
 		libraryTitle: "Artifacts",
+		toCoding: "Back to Coding",
 		search: "Search titles",
 		place: "Show from",
 		everyPlace: "Every place",

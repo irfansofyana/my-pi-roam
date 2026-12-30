@@ -3,10 +3,13 @@
 
 import { Text } from "@earendil-works/elanor-react";
 import { useAction, useMessages, useRequest } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useEffect, useState } from "react";
+import { createContext, type ReactNode, useEffect, useState } from "react";
 import styles from "./board.module.css";
 import type { Card } from "./contract.ts";
 import { messages } from "./messages.ts";
+
+/** Whether a comment box beside the review's form asks for changes, so the form itself only lands. */
+export const LandOnly = createContext(false);
 
 /** A review row as the board answers it. */
 export type ReviewRow = {
@@ -47,12 +50,20 @@ export function useReviews(read: ReadsReviews | undefined, waiting: readonly Car
  * One review request drawn by its registered form; `otherwise` while it can't be answered here. An answered one says so
  * until its card moves: landing runs the board's checks first, which may take minutes.
  */
-export function ReviewAnswer({ request, otherwise }: { readonly request: string; readonly otherwise: ReactNode }) {
+export function ReviewAnswer({
+	request,
+	otherwise,
+	landOnly = false,
+}: {
+	readonly request: string;
+	readonly otherwise: ReactNode;
+	readonly landOnly?: boolean;
+}) {
 	const { t } = useMessages(messages);
 	const one = useRequest(request as never);
 	if (one.supported && !one.failed && one.shown !== undefined && one.shown.outcome !== null) {
 		return <Text className={styles.meta}>{t("reviewAnswered")}</Text>;
 	}
 	if (!one.supported || one.failed || one.shown === undefined) return otherwise;
-	return one.renderForm();
+	return <LandOnly.Provider value={landOnly}>{one.renderForm()}</LandOnly.Provider>;
 }

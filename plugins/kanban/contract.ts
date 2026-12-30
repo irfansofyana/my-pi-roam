@@ -103,6 +103,12 @@ export const ConfigV4 = obj({
 	paused: bool(),
 });
 
+/** What landing a card does: move the base here, also push it, or leave it to a pull (or merge) request. */
+export const Publish = oneOf("local", "push", "pr");
+
+/** What landing a card does (see `Publish`). */
+export type Publish = Static<typeof Publish>;
+
 /** A board's settings, changed by people who may configure the board. */
 export const Config = obj({
 	/** Whether an agent may land a card waiting in Review by itself; otherwise only a person's answer lands work. */
@@ -272,8 +278,62 @@ export const Comment = obj({
 /** One comment (see `Comment`). */
 export type Comment = Static<typeof Comment>;
 
+/**
+ * An agent that ended its turn without offering its card: since when, and why when its run failed. Written by the
+ * engine from what the session itself reports, never by the agent.
+ */
+export const TurnEnded = obj({ at: EpochMs, failed: opt(str({ max: 200 })) });
+
+/** An agent's ended turn (see `TurnEnded`). */
+export type TurnEnded = Static<typeof TurnEnded>;
+
 /** A card as the board and its tools read it. */
 export const Card = obj({
+	id: CardId,
+	/** Its number on the board: how people name it. */
+	number: int({ min: 1 }),
+	title: str({ min: 1, max: CARD_TITLE_MAX }),
+	description: str({ max: CARD_DESCRIPTION_MAX }),
+	/** The id of its column. */
+	status: StatusId,
+	/** Its place in the column, ascending. */
+	order: int({ min: 0 }),
+	labels: arr(Label, { max: CARD_LABELS_MAX }),
+	/** Cards on this board that must reach Done first. */
+	blockedBy: arr(CardId, { max: 50 }),
+	archived: bool(),
+	author: Author,
+	createdAt: EpochMs,
+	updatedAt: EpochMs,
+	/** Who works the card: an agent in its own session/worktree, or the responsible person. */
+	worker: oneOf("agent", "person"),
+	/** The person who answers for the card; null when none was resolved. */
+	responsible: nullable(Someone),
+	/** Its agent's session once started. */
+	session: nullable(SessionId),
+	/** Sessions it let go of (stopped, or out of reach): archived once a new one has its work. */
+	oldSessions: opt(arr(SessionId, { max: OLD_SESSIONS_MAX })),
+	branch: str({ max: 500 }),
+	worktree: str({ max: 2_000 }),
+	baseCommit: str({ max: 80 }),
+	/** The unfinished server job, if any. */
+	job: nullable(Job),
+	/** What failed, in words a person can act on. */
+	problem: nullable(str({ max: 4_000 })),
+	/** One short line from the working agent. */
+	progress: str({ max: 200 }),
+	/** When `progress` last moved: what tells a quiet card from a busy one. */
+	progressAt: nullable(EpochMs),
+	/** Automatically start this card once room exists and its blockers are Done. */
+	autoStart: bool(),
+	comments: arr(Comment, { max: CARD_COMMENTS_MAX }),
+	finishSummary: opt(str({ max: 20_000 })),
+	/** Set while its agent's session is at rest though the card is still being worked on (see `TurnEnded`). */
+	turnEnded: opt(TurnEnded),
+});
+
+/** A card as version 4 of the store's `cards` table wrote it: no `turnEnded`. Frozen for the table's history. */
+export const CardV4 = obj({
 	id: CardId,
 	/** Its number on the board: how people name it. */
 	number: int({ min: 1 }),
@@ -536,7 +596,7 @@ export const ChangesView = obj({
 	branch: str({ max: 500 }),
 	base: str({ max: 200 }),
 	files: arr(ChangedFile, { max: 500 }),
-	patch: str({ max: 200_000 }),
+	patch: str({ max: 500_000 }),
 	truncated: bool(),
 });
 
@@ -625,8 +685,11 @@ export const BoardKind = kanbanPlugin.thing("board", {
 		finish: method(obj({ card: CardId, summary: str({ min: 1, max: 20_000 }) }), Card),
 		/** Changes the board's settings; fields left out stay. */
 		configure: method(ConfigChange, Config),
-		/** Lands the card's committed work on the base, through the board's checks and shape; answers the card. */
-		land: method(obj({ card: CardId }), Card),
+		/**
+		 * Lands the card's committed work through the board's checks and shape; answers the card. `publish` is a person's
+		 * choice for this card; left out, the board's.
+		 */
+		land: method(obj({ card: CardId, publish: opt(Publish) }), Card),
 		/** The review requests this board waits on: what a person has to land or send back. */
 		reviews: method(obj({}), arr(obj({ card: CardId, request: str(), summary: str(), tests: str() }), { max: 200 })),
 		/** What the card's worktree changed against the base: its files and their patch. */
@@ -702,9 +765,12 @@ export type BoardId = IdOf<typeof BoardKind>;
 /** A board's id's schema (see `BoardId`). */
 export const BoardId = str<BoardId>();
 
-/** A person's answer to a card's review offer: land it, or send it back with what to change. */
+/**
+ * A person's answer to a card's review offer: land it (`publish`: how, for this card; left out, as the board is set), or
+ * send it back with what to change. Version 1 had no `publish`.
+ */
 export const Review = kanbanPlugin.request("review", {
-	version: 1,
+	version: 2,
 	input: obj({
 		board: BoardId,
 		card: CardId,
@@ -713,7 +779,12 @@ export const Review = kanbanPlugin.request("review", {
 		summary: str({ min: 1, max: 20_000 }),
 		tests: str({ max: 20_000 }),
 	}),
-	answer: union([obj({ land: lit(true) }), obj({ land: lit(false), text: str({ min: 1, max: 8_000 }) })]),
+	answer: union([
+		obj({ land: lit(true), publish: opt(Publish) }),
+		obj({ land: lit(false), text: str({ min: 1, max: 8_000 }) }),
+	]),
+	// What version 1 wrote is whole in version 2.
+	migrate: { input: (old) => old as never, answer: (old) => old as never },
 	answeredBy: { atLeast: editor },
 	raisedBy: "agents",
 	workerRaise: true,

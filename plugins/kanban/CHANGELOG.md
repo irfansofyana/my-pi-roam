@@ -2,6 +2,9 @@
 
 ### Added
 
+- **Kanban** in the coding rail opens the board of the project you are in; in no project, the one you had open last.
+- A board's settings open from its own gear, over the board. Its name opens a menu of the other boards.
+- A project without a board is offered one where you look for it.
 - Agents propose cards with `propose`: a person ticks the ones they want, in the chat or the Inbox, and only those are
   made, by them.
 - Cards drag between columns. Dropping one with unlanded work on Done is refused with why.
@@ -14,13 +17,37 @@
   listed. A card keeps up to 50 files instead of 10, and shows pictures up to 8 MiB.
 - Agents open a card's files: `files` lists them, `file` shows a picture or reads text. A comment and a card's first
   message name them. Stored cards go to version 4.
+- Changes are asked for in the comment box: for a card in Review it sits beside **Land it** and its button says **Request
+  changes**, so files can go with it. Notes on lines that wait go with any comment.
+- A note on changes can be on several lines: select the code, or drag over the line numbers. Notes can be edited, and are
+  listed in the comment box they are sent from.
 - A filter over the columns, and "Add a card" in Backlog that stays open for the next one.
+- **How to land it**, beside every **Land it**: a pull request, the base only, or the base pushed, for this card alone. It
+  starts at the board's setting. An agent always lands as the board is set.
+- On GitLab, landing as a request opens a merge request with `glab`. A branch whose request is still open keeps it.
+- **Back to Coding** in the Kanban app goes to your sessions.
+- **Review the changes** opens a card's changes over the whole board: every file with line numbers and syntax colours, in
+  one column or side by side, beside a list of the files. Notes written on lines are sent to the agent together, and a
+  card in Review is landed from the same page.
+- A card lists its changed files as it opens, and reads them again while its agent works. **Hide changes** folds them.
+- The open card and the list of changed files are sized by dragging their borders; each device keeps its sizes.
 
 - **Agents may land work**, a board setting, off by default. While it is off, `land` refuses every caller but a person, and
   the steward is not woken for work waiting to land; while on, an agent lands only a card in Review.
 
 ### Fixed
 
+- A session whose card was landed from the board, moved, archived or sent back to work kept saying "Needs you" in Threads,
+  for a review that no longer waited. Its request is now taken back; older ones when their session next starts.
+- A card's changes showed new files as binary, and counted what landed on the base since the card started as its own.
+- A session opened from the Kanban app showed the Kanban app again. Sessions, cards and boards now open in the coding app,
+  its rail beside them, instead of alone on the page.
+- A card whose agent ended its turn, or whose run failed, without offering the card kept counting as at work until it went
+  quiet. It now says so within seconds, is listed under what needs you, gives its place to the queue, and has
+  **Continue**, which goes on in the same session. Stored cards go to version 5.
+- A person's comment on a card in Review reached its agent, but left the card in Review while the agent worked. The card
+  now goes back to In progress and the agent is told to offer it again; the review that waited asks nothing any more. The
+  same goes for a card in Done whose pull request keeps its worktree.
 - Changes made to a card at the same time erased each other: of ten comments sent at once, one was kept.
 - An agent could move its own unlanded work to Done, past the review and **Agents may land work**.
 - Cards started at the same time could pass the board's limit of agents at once.
@@ -37,6 +64,9 @@
 
 ### Changed
 
+- The Kanban app is one page of every board, with the cards that need you and those at work. It takes the place of To do,
+  Boards, Running, Inbox, Sessions and Orchestrator, which listed the same cards; their addresses still open it.
+- A card's panel says what its agent is doing first, and its column is picked beside its number.
 - The board's buttons and its open card's outline are neutral instead of blue, which is left for a working agent, links and
   focus. The app's chosen section is grey, as in the sidebar. Column names are smaller, a failure's reason is larger.
   Buttons and the panel's section names are as large as the text around them.

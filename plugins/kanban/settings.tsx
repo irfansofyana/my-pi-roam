@@ -2,18 +2,66 @@
 // board pause switch. Only people with the board's settings tick can change them; anyone who may read sees them.
 
 import { Button, Heading, Text } from "@earendil-works/elanor-react";
-import { ErrorLine, type ThingSettingsProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	ErrorLine,
+	SheetFrame,
+	type ThingSettingsProps,
+	useAction,
+	useLinks,
+	useMessages,
+	useThing,
+} from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useState } from "react";
 import styles from "./board.module.css";
-import type { BoardKind, Config, ConfigChange } from "./contract.ts";
+import { type BoardId, BoardKind, type Config, type ConfigChange } from "./contract.ts";
+import { SETTINGS_IN_CODING } from "./links.ts";
 import { messages } from "./messages.ts";
 import { kanbanPlugin } from "./plugin.ts";
 
 /** What the Settings part reads. */
 export const SETTINGS_READ = ["config"] as const;
 
+type SettingsProps = Pick<ThingSettingsProps<typeof BoardKind, typeof SETTINGS_READ>, "held" | "readOnly"> & {
+	/** Called once a save is made. */
+	readonly onSaved?: () => void;
+};
+
+/** The settings sheet's id among the page's sheets. */
+export const settingsSheet = (board: BoardId) => `kanban-settings-${board}`;
+
+/** The board's settings over what the person is looking at, with the way to its name and sharing. */
+export function BoardSettingsSheet({
+	board,
+	name,
+	workspace,
+	onClose,
+}: {
+	readonly board: BoardId;
+	readonly name: string;
+	readonly workspace: WorkspaceId;
+	readonly onClose: () => void;
+}) {
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const hold = useThing(BoardKind, workspace, board, SETTINGS_READ);
+	return (
+		<SheetFrame onClose={onClose} title={t("boardSettingsOf", name)}>
+			<div className={styles.board} data-kanban-settings-sheet="">
+				{hold.kind === "ready" ? <BoardSettings held={hold.held} onSaved={onClose} readOnly={false} /> : null}
+				<a
+					className={styles.meta}
+					href={links.href({ kind: "thing", workspace, thing: board }, SETTINGS_IN_CODING)}
+				>
+					{t("settingsMore")}
+				</a>
+			</div>
+		</SheetFrame>
+	);
+}
+
 /** The board's Settings part. */
-export function BoardSettings({ held, readOnly }: ThingSettingsProps<typeof BoardKind, typeof SETTINGS_READ>) {
+export function BoardSettings({ held, readOnly, onSaved }: SettingsProps) {
 	const { t } = useMessages(messages);
 	const config = held.data.config;
 	const settings = readOnly ? undefined : held.can.settings;
@@ -59,7 +107,8 @@ export function BoardSettings({ held, readOnly }: ThingSettingsProps<typeof Boar
 			steward: draft.steward,
 			agentsLand: draft.agentsLand,
 		};
-		await action.run((ctx) => settings.configure(change, ctx));
+		const done = await action.run((ctx) => settings.configure(change, ctx));
+		if (done.kind === "done") onSaved?.();
 	};
 	if (settings === undefined) {
 		return (

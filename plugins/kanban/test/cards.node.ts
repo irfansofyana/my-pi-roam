@@ -10,11 +10,13 @@ import {
 	type RequestId,
 	type Static,
 	sessionOf,
+	until,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
+import { RequestOutcomeOf } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { agentAsks, caseServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { type BoardId, type Card, Proposal } from "../contract.ts";
+import { type BoardId, type Card, Proposal, Review } from "../contract.ts";
 import { KanbanStore } from "../store.ts";
 
 /** Puts `cards` on `board` as they are, their numbers too. */
@@ -59,6 +61,73 @@ export async function repository(branch: string): Promise<{ readonly folder: str
 	writeFileSync(join(worktree, "README.md"), "hello\nhello\n");
 	writeFileSync(join(worktree, "src/app.ts"), "added line\n");
 	return { folder, worktree };
+}
+
+/** Has the file at `path` of `card`'s worktree hold `text`. */
+export async function writeWork(card: Card, path: string, text: string): Promise<void> {
+	writeFileSync(join(card.worktree, path), text);
+}
+
+/** Puts `body` in place of the card of its id on `board`. */
+export async function changeTo(board: BoardId, body: Card): Promise<void> {
+	await caseServer().host.root(async (root) => {
+		const store = await root.get(KanbanStore, {});
+		try {
+			await store.putCard({ board, card: body.id, body }, root);
+		} finally {
+			store.release();
+		}
+	}, context);
+}
+
+/** Has an agent of a new session in `workspace` offer `card` of `board` for review; answers the ask. */
+export async function offered(
+	workspace: WorkspaceId,
+	person: PersonId,
+	board: BoardId,
+	card: Card,
+): Promise<RequestId> {
+	const { host } = caseServer();
+	const things = await thingsStore(host, context);
+	const by = { kind: "person", person } as const;
+	const row = await things.makeWorkspace(
+		{ kind: SessionWorkspace.name, name: "Agent", workspace, input: {}, by },
+		context,
+	);
+	const input = { board, card: card.id, number: card.number, title: card.title, summary: "Did it.", tests: "" };
+	return agentAsks(host, sessionOf(row), Review, { input, why: "A test." }, context);
+}
+
+/** Offers `card`, in Review on `board`, as its agent does: the ask, and the board's row for it. */
+export async function inReview(
+	workspace: WorkspaceId,
+	person: PersonId,
+	board: BoardId,
+	card: Card,
+): Promise<RequestId> {
+	const request = await offered(workspace, person, board, card);
+	await caseServer().host.root(async (root) => {
+		const store = await root.get(KanbanStore, {});
+		try {
+			await store.addReview({ board, card: card.id, request, summary: "Did it.", tests: "" }, root);
+		} finally {
+			store.release();
+		}
+	}, context);
+	return request;
+}
+
+/** What `request` was answered with; undefined while it waits. */
+export async function answerOf(request: RequestId): Promise<unknown> {
+	return caseServer().host.root(async (root) => {
+		const ref = await root.get(RequestOutcomeOf, { request });
+		try {
+			const outcome = await until(ref.outcome, () => true, root);
+			return outcome.kind === "resolved" ? outcome.result : undefined;
+		} finally {
+			ref.release();
+		}
+	}, context);
 }
 
 /** Has an agent of a new session in `workspace` propose `cards` for `board`; answers the ask. */

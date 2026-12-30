@@ -6,7 +6,8 @@ import { useHeldEach, useLinks, useMessages, useThings } from "@earendil-works/p
 import type { SessionContextProps } from "../threads/contract.web.ts";
 import styles from "./board.module.css";
 import { lineOf, StateLine } from "./card-state.tsx";
-import { BoardKind, BoardView } from "./contract.ts";
+import { BoardKind } from "./contract.ts";
+import { cardInCoding } from "./links.ts";
 import { messages } from "./messages.ts";
 import { useNow } from "./use-now.ts";
 
@@ -40,7 +41,7 @@ export function CardSessionContext({ session, workspace }: SessionContextProps) 
 	const about = `#${card.number} ${card.title} · ${board.name}: ${line.text}`;
 	const href = links.href(
 		{ kind: "thing", workspace: board.from ?? workspace, thing: board.thing as never },
-		{ kind: "view", view: BoardView, piece: ["card", card.id] },
+		cardInCoding(card.id),
 	);
 	return (
 		<a

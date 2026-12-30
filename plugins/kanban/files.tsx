@@ -123,7 +123,7 @@ export function FileRow({
 		<li className={styles.attachment} data-kanban-attachment={file.attachment}>
 			{picture === undefined ? null : <img alt={file.name} className={styles.attachmentImage} src={picture} />}
 			<span className={styles.attachmentName}>{file.name}</span>
-			<span className={styles.changeCounts}>{sizeWords(file.size)}</span>
+			<span className={styles.fileSize}>{sizeWords(file.size)}</span>
 			{write === undefined ? null : (
 				<button
 					className={styles.linkButton}

@@ -194,61 +194,115 @@ export type Changes = {
 	readonly base: string;
 	readonly files: readonly ChangeFile[];
 	readonly patch: string;
-	/** Whether the patch was cut at `PATCH_MAX`; the files still list whole. */
+	/** Whether some of it was left out for its size. */
 	readonly truncated: boolean;
 };
 
 /** How much of a patch travels to the page: enough for a real review, small enough not to stall it. */
-export const PATCH_MAX = 200_000;
+export const PATCH_MAX = 400_000;
+/** How much of it one file may take, so a lockfile leaves room for the files a person came to read. */
+export const FILE_PATCH_MAX = 80_000;
+/** How many files are listed. */
+const CHANGED_FILES_MAX = 500;
+/** How many new files are read whole; past it they are listed alone (a build's output nobody ignored). */
+const NEW_FILES_MAX = 100;
+/** How many lines of a new file are worth reading. */
+const NEW_LINES_MAX = 5_000;
+
+/** Git's plain diff, whatever the person set for their own terminal. */
+const DIFF = ["git", "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-color"];
+const PREFIXES = ["--src-prefix=a/", "--dst-prefix=b/"];
 
 /**
- * What the worktree changed against `base`: committed work and uncommitted edits, plus the untracked files git's diff
- * would leave out. Read only; nothing here writes to the repository.
+ * What the worktree changed since it left `base`: committed work and uncommitted edits, and the new files git's diff
+ * leaves out until they are added. Read only; nothing here writes to the repository.
  */
 export async function changesOf(run: Run, worktree: string, base: string): Promise<Changes> {
-	const branch = (await run(["git", "rev-parse", "--abbrev-ref", "HEAD"], { cwd: worktree })).out.trim();
-	const numstat = await run(["git", "diff", "--numstat", base], { cwd: worktree });
-	const status = await run(["git", "status", "--porcelain"], { cwd: worktree });
-	const untracked = await run(["git", "ls-files", "--others", "--exclude-standard"], { cwd: worktree });
-	const patch = await run(["git", "diff", base], { cwd: worktree });
-	const counts = new Map<string, { additions: number | null; deletions: number | null }>();
-	for (const line of numstat.out.split("\n")) {
-		const [adds, dels, ...rest] = line.split("\t");
-		const path = rest.join("\t").trim();
-		if (path === "") continue;
-		counts.set(path, {
-			additions: adds === "-" ? null : Number(adds),
-			deletions: dels === "-" ? null : Number(dels),
-		});
+	const at = { cwd: worktree };
+	const [head, fork, status] = await Promise.all([
+		run(["git", "rev-parse", "--abbrev-ref", "HEAD"], at),
+		// Against where the card began, not the base's tip: what others landed since is no change of this card's.
+		run(["git", "merge-base", base, "HEAD"], at),
+		run(["git", "status", "--porcelain", "-z", "--untracked-files=all"], at),
+	]);
+	const from = fork.code === 0 && fork.out.trim() !== "" ? fork.out.trim() : base;
+	const [numstat, patch] = await Promise.all([
+		run([...DIFF, "--numstat", "-z", from], at),
+		run([...DIFF, ...PREFIXES, from], at),
+	]);
+	const codes = codesOf(status.out);
+	const files: ChangeFile[] = countsOf(numstat.out).map((file) => ({ ...file, status: codes.get(file.path) ?? "  " }));
+	const parts = patch.out.split(/^(?=diff --git )/m).filter((part) => part !== "");
+	const fresh = [...codes].filter(([, code]) => code === "??").map(([path]) => path);
+	for (let first = 0; first < fresh.length; first += 8) {
+		const read = await Promise.all(
+			fresh.slice(first, first + 8).map(async (path, index) => {
+				const unread = { file: { path, additions: null, deletions: null, status: "??" }, part: "" };
+				if (first + index >= NEW_FILES_MAX) return unread;
+				// Compared with nothing it differs, so git ends with 1.
+				const against = ["--no-index", "--", "/dev/null", path];
+				const [count] = countsOf((await run([...DIFF, "--numstat", ...against], at)).out, "\n");
+				if (count === undefined) return { ...unread, file: { ...unread.file, additions: 0, deletions: 0 } };
+				const file = { ...count, path, status: "??" };
+				if (count.additions === null || count.additions > NEW_LINES_MAX) return { file, part: "" };
+				return { file, part: (await run([...DIFF, ...PREFIXES, ...against], at)).out };
+			}),
+		);
+		for (const { file, part } of read) {
+			files.push(file);
+			if (part !== "") parts.push(part);
+		}
 	}
+	files.sort((left, right) => left.path.localeCompare(right.path));
+	let room = PATCH_MAX;
+	let truncated = false;
+	const kept: string[] = [];
+	for (const part of parts) {
+		const most = Math.min(FILE_PATCH_MAX, room);
+		// Cut after a whole line: half of one would read as a change nobody made.
+		const cut = part.length <= most ? part : part.slice(0, part.lastIndexOf("\n", most) + 1);
+		if (cut.length < part.length) truncated = true;
+		// A file whose hunks don't fit at all is only listed.
+		if (cut.length < part.length && !cut.includes("\n@@")) continue;
+		kept.push(cut);
+		room -= cut.length;
+	}
+	if (files.length > CHANGED_FILES_MAX) truncated = true;
+	return { branch: head.out.trim(), base, files: files.slice(0, CHANGED_FILES_MAX), patch: kept.join(""), truncated };
+}
+
+/** Each changed path's `git status --porcelain -z` code; a rename's older name, after it, is skipped. */
+function codesOf(out: string): ReadonlyMap<string, string> {
 	const codes = new Map<string, string>();
-	for (const line of status.out.split("\n")) {
-		if (line.trim() === "") continue;
-		codes.set(line.slice(3).trim(), line.slice(0, 2));
+	const entries = out.split("\0");
+	for (let at = 0; at < entries.length; at += 1) {
+		const entry = entries[at]!;
+		if (entry.length < 4) continue;
+		const code = entry.slice(0, 2);
+		codes.set(entry.slice(3), code);
+		if (/[RC]/.test(code)) at += 1;
 	}
-	const paths = new Set<string>([...counts.keys(), ...codes.keys()]);
-	for (const line of untracked.out.split("\n")) {
-		const path = line.trim();
-		if (path !== "") paths.add(path);
-	}
-	const files = [...paths]
-		.sort((left, right) => left.localeCompare(right))
-		.map((path) => {
-			const counted = counts.get(path);
-			return {
-				path,
-				additions: counted?.additions ?? (codes.get(path) === "??" ? null : 0),
-				deletions: counted?.deletions ?? (codes.get(path) === "??" ? null : 0),
-				status: codes.get(path) ?? "  ",
-			};
+	return codes;
+}
+
+/** The files of a `--numstat`, entries ended by `end`; a rename under its new name. */
+function countsOf(out: string, end = "\0"): Omit<ChangeFile, "status">[] {
+	const files: Omit<ChangeFile, "status">[] = [];
+	const entries = out.split(end);
+	for (let at = 0; at < entries.length; at += 1) {
+		const match = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(entries[at]!);
+		if (match === null) continue;
+		const [, additions, deletions, name = ""] = match;
+		// With `-z` a rename has no name of its own: the older and the newer one follow it.
+		const path = name === "" ? (entries[at + 2] ?? "") : name;
+		if (name === "") at += 2;
+		files.push({
+			path,
+			additions: additions === "-" ? null : Number(additions),
+			deletions: deletions === "-" ? null : Number(deletions),
 		});
-	return {
-		branch,
-		base,
-		files,
-		patch: patch.out.length > PATCH_MAX ? patch.out.slice(0, PATCH_MAX) : patch.out,
-		truncated: patch.out.length > PATCH_MAX,
-	};
+	}
+	return files;
 }
 
 /** How a card's work joins the base: one squashed commit, a merge commit, or its own commits replayed on the base. */
@@ -369,9 +423,41 @@ export async function runChecks(run: Run, cwd: string, checks: readonly string[]
 	}
 }
 
+/** The host a remote's address names, for `https://`, `ssh://` and `git@host:path` alike; empty for a local path. */
+export function hostOf(remote: string): string {
+	const address = remote.trim();
+	const url = /^[a-z][a-z+.-]*:\/\/(?:[^/@]*@)?([^/:]+)/i.exec(address)?.[1];
+	return (url ?? /^(?:[^/@:]+@)?([^/:]+):(?!\/\/)/.exec(address)?.[1] ?? "").toLowerCase();
+}
+
 /**
- * Opens a pull request for the card's branch with `gh`, answering its address. Used instead of landing when the board
- * publishes pull requests: the branch is pushed and the base is left for the review to merge.
+ * Whose command line opens requests for `origin`: GitLab's when its host is named so, GitHub's when it is, or when `gh`
+ * is signed in there (GitHub Enterprise); any other host is taken for a GitLab of one's own.
+ */
+async function forgeOf(run: Run, repo: Repo): Promise<"github" | "gitlab"> {
+	const host = hostOf((await git(run, repo.top, ["remote", "get-url", "origin"])).out);
+	if (host === "" || host.includes("github")) return "github";
+	if (host.includes("gitlab")) return "gitlab";
+	const known = await run(["gh", "auth", "status", "--hostname", host], { cwd: repo.top, timeout: 30_000 });
+	return known.code === 0 ? "github" : "gitlab";
+}
+
+/** The first address in what `gh` or `glab` printed as JSON rows, under `key`; undefined for none or no JSON. */
+function addressIn(answer: RunResult, key: string): string | undefined {
+	if (answer.code !== 0) return undefined;
+	try {
+		const rows = JSON.parse(answer.out) as unknown;
+		const found = Array.isArray(rows) ? (rows[0] as Record<string, unknown> | undefined)?.[key] : undefined;
+		return typeof found === "string" && found !== "" ? found : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Opens a pull request for the card's branch with `gh`, or on GitLab a merge request with `glab`, answering its address.
+ * Used instead of landing when the board or the person publishes that way: the branch is pushed and the base is left for
+ * the review to merge. A branch whose request is open already (its card came back to work) keeps it, with the new commits.
  */
 export async function openPullRequest(
 	run: Run,
@@ -380,10 +466,33 @@ export async function openPullRequest(
 ): Promise<string> {
 	const pushed = await run(["git", "push", "--quiet", "-u", "origin", pr.branch], { cwd: repo.top, timeout: 120_000 });
 	if (pushed.code !== 0) throw new Error(resultText(pushed) || `Could not push ${pr.branch}.`);
+	const at = { cwd: repo.top, timeout: 120_000 };
+	const gitlab = (await forgeOf(run, repo)) === "gitlab";
+	const open = gitlab
+		? addressIn(
+				await run(
+					["glab", "mr", "list", "--source-branch", pr.branch, "--target-branch", pr.base, "--output", "json"],
+					at,
+				),
+				"web_url",
+			)
+		: addressIn(await run(["gh", "pr", "list", "--head", pr.branch, "--base", pr.base, "--json", "url"], at), "url");
+	if (open !== undefined) return open;
 	const created = await run(
-		["gh", "pr", "create", "--head", pr.branch, "--base", pr.base, "--title", pr.title, "--body", pr.body],
-		{ cwd: repo.top, timeout: 120_000 },
+		gitlab
+			? [
+					...["glab", "mr", "create", "--source-branch", pr.branch, "--target-branch", pr.base],
+					...["--title", pr.title, "--description", pr.body, "--yes"],
+				]
+			: ["gh", "pr", "create", "--head", pr.branch, "--base", pr.base, "--title", pr.title, "--body", pr.body],
+		at,
 	);
+	if (created.code === 127) {
+		const [tool, what] = gitlab ? ["glab", "merge requests"] : ["gh", "pull requests"];
+		throw new Error(
+			`The branch was pushed, but opening ${what} needs \`${tool}\` installed and signed in on the board's machine.\n${resultText(created)}`,
+		);
+	}
 	if (created.code !== 0) throw new Error(resultText(created) || "Could not open the pull request.");
 	const url = created.out
 		.trim()

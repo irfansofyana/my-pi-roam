@@ -24,7 +24,7 @@ import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { makeWorkspace, RequestOutcomeOf, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { AgentKind, SessionControl, SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import type { Attachment, BoardId, Card } from "./contract.ts";
+import type { Attachment, BoardId, Card, Publish } from "./contract.ts";
 import {
 	baseBranch,
 	baseCommitOf,
@@ -41,21 +41,26 @@ import {
 	slug,
 	worktreePath,
 } from "./git.ts";
+import { takenBack } from "./offers-server.ts";
 import { kanbanPlugin } from "./plugin.ts";
 import {
 	filesSaid,
 	holdsSlot,
 	letGo,
 	orderAtEnd,
+	REST_MS,
 	roomForComments,
 	stageOf,
 	stewardBrief,
 	stewardNeeds,
+	turnEndedOf,
 	unfinishedBlockers,
 } from "./rules.ts";
 import { changeCard, KanbanStore, type Store, type StoredBoard, type StoredCard } from "./store.ts";
 
 const POLL_MS = (): number => Number(process.env.KANBAN_POLL_MS || 1_500);
+
+const restMs = (): number => Number(process.env.KANBAN_REST_MS || REST_MS);
 
 /** Runs git/commands on the board's machine without a shell for structured git arguments. */
 export async function runOn(
@@ -289,7 +294,16 @@ async function advanceStart(
 			}
 			// The new session has the work: the ones before it leave the lists of open sessions, and stay in Archive.
 			for (const old of card.oldSessions ?? []) if (old !== card.session) await archiveSession(old, ctx);
-			await next({ progress: "Running", progressAt: Date.now() as never, problem: null, oldSessions: [] }, null);
+			await next(
+				{
+					progress: "Running",
+					progressAt: Date.now() as never,
+					problem: null,
+					turnEnded: undefined,
+					oldSessions: [],
+				},
+				null,
+			);
 		}
 	} catch (error) {
 		if (error instanceof JobEnded) return;
@@ -435,15 +449,17 @@ async function moveSession(
 /**
  * Lands a card as its board says: the base moved locally (and pushed), or a pull request opened. Every way a card lands
  * — a review's answer, the board's Land, the agent's `land` tool — comes through here, so none skips the checks or the
- * board's choice of publishing.
+ * board's choice of publishing — or `publish`, what the person landing this one chose instead.
  */
 export async function landCard(
 	things: Reference<typeof Things>,
 	keep: MachineKeep,
-	board: StoredBoard,
+	on: StoredBoard,
 	row: StoredCard,
+	publish: Publish | undefined,
 	ctx: Ctx<PiRoamPrincipal>,
 ): Promise<Card> {
+	const board = publish === undefined ? on : { ...on, config: { ...on.config, publish } };
 	// The board's Land and a review's answer may come together: the card lands once.
 	if (landing.has(row.card)) throw invalid("args", "kanban: this card is being landed already");
 	landing.add(row.card);
@@ -456,6 +472,11 @@ export async function landCard(
 
 /** The cards being landed now. */
 const landing = new Set<string>();
+
+/** Whether `card` is being landed now: what is said on it meanwhile must not put it back to work. */
+export function isLanding(card: Card["id"]): boolean {
+	return landing.has(card);
+}
 
 /** `card` with what landing it changed: whatever else was written on it while it landed stays. */
 export function withLanding(card: Card, landed: Card): Card {
@@ -571,6 +592,14 @@ async function tick(
 		launch(review.card, (things, ctx) => followReview(store, things, keep, review, ctx));
 	}
 	for (const board of boards) {
+		// Before the queue is filled: a card whose agent stopped gives its place to the next one.
+		try {
+			await followAgents(store, things, board, ctx);
+		} catch {
+			// What the sessions say is read again at the next pass.
+		}
+	}
+	for (const board of boards) {
 		// A steward that cannot be woken must never stall the boards' own work: the queue behind it still runs.
 		try {
 			await advanceSteward(store, things, board, ctx);
@@ -627,9 +656,48 @@ async function tick(
 	}
 }
 
+/** Writes on each of a board's cards whether its agent ended its turn, as the card's session reports it now. */
+async function followAgents(
+	store: Store,
+	things: Reference<typeof Things>,
+	board: StoredBoard,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<void> {
+	const cards = (await store.cardsNow({ board: board.board }, ctx)).filter(
+		(card) =>
+			card.turnEnded !== undefined ||
+			(card.session !== null && !card.archived && stageOf(board.statuses, card.status) === "working"),
+	);
+	const rows = cards.flatMap((card) => (card.session === null ? [] : [card.session as never]));
+	const facts = new Map(
+		(rows.length === 0 ? [] : await things.factsOf({ rows }, ctx)).map((each) => [each.row as string, each]),
+	);
+	for (const { id, session } of cards) {
+		await changeCard(
+			store,
+			{ board: board.board, card: id },
+			(card) => {
+				// Another session since the facts were read: they say nothing of it.
+				if (card.session !== session) return undefined;
+				const ended = turnEndedOf(
+					card,
+					board.statuses,
+					session === null ? undefined : facts.get(session),
+					Date.now(),
+					restMs(),
+				);
+				const same =
+					ended?.failed === card.turnEnded?.failed && (ended === undefined) === (card.turnEnded === undefined);
+				return same ? undefined : { ...card, turnEnded: ended, updatedAt: Date.now() as never };
+			},
+			ctx,
+		);
+	}
+}
+
 /**
- * Wakes a board's steward when its cards need one: a failure, a silenced agent, work to land. At most once every five
- * minutes, in a session of the board's own, told what needs doing and holding the board's tools.
+ * Wakes a board's steward when its cards need one: a failure, an agent that stopped or went silent, work to land. At
+ * most once every five minutes, in a session of the board's own, told what needs doing and holding the board's tools.
  */
 async function advanceSteward(
 	store: Store,
@@ -645,7 +713,7 @@ async function advanceSteward(
 	const needs = stewardNeeds(cards, board.statuses, at);
 	// Work only a person may land is no reason to wake it: there would be nothing it could do.
 	const toLand = board.config.agentsLand ? needs.review.length : 0;
-	if (needs.failed.length + needs.quiet.length + toLand === 0) return;
+	if (needs.failed.length + needs.stopped.length + needs.quiet.length + toLand === 0) return;
 	let session: ReturnType<typeof sessionOf> | null =
 		board.steward === undefined || board.steward === "" ? null : sessionOf(board.steward as never);
 	if (session === null) {
@@ -706,18 +774,24 @@ async function followReview(
 	ctx: Ctx<PiRoamPrincipal>,
 ): Promise<void> {
 	const at = { board: review.board, card: review.card };
-	const settled = () => store.removeReview(at, ctx);
+	const settled = () => store.removeReview({ ...at, request: review.request }, ctx);
 	const row = await store.card(at, ctx);
 	const board = await store.board({ board: review.board }, ctx);
 	const waits = (card: Card) => board !== null && !card.archived && stageOf(board.statuses, card.status) === "review";
-	// A card that left Review was settled by moving it: the request no longer asks anything, so its row goes.
+	// A card that left Review was settled by moving it: the request is taken back, or its session would go on saying it
+	// needs a person. The row stays until it is, so a machine that is away is asked again.
 	if (row === null || board === null || !waits(row.body)) {
-		await settled();
+		// A stopped card's agent is its last session, which asked.
+		const asked = row?.body.session ?? row?.body.oldSessions?.at(-1) ?? null;
+		if (await takenBack(asked, review.request as never, ctx)) await settled();
 		return;
 	}
 	const ref = await ctx.get(RequestOutcomeOf, { request: review.request as never });
 	const outcome = await until(ref.outcome, () => true, ctx);
 	if (outcome.kind === "open") return;
+	// Sent back by a comment and offered anew since this pass began: the answer is to the offer before.
+	const current = (await store.reviews({}, ctx)).some((each) => each.request === review.request);
+	if (!current) return;
 	/** Writes `problem` on the card where it is. */
 	const says = (problem: string) =>
 		changeCard(
@@ -746,6 +820,7 @@ async function followReview(
 							status: working.id,
 							order: orderAtEnd(others, working.id),
 							problem,
+							turnEnded: undefined,
 							progress: "",
 							// A card sent back is working again: its quiet timer starts now, so a silent agent is noticed.
 							progressAt: now,
@@ -768,10 +843,10 @@ async function followReview(
 	} else if (outcome.kind === "closed") {
 		await sendBack("The review request closed; carry on and offer the card again.");
 	} else if (outcome.kind === "resolved") {
-		const answer = outcome.result as { land: true } | { land: false; text: string };
+		const answer = outcome.result as { land: true; publish?: Publish } | { land: false; text: string };
 		if (answer.land) {
 			try {
-				const landed = await landCard(things, keep, board, row, ctx);
+				const landed = await landCard(things, keep, board, row, answer.publish, ctx);
 				await changeCard(store, at, (card) => withLanding(card, landed), ctx);
 			} catch (error) {
 				await says(errorWords(error));

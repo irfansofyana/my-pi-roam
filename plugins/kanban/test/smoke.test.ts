@@ -20,6 +20,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { RequestOutcomeOf } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind, SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	agentAsks,
@@ -41,6 +42,7 @@ let repo: string;
 
 before(async () => {
 	process.env.KANBAN_POLL_MS = String(POLL);
+	process.env.KANBAN_REST_MS = "500";
 	repo = await mkdtemp(join(tmpdir(), "kanban-smoke-"));
 	execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
 	execFileSync("git", ["config", "user.email", "smoke@example.com"], { cwd: repo });
@@ -112,6 +114,9 @@ it("starts a card in a worktree and session of its own, shows its changes and la
 	await ref.configure!({ agentsLand: true }, context);
 	await assert.rejects(asAgent.land!({ card: card.id }, context), /only a card in Review/);
 	await ref.move!({ card: card.id, status: "review" }, context);
+	// How this one lands is a person's to choose: a pull request here, which needs the remote this repository lacks.
+	await assert.rejects(asAgent.land!({ card: card.id, publish: "pr" }, context), /only a person chooses/);
+	await assert.rejects(ref.land!({ card: card.id, publish: "pr" }, context), /origin/);
 	const landed = await asAgent.land!({ card: card.id }, context);
 	assert.equal(landed.status, "done");
 	assert.equal(landed.worktree, "");
@@ -213,6 +218,26 @@ it("lands a card, or sends it back with the words, as its review was answered", 
 	assert.deepEqual(await ref.reviews!({}, context), []);
 });
 
+/** Why `request` closed, waiting for it; what it is instead when it does not close. */
+async function settledAs(request: Awaited<ReturnType<typeof agentAsks>>): Promise<string> {
+	const read = () =>
+		t.host.root(async (root) => {
+			const ref = await root.get(RequestOutcomeOf, { request });
+			try {
+				const outcome = await until(ref.outcome, () => true, root);
+				return outcome.kind === "closed" ? outcome.why : outcome.kind;
+			} finally {
+				ref.release();
+			}
+		}, context);
+	let now = await read();
+	for (let tries = 0; now === "open" && tries < 100; tries += 1) {
+		await new Promise((done) => setTimeout(done, 100));
+		now = await read();
+	}
+	return now;
+}
+
 // A session takes its assignment only once its worker runs, and Pi Roam starts workers with flags of its own Node.
 const NO_WORKERS =
 	Number(process.versions.node.split(".")[0]) < 26 ? "agent workers need Node 26, as Pi Roam installs it" : false;
@@ -263,7 +288,11 @@ it(
 		const first = (await running()).session!;
 
 		// A person's comment reaches the agent, which answers it: the send was refused, unseen, while it was the person's.
-		const provider = await testModelProvider(t, { workspace: project, by: ann, script: ["Heard you."] }, context);
+		const provider = await testModelProvider(
+			t,
+			{ workspace: project, by: ann, script: ["Heard you.", "Changing it."] },
+			context,
+		);
 		await t.host.root(async (root) => {
 			const workspace = first as never;
 			const list = await root.get(ThingsList, { workspace, kind: AgentKind.name, from: "" });
@@ -292,6 +321,44 @@ it(
 		}
 		assert.equal(answers[0]?.text, "Heard you.");
 		assert.equal(answers[0]?.author?.kind, "person");
+
+		// It answered and called no `ready`: nobody works on the card now, and the card says so.
+		const rested = await until(
+			ref.cards!,
+			(cards) => cards.some((card) => card.id === id && card.turnEnded !== undefined),
+			context,
+		);
+		const resting = rested.find((card) => card.id === id)!;
+		assert.deepEqual([resting.status, resting.turnEnded?.failed], ["working", undefined]);
+
+		// A plain comment on the work it offered puts the card back in work, and the offer is off the board's reviews.
+		const input = { board: board as BoardId, card: id, number: 1, title: "Restarted", summary: "Did it.", tests: "" };
+		const request = await agentAsks(t.host, first, Review, { input, why: "A test." }, context);
+		await t.host.root(async (root) => {
+			const cards = await root.get(KanbanStore, {});
+			const at = { board: board as BoardId, card: id };
+			await changeCard(cards, at, (now) => ({ ...now, status: "review", turnEnded: undefined }), root);
+			await cards.addReview({ ...at, request, summary: "Did it.", tests: "" }, root);
+		}, context);
+		assert.equal((await ref.reviews!({}, context)).length, 1);
+		const back = await ref.comment!({ card: id, text: "One more thing" }, context);
+		assert.deepEqual([back.status, back.session, back.problem], ["working", first, null]);
+		assert.deepEqual(await ref.reviews!({}, context), []);
+		assert.equal(await settledAs(request), "withdrawn", "nobody is asked about work that is being changed");
+
+		// Moved out of Review by hand, its request unanswered: the session no longer waits for a person.
+		const moved = await agentAsks(t.host, first, Review, { input, why: "Again." }, context);
+		await t.host.root(async (root) => {
+			const cards = await root.get(KanbanStore, {});
+			const at = { board: board as BoardId, card: id };
+			await changeCard(cards, at, (now) => ({ ...now, status: "review", turnEnded: undefined }), root);
+			await cards.addReview({ ...at, request: moved, summary: "Did it.", tests: "" }, root);
+		}, context);
+		await new Promise((done) => setTimeout(done, POLL * 4));
+		assert.equal((await ref.reviews!({}, context)).length, 1, "a card in Review keeps its request open");
+		await ref.move!({ card: id, status: "done" }, context);
+		assert.equal(await settledAs(moved), "withdrawn");
+		await ref.move!({ card: id, status: "working" }, context);
 
 		const stopped = await ref.stop!({ card: id }, context);
 		assert.deepEqual(stopped.oldSessions, [first]);

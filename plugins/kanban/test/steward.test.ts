@@ -5,7 +5,19 @@ import { describe, it } from "node:test";
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { type Card, FIRST_STATUSES } from "../contract.ts";
-import { isIdle, isQuiet, QUIET_MS, stewardBrief, stewardNeeds } from "../rules.ts";
+import {
+	hasStopped,
+	holdsSlot,
+	isIdle,
+	isQuiet,
+	isRunning,
+	QUIET_MS,
+	REST_MS,
+	stewardBrief,
+	stewardNeeds,
+	turnEndedOf,
+	wokenBy,
+} from "../rules.ts";
 
 const NOW = 1_800_000_000_000;
 
@@ -56,6 +68,14 @@ describe("the steward's brief", () => {
 				}),
 				card({ id: "c3", number: 3, title: "Ready to land", status: "review" }),
 				card({ id: "c4", number: 4, title: "Just started", status: "backlog" }),
+				card({
+					id: "c5",
+					number: 5,
+					title: "Gave up",
+					status: "working",
+					session: ids.session("agent"),
+					turnEnded: { at: NOW as EpochMs },
+				}),
 			],
 			NOW,
 			true,
@@ -63,6 +83,7 @@ describe("the steward's brief", () => {
 		assert.match(brief, /Board 42 needs you\./);
 		assert.match(brief, /Failed: .*\n- #1 Broke the build \(c1\) — git failed/);
 		assert.match(brief, /Quiet: .*\n- #2 Went silent \(c2\)/);
+		assert.match(brief, /Stopped: .*\n- #5 Gave up \(c5\)/);
 		assert.match(brief, /To review: .*\n- #3 Ready to land \(c3\)/);
 		assert.doesNotMatch(brief, /Just started/, "a calm card is not in the brief");
 		assert.match(brief, /`start`, `land`, `comment`/);
@@ -93,5 +114,55 @@ describe("quiet and idle cards", () => {
 		assert.equal(isQuiet(stopped, FIRST_STATUSES, NOW), false);
 		assert.equal(isIdle(stopped, FIRST_STATUSES), true);
 		assert.equal(isIdle(card({ id: "c1", status: "backlog" }), FIRST_STATUSES), false);
+	});
+});
+
+describe("a card whose agent ended its turn", () => {
+	const working = card({
+		id: "c1",
+		status: "working",
+		session: ids.session("agent"),
+		progress: "Running",
+		progressAt: (NOW - 60_000) as EpochMs,
+	});
+	const facts = (attention: "failed" | "needs-you" | "none" | "working", ago = 60_000, reason?: string) => ({
+		touchedAt: NOW - ago,
+		attention,
+		summary: { reason },
+	});
+	const ended = (of: Card, said: ReturnType<typeof facts> | undefined) =>
+		turnEndedOf(of, FIRST_STATUSES, said, NOW)?.failed ?? turnEndedOf(of, FIRST_STATUSES, said, NOW);
+
+	it("is stopped once its session has been at rest a moment, not while it runs", () => {
+		assert.deepEqual(ended(working, facts("none")), { at: NOW - 60_000 });
+		assert.equal(ended(working, facts("working")), undefined);
+		assert.equal(ended(working, facts("none", REST_MS / 2)), undefined, "a run may be about to start");
+		assert.equal(ended(working, facts("failed", 60_000, "no model")), "no model");
+		const answered = (ago: number) => ({ ...facts("none"), summary: { reason: undefined, answeredAt: NOW - ago } });
+		assert.equal(ended(working, answered(REST_MS / 2)), undefined, "it answered just now, after a long run");
+		assert.deepEqual(ended(working, answered(30_000)), { at: NOW - 30_000 }, "since its answer");
+	});
+
+	it("is left as it was when its session says nothing, and forgets it out of work", () => {
+		const stopped = { ...working, turnEnded: { at: NOW as EpochMs } };
+		assert.deepEqual(ended(stopped, undefined), { at: NOW });
+		assert.equal(ended({ ...stopped, status: "review" }, facts("none")), undefined);
+	});
+
+	it("counts as no agent at work, so its place is free", () => {
+		assert.deepEqual([isRunning(working, FIRST_STATUSES), holdsSlot(working, FIRST_STATUSES)], [true, true]);
+		const stopped = { ...working, turnEnded: { at: NOW as EpochMs } };
+		assert.equal(hasStopped(stopped, FIRST_STATUSES), true);
+		assert.deepEqual([isRunning(stopped, FIRST_STATUSES), holdsSlot(stopped, FIRST_STATUSES)], [false, false]);
+	});
+
+	it("is back in work once its agent took a comment, from Review or a pull request, not once landed", () => {
+		const status = (of: Card) => wokenBy(of, [of], FIRST_STATUSES, NOW as EpochMs).status;
+		assert.equal(status({ ...working, status: "review" }), "working");
+		assert.equal(status({ ...working, status: "done", worktree: "/tmp/w" }), "working");
+		assert.equal(status({ ...working, status: "done" }), "done");
+		assert.equal(status({ ...working, status: "review", session: null }), "review", "nobody to work on it");
+		const stopped = { ...working, turnEnded: { at: NOW as EpochMs } };
+		assert.equal(wokenBy(stopped, [stopped], FIRST_STATUSES, NOW as EpochMs).turnEnded, undefined);
 	});
 });

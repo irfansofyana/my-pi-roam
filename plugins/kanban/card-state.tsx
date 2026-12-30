@@ -5,7 +5,7 @@ import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import styles from "./board.module.css";
 import type { Card, Status } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { cardNumbers, isIdle, isQuiet, stageOf, unfinishedBlockers } from "./rules.ts";
+import { cardNumbers, hasStopped, isIdle, isQuiet, stageOf, unfinishedBlockers } from "./rules.ts";
 
 /** How loud a card's line is: a failure, something to look at, work going on, a good end, or nothing to act on. */
 export type Tone = "negative" | "warning" | "live" | "positive" | "neutral";
@@ -40,6 +40,12 @@ export function lineOf(
 	}
 	const blockers = stage === "done" ? [] : unfinishedBlockers(card, cards, statuses);
 	if (blockers.length > 0) return { tone: "warning", text: t("blocked", cardNumbers(blockers)) };
+	if (card.turnEnded !== undefined && hasStopped(card, statuses)) {
+		const { at, failed } = card.turnEnded;
+		return failed === undefined
+			? { tone: "warning", text: t("stoppedFor", agoOf(at, now, t)) }
+			: { tone: "negative", text: t("stoppedFailed", failed) };
+	}
 	if (isQuiet(card, statuses, now) && card.progressAt !== null) {
 		return { tone: "warning", text: t("quietFor", agoOf(card.progressAt, now, t)) };
 	}
@@ -55,9 +61,17 @@ export function lineOf(
 		return { tone: "live", text: card.progress === "" ? t("working") : card.progress };
 	}
 	if (stage === "done" && card.progress !== "") {
-		return { tone: "positive", text: card.progress.startsWith("PR ") ? t("prOpened") : card.progress };
+		const request = requestOf(card);
+		if (request === undefined) return { tone: "positive", text: card.progress };
+		return { tone: "positive", text: request.merge ? t("mrOpened") : t("prOpened") };
 	}
 	return undefined;
+}
+
+/** The pull request `card` landed as, or on GitLab the merge request (`merge`); undefined for none. */
+export function requestOf(card: Card): { readonly url: string; readonly merge: boolean } | undefined {
+	const url = /^PR (https?:\/\/\S+)$/.exec(card.progress)?.[1];
+	return url === undefined ? undefined : { url, merge: url.includes("/merge_requests/") };
 }
 
 /** Each step of a start in the reader's words. */

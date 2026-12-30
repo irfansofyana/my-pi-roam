@@ -3,46 +3,68 @@
 // them.
 
 import { Button, ButtonLink, Heading, IconButton, Text } from "@earendil-works/elanor-react";
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	AddIcon,
 	CloseIcon,
 	ErrorLine,
 	type RouteShape,
+	SettingsIcon,
 	SheetFrame,
 	type ThingViewProps,
 	useAction,
 	useLinks,
 	useMessages,
+	usePageSlot,
 	useSheet,
 	useThings,
 } from "@earendil-works/pi-roam/v1/web";
-import { type DragEvent, type KeyboardEvent, useState } from "react";
+import { type DragEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import styles from "./board.module.css";
-import { agoOf, lineOf, StateLine } from "./card-state.tsx";
+import { BoardSwitch } from "./board-switch.tsx";
+import { agoOf, lineOf, requestOf, StateLine } from "./card-state.tsx";
+import { type Changes, ChangesPage, ChangesSummary, type Note, useChanges } from "./changes.tsx";
 import { CommentBox } from "./comment-box.tsx";
-import { type Author, BoardKind, type Card, type CardChange, type NewCard, type Status } from "./contract.ts";
+import {
+	type Author,
+	type BoardId,
+	BoardKind,
+	type Card,
+	type CardChange,
+	type NewCard,
+	type Status,
+} from "./contract.ts";
 import { FileRow, OwnFiles, useCardFiles } from "./files.tsx";
+import { LandingField, useLandingChoice } from "./land-choice.tsx";
+import { IN_CODING } from "./links.ts";
 import { messages } from "./messages.ts";
+import { LastBoard } from "./places.ts";
+import { PanelWidth, Splitter, useWidth } from "./resize.tsx";
 import { ReviewAnswer, useReviews } from "./review.tsx";
-import { cardNumbers, isIdle, stageOf, stewardNeeds, unfinishedBlockers } from "./rules.ts";
+import { cardNumbers, comesBack, hasStopped, isIdle, stageOf, stewardNeeds, unfinishedBlockers } from "./rules.ts";
+import { BoardSettingsSheet, settingsSheet } from "./settings.tsx";
 import { useNow } from "./use-now.ts";
 
 /** What the board view reads: its columns and cards, in the hold's first answer. */
 export const BOARD_READ = ["statuses", "cards"] as const;
 
-/** The board view's piece of the address: no card, or one card panel open. */
-export type BoardMode = { readonly card: string | null };
+/** The board view's piece of the address: no card, one card's panel open, or that card's changes over the board. */
+export type BoardMode = { readonly card: string | null; readonly changes?: true };
 
-/** Parses `card/<id>` in the board's address; no segments means no card open. */
+/** Parses `card/<id>` and `card/<id>/changes` in the board's address; no segments means no card open. */
 export const BoardRoute: RouteShape<BoardMode> = {
 	parse: (segments) => {
 		if (segments.length === 0) return { value: { card: null }, inner: [] };
 		if (segments.length === 2 && segments[0] === "card" && segments[1] !== "") {
 			return { value: { card: segments[1]! }, inner: [] };
 		}
+		if (segments.length === 3 && segments[0] === "card" && segments[1] !== "" && segments[2] === "changes") {
+			return { value: { card: segments[1]!, changes: true }, inner: [] };
+		}
 		return undefined;
 	},
-	format: (mode) => (mode.card === null ? [] : ["card", mode.card]),
+	format: (mode) =>
+		mode.card === null ? [] : mode.changes === true ? ["card", mode.card, "changes"] : ["card", mode.card],
 };
 
 type BoardScreenProps = ThingViewProps<typeof BoardKind, typeof BOARD_READ, BoardMode>;
@@ -70,6 +92,9 @@ export function BoardScreen({ held, route, thing, workspace }: BoardScreenProps)
 	const action = useAction(write);
 	const boards = useThings(workspace, { kind: BoardKind });
 	const name = boards.kind === "ready" ? boards.rows.find((row) => row.thing === thing)?.name : undefined;
+	// The board "Kanban" opens again from outside any project.
+	const [, setLast] = usePageSlot(LastBoard);
+	useEffect(() => setLast({ workspace, board: thing }), [setLast, workspace, thing]);
 	const [showArchived, setShowArchived] = useState(false);
 	const [filter, setFilter] = useState("");
 	const [adding, setAdding] = useState(false);
@@ -78,15 +103,31 @@ export function BoardScreen({ held, route, thing, workspace }: BoardScreenProps)
 	const [refusal, setRefusal] = useState<string | undefined>(undefined);
 	const selected = route.value.card ?? undefined;
 	const selectedCard = selected === undefined ? undefined : cards.find((card) => card.id === selected);
+	const changes = useChanges(selectedCard, read);
+	// The notes on each card's changes, kept while the board is open: they are written on one page and wait in another.
+	const [notes, setNotes] = useState<Readonly<Record<string, readonly Note[]>>>({});
+	const openId = selectedCard?.id;
+	useEffect(() => {
+		// The columns narrow as the card opens: its tile stays in sight beside it.
+		if (openId === undefined) return;
+		const tile = document.querySelector(`[data-kanban-card="${CSS.escape(openId)}"]`);
+		tile?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+	}, [openId]);
+	const [answerBox, setAnswerBox] = useState<HTMLElement | null>(null);
+	// What is being written on each card, the same in its panel and beside its changes.
+	const [comments, setComments] = useState<Readonly<Record<string, string>>>({});
+	const [startAt, setStartAt] = useState<string | undefined>(undefined);
+	const reading = selectedCard !== undefined && route.value.changes === true && read !== undefined;
 	const active = cards.filter((card) => !card.archived);
 	const visible = (showArchived ? cards : active).filter((card) => matches(card, filter));
 	const backlog = statuses.find((status) => status.stage === "backlog")?.id;
 	// The clock ticks, so a card that goes quiet redraws without any data change.
 	const now = useNow();
-	// What needs a person, computed and never stored: a failure, a silenced agent, a card waiting to be landed.
+	// What needs a person, computed and never stored: a failure, an agent that stopped or went silent, a card to land.
 	const needs = stewardNeeds(cards, statuses, now);
 	const groups = [
 		{ key: "failed", tone: "negative", label: t("todoFailed", needs.failed.length), list: needs.failed },
+		{ key: "stopped", tone: "warning", label: t("todoStopped", needs.stopped.length), list: needs.stopped },
 		{ key: "quiet", tone: "warning", label: t("todoQuiet", needs.quiet.length), list: needs.quiet },
 		{ key: "review", tone: "warning", label: t("todoReview", needs.review.length), list: needs.review },
 	].filter((group) => group.list.length > 0);
@@ -117,12 +158,42 @@ export function BoardScreen({ held, route, thing, workspace }: BoardScreenProps)
 		event.preventDefault();
 		route.go({ card: null });
 	};
-	return (
-		<div className={styles.board} data-kanban-board="">
+	const page = reading ? (
+		<div className={styles.board}>
+			<ChangesPage
+				card={selectedCard}
+				changes={changes}
+				answerBox={answerBox}
+				asks={asksOf(selectedCard, statuses) !== undefined}
+				key={selectedCard.id}
+				line={lineOf(selectedCard, cards, statuses, now, t)}
+				notes={notes[selectedCard.id] ?? NO_NOTES}
+				onClose={() => route.go({ card: selectedCard.id })}
+				onNotes={(next) => setNotes((all) => ({ ...all, [selectedCard.id]: next }))}
+				start={startAt}
+				write={write}
+			>
+				<OpenReview
+					boxRef={setAnswerBox}
+					card={selectedCard}
+					notes={notes[selectedCard.id] ?? NO_NOTES}
+					onNotes={(next) => setNotes((all) => ({ ...all, [selectedCard.id]: next }))}
+					onText={(text) => setComments((all) => ({ ...all, [selectedCard.id]: text }))}
+					read={read}
+					statuses={statuses}
+					text={comments[selectedCard.id] ?? ""}
+					write={write}
+				/>
+			</ChangesPage>
+		</div>
+	) : null;
+	// Behind the changes the board stays as it was: its scroll, a comment half written, the files that wait with it.
+	const behind = (
+		<div className={styles.board} data-kanban-board="" hidden={reading}>
 			<header className={styles.head}>
 				<div className={styles.headTitle}>
-					<Heading data-kanban-title="" level={2} size={4}>
-						{name ?? t("kindTitle")}
+					<Heading level={2} size={4}>
+						<BoardSwitch board={thing} name={name ?? t("kindTitle")} />
 					</Heading>
 					<Text className={styles.meta} data-kanban-summary="">
 						{t("boardSummary", active.length, statuses.length)}
@@ -162,8 +233,28 @@ export function BoardScreen({ held, route, thing, workspace }: BoardScreenProps)
 							{t("newCard")}
 						</Button>
 					)}
+					{held.can.settings === undefined ? null : (
+						<IconButton
+							aria-label={t("boardSettings")}
+							data-kanban-board-settings=""
+							density="compact"
+							hierarchy="tertiary"
+							onClick={() => sheet.open(settingsSheet(thing))}
+							title={t("boardSettings")}
+						>
+							<SettingsIcon />
+						</IconButton>
+					)}
 				</div>
 			</header>
+			{sheet.isOpen(settingsSheet(thing)) ? (
+				<BoardSettingsSheet
+					board={thing}
+					name={name ?? t("kindTitle")}
+					onClose={sheet.close}
+					workspace={workspace}
+				/>
+			) : null}
 			{groups.length === 0 ? null : (
 				<section aria-label={t("needsYou")} className={styles.todo} data-kanban-todo="">
 					{groups.map((group) => (
@@ -302,18 +393,96 @@ export function BoardScreen({ held, route, thing, workspace }: BoardScreenProps)
 				</div>
 				{selectedCard === undefined ? null : (
 					<CardDetail
+						board={thing}
 						card={selectedCard}
 						cards={cards}
 						key={selectedCard.id}
 						onClose={() => route.go({ card: null })}
+						changes={changes}
+						comment={comments[selectedCard.id] ?? ""}
+						notes={notes[selectedCard.id] ?? NO_NOTES}
+						onComment={(text) => setComments((all) => ({ ...all, [selectedCard.id]: text }))}
+						onNotes={(next) => setNotes((all) => ({ ...all, [selectedCard.id]: next }))}
+						onChanges={(path) => {
+							setStartAt(path);
+							route.go({ card: selectedCard.id, changes: true });
+						}}
 						read={read}
 						statuses={statuses}
+						workspace={workspace}
 						write={write}
 					/>
 				)}
 			</div>
 		</div>
 	);
+	return (
+		<>
+			{page}
+			{behind}
+		</>
+	);
+}
+
+const NO_NOTES: readonly Note[] = [];
+
+/** The open review of `card`, answered where its changes end. */
+function OpenReview({
+	card,
+	read,
+	statuses,
+	write,
+	boxRef,
+	...box
+}: {
+	readonly card: Card;
+	readonly read: ReadAccess;
+	readonly statuses: readonly Status[];
+	readonly write: WriteAccess | undefined;
+	readonly boxRef: (box: HTMLElement | null) => void;
+	readonly text: string;
+	readonly onText: (text: string) => void;
+	readonly notes: readonly Note[];
+	readonly onNotes: (notes: readonly Note[]) => void;
+}) {
+	const waits = stageOf(statuses, card.status) === "review" && !card.archived;
+	const asks = asksOf(card, statuses);
+	const review = useReviews(waits ? read : undefined, waits ? [card] : [])?.find((row) => row.card === card.id);
+	return !waits || review === undefined ? null : (
+		<div className={styles.reviewBox} data-kanban-changes-review="">
+			<ReviewHead />
+			<ReviewAnswer landOnly={write !== undefined && asks !== undefined} otherwise={null} request={review.request} />
+			{write === undefined || asks === undefined ? null : (
+				<>
+					<Or />
+					<div className={styles.answerBox} ref={boxRef}>
+						<CommentBox asks={asks} card={card} write={write} {...box} />
+					</div>
+				</>
+			)}
+		</div>
+	);
+}
+
+/** The top of a review: that the card waits for the person. */
+function ReviewHead() {
+	const { t } = useMessages(messages);
+	return (
+		<div className={styles.reviewHead} data-kanban-card-job="">
+			<StateLine line={{ tone: "warning", text: t("waitsForYou") }} />
+		</div>
+	);
+}
+
+/** Between the two answers to a review. */
+function Or() {
+	const { t } = useMessages(messages);
+	return <div className={styles.or}>{t("or")}</div>;
+}
+
+/** The column a comment puts `card` back in; undefined where it stays. */
+function asksOf(card: Card, statuses: readonly Status[]): string | undefined {
+	return comesBack(card, statuses) ? statuses.find((status) => status.stage === "working")?.name : undefined;
 }
 
 /** What an empty column is for, by its stage. */
@@ -330,6 +499,12 @@ function matches(card: Card, filter: string): boolean {
 	return words === "" || `#${card.number} ${card.title} ${card.labels.join(" ")}`.toLowerCase().includes(words);
 }
 
+/** What pressing start on `card` does, in the button's words: `first` for one that has not failed or stopped. */
+function startWord(card: Card, statuses: readonly Status[], first: "start" | "startShort") {
+	if (card.problem !== null) return "retry" as const;
+	return hasStopped(card, statuses) ? ("goOn" as const) : first;
+}
+
 /** Whether Start (or Retry) would do something: an agent's card that waits, stopped or failed, with nothing under way. */
 function startable(card: Card, cards: readonly Card[], statuses: readonly Status[]): boolean {
 	const stage = stageOf(statuses, card.status);
@@ -338,7 +513,8 @@ function startable(card: Card, cards: readonly Card[], statuses: readonly Status
 		card.job === null &&
 		!card.archived &&
 		!card.autoStart &&
-		(stage === "backlog" || (stage === "working" && (card.problem !== null || isIdle(card, statuses)))) &&
+		(stage === "backlog" ||
+			(stage === "working" && (card.problem !== null || isIdle(card, statuses) || hasStopped(card, statuses)))) &&
 		unfinishedBlockers(card, cards, statuses).length === 0
 	);
 }
@@ -407,13 +583,13 @@ function CardTile({
 			</button>
 			{onStart === undefined ? null : (
 				<button
-					aria-label={`${card.problem === null ? t("start") : t("retry")}: #${card.number}`}
+					aria-label={`${t(startWord(card, statuses, "start"))}: #${card.number}`}
 					className={styles.cardStart}
 					data-kanban-tile-start={card.id}
 					onClick={onStart}
 					type="button"
 				>
-					{card.problem === null ? t("startShort") : t("retry")}
+					{t(startWord(card, statuses, "startShort"))}
 				</button>
 			)}
 		</div>
@@ -631,13 +807,30 @@ function NewCardForm({
 
 /** One card's state, actions, description, work and comments, over the columns' end. */
 function CardDetail({
+	board,
 	card,
 	cards,
 	read,
 	statuses,
+	workspace,
 	write,
+	changes,
+	comment,
+	onComment,
+	notes,
+	onNotes,
+	onChanges,
 	onClose,
 }: {
+	readonly comment: string;
+	readonly onComment: (text: string) => void;
+	readonly onNotes: (notes: readonly Note[]) => void;
+	readonly changes: Changes;
+	/** The notes on the changes that wait to be sent. */
+	readonly notes: readonly Note[];
+	readonly onChanges: (path?: string) => void;
+	readonly board: BoardId;
+	readonly workspace: WorkspaceId;
 	readonly card: Card;
 	readonly cards: readonly Card[];
 	readonly read: ReadAccess | undefined;
@@ -648,12 +841,14 @@ function CardDetail({
 	const { t } = useMessages(messages);
 	const action = useAction(write);
 	const [draft, setDraft] = useState<CardDraft | undefined>(undefined);
-	const [comment, setComment] = useState("");
 	const files = useCardFiles(card, read);
 	const [localError, setLocalError] = useState<string | undefined>(undefined);
 	const links = useLinks();
 	// The panel's quiet line also follows the clock, not only the data.
 	const now = useNow();
+	const landing = useLandingChoice(workspace, board);
+	const frame = useRef<HTMLDivElement>(null);
+	const width = useWidth(PanelWidth, frame);
 	const blockers = unfinishedBlockers(card, cards, statuses);
 	const dependencyNumbers = card.blockedBy
 		.map((id) => cards.find((each) => each.id === id)?.number)
@@ -720,7 +915,8 @@ function CardDetail({
 	const land = async () => {
 		if (write === undefined) return;
 		setLocalError(undefined);
-		await action.run((ctx) => write.land({ card: card.id }, ctx));
+		const { publish } = landing;
+		await action.run((ctx) => write.land({ card: card.id, ...(publish === undefined ? {} : { publish }) }, ctx));
 	};
 	const column = statuses.find((status) => status.id === card.status);
 	const stage = stageOf(statuses, card.status);
@@ -730,284 +926,336 @@ function CardDetail({
 	const review = inReview ? reviews?.find((row) => row.card === card.id) : undefined;
 	// A landing that failed settled its request: the work still waits, so the panel offers to land it again itself.
 	const landAgain = inReview && reviews !== undefined && review === undefined && card.worktree !== "";
-	const pull = /^PR (https?:\/\/\S+)$/.exec(card.progress)?.[1];
+	const pull = requestOf(card);
+	// In Review the box is beside Land it, the two answers together. It never moves while something waits in it.
+	const asks = write === undefined ? undefined : asksOf(card, statuses);
+	const beside = inReview && asks !== undefined && !landAgain;
+	const [boxBeside, setBoxBeside] = useState(beside);
+	// The review says itself that the card waits; a failure keeps its own box above it.
+	const headed = inReview && card.problem === null && (review !== undefined || boxBeside);
+	const [drafting, setDrafting] = useState(false);
+	if (!drafting && boxBeside !== beside) setBoxBeside(beside);
+	const box =
+		write === undefined ? null : (
+			<CommentBox
+				asks={asks}
+				card={card}
+				notes={notes}
+				onDrafting={setDrafting}
+				onNotes={onNotes}
+				onOpenNote={onChanges}
+				onText={onComment}
+				text={comment}
+				write={write}
+			/>
+		);
+	const stopped = hasStopped(card, statuses);
 	return (
-		<aside className={styles.detail} data-kanban-card-panel={card.id}>
-			<header className={styles.detailHead}>
-				<div className={styles.detailTitle}>
-					<span className={styles.cardNumber}>
-						#{card.number} · {column?.name ?? card.status}
-					</span>
-					<Heading data-kanban-card-title="" level={3} size={5}>
-						{card.title}
-					</Heading>
-				</div>
-				<IconButton aria-label={t("close")} data-kanban-card-close="" onClick={onClose}>
-					<CloseIcon />
-				</IconButton>
-			</header>
-			<div className={styles.cardBody}>
-				{line === undefined ? null : (
-					<div className={styles.state} data-kanban-card-job="" data-tone={line.tone}>
-						{card.problem === null ? (
-							<StateLine line={line} />
-						) : (
-							<>
-								<StateLine line={{ tone: "negative", text: t("whyFailed") }} />
-								<pre className={styles.problem}>{card.problem}</pre>
-							</>
-						)}
-						{line.tone === "warning" && isQuietLine(card, statuses, now) && card.progressAt !== null ? (
-							<Text className={styles.meta} data-kanban-card-quiet="">
-								{t(
-									"quiet",
-									new Date(card.progressAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+		<div className={styles.detailFrame} ref={frame} style={width.style}>
+			<Splitter edge="start" label={t("resizePanel")} of={width} />
+			<aside className={styles.detail} data-kanban-card-panel={card.id}>
+				<header className={styles.detailHead}>
+					<div className={styles.detailTitle}>
+						<span className={styles.detailWhere} data-stage={stage}>
+							<span className={styles.cardNumber}>#{card.number}</span>
+							<span className={styles.stagePill}>
+								<span aria-hidden="true" className={styles.stageDot} />
+								{write === undefined ? (
+									<span>{column?.name ?? card.status}</span>
+								) : (
+									<select
+										aria-label={t("status")}
+										className={styles.columnPick}
+										data-kanban-card-status=""
+										disabled={action.pending}
+										onChange={(event) => void move(event.target.value)}
+										value={card.status}
+									>
+										{statuses.map((status) => (
+											<option key={status.id} value={status.id}>
+												{status.name}
+											</option>
+										))}
+									</select>
 								)}
-								{card.progress === "" ? "" : ` ${t("lastSaid", card.progress)}`}
-							</Text>
-						) : null}
-						{line.tone === "live" && card.progressAt !== null ? (
-							<Text className={styles.meta}>{agoOf(card.progressAt, now, t)}</Text>
+							</span>
+						</span>
+						<Heading data-kanban-card-title="" level={3} size={5}>
+							{card.title}
+						</Heading>
+						{card.labels.length > 0 ? (
+							<span className={styles.tags}>
+								{card.labels.map((label) => (
+									<span className={styles.tag} key={label}>
+										{label}
+									</span>
+								))}
+							</span>
 						) : null}
 					</div>
-				)}
-				{review === undefined ? null : (
-					<div className={styles.reviewBox} data-kanban-card-review={review.request}>
-						<ReviewAnswer
-							otherwise={<Text className={styles.meta}>{t("reviewElsewhere")}</Text>}
-							request={review.request}
-						/>
-					</div>
-				)}
-				<div className={styles.actions}>
-					{write !== undefined && startable(card, cards, statuses) ? (
-						<Button
-							data-kanban-start=""
-							density="compact"
-							hierarchy="primary"
-							onClick={() => void start()}
-							pending={action.pending}
-						>
-							{card.problem === null ? t("start") : t("retry")}
-						</Button>
-					) : null}
-					{write !== undefined && landAgain ? (
-						<Button
-							data-kanban-land=""
-							density="compact"
-							hierarchy="primary"
-							onClick={() => void land()}
-							pending={action.pending}
-						>
-							{card.problem === null ? t("landIt") : t("landAgain")}
-						</Button>
-					) : null}
-					{write !== undefined && (card.job !== null || (stage === "working" && card.session !== null)) ? (
-						<Button
-							data-kanban-stop=""
-							density="compact"
-							hierarchy="secondary"
-							onClick={() => void stop()}
-							pending={action.pending}
-						>
-							{t("stop")}
-						</Button>
-					) : null}
-					{write !== undefined && card.autoStart ? (
-						<Button
-							data-kanban-unqueue=""
-							density="compact"
-							hierarchy="secondary"
-							onClick={() => void stop()}
-							pending={action.pending}
-						>
-							{t("unqueue")}
-						</Button>
-					) : null}
-					{card.session === null ? null : (
-						<ButtonLink
-							data-kanban-open-session=""
-							density="compact"
-							hierarchy="secondary"
-							href={links.href({ kind: "workspace", workspace: card.session as never })}
-						>
-							{t("openSession")}
-						</ButtonLink>
-					)}
-					{pull === undefined ? null : (
-						<ButtonLink density="compact" hierarchy="secondary" href={pull} rel="noreferrer" target="_blank">
-							{t("openPull")}
-						</ButtonLink>
-					)}
-					{write === undefined || draft !== undefined ? null : (
-						<Button data-kanban-edit="" density="compact" hierarchy="tertiary" onClick={startEdit}>
-							{t("edit")}
-						</Button>
-					)}
-					{write === undefined ? null : (
-						<Button
-							data-kanban-archive=""
-							density="compact"
-							hierarchy="tertiary"
-							onClick={() => void archive()}
-							pending={action.pending}
-						>
-							{card.archived ? t("unarchive") : t("archive")}
-						</Button>
-					)}
-				</div>
-				<ErrorLine text={localError ?? action.error} />
-				{draft === undefined ? (
-					<Text
-						className={card.description.trim() === "" ? styles.meta : styles.description}
-						data-kanban-card-description=""
-					>
-						{card.description.trim() === "" ? t("noDescription") : card.description}
-					</Text>
-				) : (
-					<div className={styles.editForm}>
-						<label className={styles.field}>
-							<span>{t("title")}</span>
-							<input
-								data-kanban-edit-title=""
-								disabled={action.pending}
-								onChange={(event) => setDraft({ ...draft, title: event.target.value })}
-								type="text"
-								value={draft.title}
-							/>
-						</label>
-						<label className={styles.field}>
-							<span>{t("description")}</span>
-							<textarea
-								data-kanban-edit-description=""
-								disabled={action.pending}
-								rows={5}
-								onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-								value={draft.description}
-							/>
-						</label>
-						<label className={styles.field}>
-							<span>{t("labels")}</span>
-							<input
-								data-kanban-edit-labels=""
-								disabled={action.pending}
-								onChange={(event) => setDraft({ ...draft, labels: event.target.value })}
-								type="text"
-								value={draft.labels}
-							/>
-						</label>
-						<label className={styles.field}>
-							<span>{t("blockedBy")}</span>
-							<input
-								data-kanban-edit-blocked=""
-								disabled={action.pending}
-								onChange={(event) => setDraft({ ...draft, blockedBy: event.target.value })}
-								placeholder="#1, #2"
-								type="text"
-								value={draft.blockedBy}
-							/>
-						</label>
-						<div className={styles.actions}>
+					<IconButton aria-label={t("close")} data-kanban-card-close="" onClick={onClose}>
+						<CloseIcon />
+					</IconButton>
+				</header>
+				<div className={styles.cardBody}>
+					<div className={styles.actions}>
+						{write !== undefined && startable(card, cards, statuses) ? (
 							<Button
-								data-kanban-edit-save=""
-								disabled={action.pending}
+								data-kanban-start=""
+								density="compact"
 								hierarchy="primary"
-								onClick={() => void submitEdit()}
-								type="button"
+								onClick={() => void start()}
+								pending={action.pending}
 							>
-								{t("save")}
+								{t(startWord(card, statuses, "start"))}
 							</Button>
-							<Button
-								data-kanban-edit-cancel=""
-								disabled={action.pending}
-								hierarchy="tertiary"
-								onClick={() => setDraft(undefined)}
-								type="button"
+						) : null}
+						{card.session === null ? null : (
+							<ButtonLink
+								data-kanban-open-session=""
+								density="compact"
+								hierarchy="secondary"
+								href={links.href({ kind: "workspace", workspace: card.session as never }, IN_CODING)}
 							>
-								{t("cancel")}
+								{t("openSession")}
+							</ButtonLink>
+						)}
+						{write !== undefined &&
+						(card.job !== null || (stage === "working" && card.session !== null && !stopped)) ? (
+							<Button
+								data-kanban-stop=""
+								density="compact"
+								hierarchy="secondary"
+								onClick={() => void stop()}
+								pending={action.pending}
+							>
+								{t("stop")}
+							</Button>
+						) : null}
+						{write !== undefined && card.autoStart ? (
+							<Button
+								data-kanban-unqueue=""
+								density="compact"
+								hierarchy="secondary"
+								onClick={() => void stop()}
+								pending={action.pending}
+							>
+								{t("unqueue")}
+							</Button>
+						) : null}
+						{pull === undefined ? null : (
+							<ButtonLink
+								density="compact"
+								hierarchy="secondary"
+								href={pull.url}
+								rel="noreferrer"
+								target="_blank"
+							>
+								{pull.merge ? t("openMerge") : t("openPull")}
+							</ButtonLink>
+						)}
+						{write === undefined || draft !== undefined ? null : (
+							<Button data-kanban-edit="" density="compact" hierarchy="tertiary" onClick={startEdit}>
+								{t("edit")}
+							</Button>
+						)}
+						{write === undefined ? null : (
+							<Button
+								data-kanban-archive=""
+								density="compact"
+								hierarchy="tertiary"
+								onClick={() => void archive()}
+								pending={action.pending}
+							>
+								{card.archived ? t("unarchive") : t("archive")}
+							</Button>
+						)}
+					</div>
+					<ErrorLine text={localError ?? action.error} />
+					{line === undefined || headed ? null : (
+						<div className={styles.state} data-kanban-card-job="" data-tone={line.tone}>
+							{card.problem === null ? (
+								<StateLine line={line} />
+							) : (
+								<>
+									<StateLine line={{ tone: "negative", text: t("whyFailed") }} />
+									<pre className={styles.problem}>{card.problem}</pre>
+								</>
+							)}
+							{line.tone === "warning" && isQuietLine(card, statuses, now) && card.progressAt !== null ? (
+								<Text className={styles.meta} data-kanban-card-quiet="">
+									{t(
+										"quiet",
+										new Date(card.progressAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+									)}
+									{card.progress === "" ? "" : ` ${t("lastSaid", card.progress)}`}
+								</Text>
+							) : null}
+							{stopped ? <Text className={styles.meta}>{t("stoppedHint")}</Text> : null}
+							{line.tone === "live" && card.progressAt !== null ? (
+								<Text className={styles.meta}>{t("saidAt", agoOf(card.progressAt, now, t))}</Text>
+							) : null}
+						</div>
+					)}
+					{review === undefined && !boxBeside ? null : (
+						<div
+							className={styles.reviewBox}
+							data-bare={review === undefined && !headed ? "" : undefined}
+							data-kanban-card-review={review?.request ?? ""}
+						>
+							{headed ? <ReviewHead /> : null}
+							{review === undefined ? null : (
+								<ReviewAnswer
+									landOnly={asks !== undefined}
+									otherwise={<Text className={styles.meta}>{t("reviewElsewhere")}</Text>}
+									request={review.request}
+								/>
+							)}
+							{boxBeside ? (
+								<>
+									{review === undefined ? null : <Or />}
+									{box}
+								</>
+							) : null}
+						</div>
+					)}
+					{write !== undefined && landAgain ? (
+						<div className={styles.landRow}>
+							<LandingField choice={landing} disabled={action.pending} />
+							<Button
+								data-kanban-land=""
+								hierarchy="primary"
+								onClick={() => void land()}
+								pending={action.pending}
+							>
+								{card.problem !== null
+									? t("landAgain")
+									: landing.publish === "pr"
+										? t("landOpensPr")
+										: t("landIt")}
 							</Button>
 						</div>
-					</div>
-				)}
-				{card.labels.length > 0 ? (
-					<span className={styles.tags}>
-						{card.labels.map((label) => (
-							<span className={styles.tag} key={label}>
-								{label}
-							</span>
-						))}
-					</span>
-				) : null}
-				{dependencyNumbers.length > 0 ? (
-					<Text className={styles.depends} data-kanban-card-dependencies="">
-						{blockers.length > 0
-							? t("blocked", cardNumbers(blockers))
-							: t("dependsOn", dependencyNumbers.join(", "))}
-					</Text>
-				) : null}
-				{write === undefined ? null : (
-					<label className={styles.inlineField}>
-						<span>{t("status")}</span>
-						<select
-							data-kanban-card-status=""
-							disabled={action.pending}
-							onChange={(event) => void move(event.target.value)}
-							value={card.status}
+					) : null}
+					{draft === undefined ? (
+						<Text
+							className={card.description.trim() === "" ? styles.meta : styles.description}
+							data-kanban-card-description=""
 						>
-							{statuses.map((status) => (
-								<option key={status.id} value={status.id}>
-									{status.name}
-								</option>
-							))}
-						</select>
-					</label>
-				)}
-				{read === undefined || card.worktree === "" ? null : (
-					<ChangesSection
-						card={card}
-						onNotes={(text) => setComment((now) => (now === "" ? text : `${now}\n${text}`))}
-						read={read}
-					/>
-				)}
-				{read === undefined ? null : <OwnFiles card={card} files={files} write={write} />}
-				<section className={styles.comments} data-kanban-comments="">
-					<Heading level={4} size={6}>
-						{t("commentsHeading", card.comments.length)}
-					</Heading>
-					{card.comments.length === 0 ? (
-						<Text className={styles.meta}>{t("noComments")}</Text>
+							{card.description.trim() === "" ? t("noDescription") : card.description}
+						</Text>
 					) : (
-						<ul className={styles.commentList}>
-							{card.comments.map((entry) => (
-								<li className={styles.comment} data-kanban-comment={entry.id} key={entry.id}>
-									<span className={styles.commentAuthor}>
-										{who(entry.author)} <span className={styles.commentAt}>{agoOf(entry.at, now, t)}</span>
-									</span>
-									{entry.text === "" ? null : <Text className={styles.commentText}>{entry.text}</Text>}
-									{entry.files === undefined || files.rows === undefined ? null : (
-										<ul className={styles.attachmentList}>
-											{entry.files.map((id) => {
-												const file = files.rows?.find((each) => each.attachment === id);
-												return file === undefined ? (
-													<li className={styles.commentAt} key={id}>
-														{t("commentFileGone")}
-													</li>
-												) : (
-													<FileRow file={file} files={files} key={id} write={write} />
-												);
-											})}
-										</ul>
-									)}
-								</li>
-							))}
-						</ul>
+						<div className={styles.editForm}>
+							<label className={styles.field}>
+								<span>{t("title")}</span>
+								<input
+									data-kanban-edit-title=""
+									disabled={action.pending}
+									onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+									type="text"
+									value={draft.title}
+								/>
+							</label>
+							<label className={styles.field}>
+								<span>{t("description")}</span>
+								<textarea
+									data-kanban-edit-description=""
+									disabled={action.pending}
+									rows={5}
+									onChange={(event) => setDraft({ ...draft, description: event.target.value })}
+									value={draft.description}
+								/>
+							</label>
+							<label className={styles.field}>
+								<span>{t("labels")}</span>
+								<input
+									data-kanban-edit-labels=""
+									disabled={action.pending}
+									onChange={(event) => setDraft({ ...draft, labels: event.target.value })}
+									type="text"
+									value={draft.labels}
+								/>
+							</label>
+							<label className={styles.field}>
+								<span>{t("blockedBy")}</span>
+								<input
+									data-kanban-edit-blocked=""
+									disabled={action.pending}
+									onChange={(event) => setDraft({ ...draft, blockedBy: event.target.value })}
+									placeholder="#1, #2"
+									type="text"
+									value={draft.blockedBy}
+								/>
+							</label>
+							<div className={styles.actions}>
+								<Button
+									data-kanban-edit-save=""
+									disabled={action.pending}
+									hierarchy="primary"
+									onClick={() => void submitEdit()}
+									type="button"
+								>
+									{t("save")}
+								</Button>
+								<Button
+									data-kanban-edit-cancel=""
+									disabled={action.pending}
+									hierarchy="tertiary"
+									onClick={() => setDraft(undefined)}
+									type="button"
+								>
+									{t("cancel")}
+								</Button>
+							</div>
+						</div>
 					)}
-					{write === undefined ? null : (
-						<CommentBox card={card} onText={setComment} text={comment} write={write} />
+					{dependencyNumbers.length > 0 ? (
+						<Text className={styles.depends} data-kanban-card-dependencies="">
+							{blockers.length > 0
+								? t("blocked", cardNumbers(blockers))
+								: t("dependsOn", dependencyNumbers.join(", "))}
+						</Text>
+					) : null}
+					{read === undefined || card.worktree === "" ? null : (
+						<ChangesSummary changes={changes} notes={notes.length} onOpen={onChanges} />
 					)}
-				</section>
-			</div>
-		</aside>
+					{read === undefined ? null : <OwnFiles card={card} files={files} write={write} />}
+					<section className={styles.comments} data-kanban-comments="">
+						<Heading level={4} size={6}>
+							{t("commentsHeading", card.comments.length)}
+						</Heading>
+						{card.comments.length === 0 ? (
+							<Text className={styles.meta}>{t("noComments")}</Text>
+						) : (
+							<ul className={styles.commentList}>
+								{card.comments.map((entry) => (
+									<li className={styles.comment} data-kanban-comment={entry.id} key={entry.id}>
+										<span className={styles.commentAuthor}>
+											{who(entry.author)} <span className={styles.commentAt}>{agoOf(entry.at, now, t)}</span>
+										</span>
+										{entry.text === "" ? null : <Text className={styles.commentText}>{entry.text}</Text>}
+										{entry.files === undefined || files.rows === undefined ? null : (
+											<ul className={styles.attachmentList}>
+												{entry.files.map((id) => {
+													const file = files.rows?.find((each) => each.attachment === id);
+													return file === undefined ? (
+														<li className={styles.commentAt} key={id}>
+															{t("commentFileGone")}
+														</li>
+													) : (
+														<FileRow file={file} files={files} key={id} write={write} />
+													);
+												})}
+											</ul>
+										)}
+									</li>
+								))}
+							</ul>
+						)}
+						{boxBeside ? null : box}
+					</section>
+				</div>
+			</aside>
+		</div>
 	);
 }
 
@@ -1039,274 +1287,4 @@ function parseBlockedBy(text: string, cards: readonly Card[]): { readonly ids: s
 		if (!ids.includes(found.id)) ids.push(found.id);
 	}
 	return { ids };
-}
-
-/** A card's changes as the board answers them: files with their counts and the patch, bounded. */
-type ChangesView = {
-	readonly branch: string;
-	readonly base: string;
-	readonly files: readonly {
-		readonly path: string;
-		readonly additions: number | null;
-		readonly deletions: number | null;
-		readonly status: string;
-	}[];
-	readonly patch: string;
-	readonly truncated: boolean;
-};
-
-/** What a card changed: its files with counts, and the patch of the file picked. Read on request, not on every open. */
-function ChangesSection({
-	card,
-	read,
-	onNotes,
-}: {
-	readonly card: Card;
-	readonly read: ReadAccess;
-	readonly onNotes: (text: string) => void;
-}) {
-	const { t } = useMessages(messages);
-	const action = useAction();
-	const [changes, setChanges] = useState<ChangesView | undefined>(undefined);
-	const [picked, setPicked] = useState<string | undefined>(undefined);
-	const [notes, setNotes] = useState<readonly { path: string; line: number; text: string }[]>([]);
-	const [asking, setAsking] = useState<{ index: number; line: number } | undefined>(undefined);
-	const [side, setSide] = useState(false);
-	const [noteText, setNoteText] = useState("");
-	const load = async () => {
-		const done = await action.overlap((ctx) => read.changes({ card: card.id }, ctx));
-		if (done.kind === "done") {
-			setChanges(done.value);
-			setPicked(done.value.files[0]?.path);
-		}
-	};
-	if (changes === undefined) {
-		return (
-			<section className={styles.changes} data-kanban-changes="">
-				<Button
-					density="compact"
-					data-kanban-changes-load=""
-					hierarchy="secondary"
-					onClick={() => void load()}
-					pending={action.pending}
-					type="button"
-				>
-					{t("changesShow")}
-				</Button>
-				<ErrorLine text={action.error} />
-			</section>
-		);
-	}
-	const patch = sectionOf(changes.patch, picked);
-	return (
-		<section className={styles.changes} data-kanban-changes="">
-			<Heading level={4} size={6}>
-				{t("changesHeading", changes.files.length)}
-			</Heading>
-			<ul className={styles.changeFiles}>
-				{changes.files.map((file) => (
-					<li key={file.path}>
-						<button
-							className={file.path === picked ? styles.changeFilePicked : styles.changeFile}
-							data-kanban-change-file={file.path}
-							onClick={() => setPicked(file.path)}
-							type="button"
-						>
-							<span className={styles.changePath}>{file.path}</span>
-							<span className={styles.changeCounts}>
-								{file.additions === null ? t("changesBinary") : `+${file.additions} −${file.deletions ?? 0}`}
-							</span>
-						</button>
-					</li>
-				))}
-			</ul>
-			<label className={styles.toggleRow}>
-				<input
-					checked={side}
-					data-kanban-changes-side=""
-					onChange={(event) => setSide(event.target.checked)}
-					type="checkbox"
-				/>
-				<span>{t("changesSide")}</span>
-			</label>
-			{changes.truncated ? <Text className={styles.meta}>{t("changesCut")}</Text> : null}
-			{side ? (
-				<div className={styles.sideBySide} data-kanban-patch-side="">
-					{sideBySide(patch).map((row, at) => (
-						// biome-ignore lint/suspicious/noArrayIndexKey: a diff's rows are positional.
-						<div className={styles.sideRow} key={`${picked}-side-${at}`}>
-							<pre className={styles.sideCell} data-side={row.left?.startsWith("-") ? "del" : undefined}>
-								{row.left ?? ""}
-							</pre>
-							<pre className={styles.sideCell} data-side={row.right?.startsWith("+") ? "add" : undefined}>
-								{row.right ?? ""}
-							</pre>
-						</div>
-					))}
-				</div>
-			) : (
-				<div className={styles.patch} data-kanban-patch="">
-					{patch === "" ? (
-						<span>{t("changesNone")}</span>
-					) : (
-						(() => {
-							// Each line's place in the file, not in the patch: the label and the note both name the line a
-							// person would find in the source.
-							const fileLines = linesOf(patch);
-							return patch.split("\n").map((line, at) => {
-								const fileLine = fileLines[at] ?? 0;
-								return (
-									// biome-ignore lint/suspicious/noArrayIndexKey: a diff's lines are positional.
-									<div className={styles.patchLine} data-kanban-patch-line={at + 1} key={`${picked}-${at}`}>
-										{fileLine === 0 ? (
-											<span className={styles.noteGap} />
-										) : (
-											<button
-												aria-label={t("noteLine", fileLine)}
-												className={styles.noteButton}
-												data-kanban-note-index={at + 1}
-												data-kanban-note-line={fileLine}
-												onClick={() => setAsking({ index: at + 1, line: fileLine })}
-												type="button"
-											>
-												+
-											</button>
-										)}
-										<span
-											className={
-												// The two lines naming the file start like an edit, and are none.
-												/^(\+\+\+|---) /.test(line)
-													? undefined
-													: line.startsWith("+")
-														? styles.patchAdd
-														: line.startsWith("-")
-															? styles.patchDel
-															: undefined
-											}
-										>
-											{line}
-										</span>
-									</div>
-								);
-							});
-						})()
-					)}
-				</div>
-			)}
-			{asking === undefined ? null : (
-				<form
-					className={styles.noteForm}
-					data-kanban-note-form=""
-					onSubmit={(event) => {
-						event.preventDefault();
-						const text = noteText.trim();
-						if (text === "" || picked === undefined) return;
-						setNotes((now) => [...now, { path: picked, line: asking?.line ?? 1, text }]);
-						setNoteText("");
-						setAsking(undefined);
-					}}
-				>
-					<input
-						aria-label={t("noteText")}
-						className={styles.noteInput}
-						onChange={(event) => setNoteText(event.target.value)}
-						value={noteText}
-					/>
-					<Button data-kanban-note-save="" density="compact" hierarchy="secondary" type="submit">
-						{t("noteSave")}
-					</Button>
-				</form>
-			)}
-			{notes.length === 0 ? null : (
-				<div className={styles.noteList} data-kanban-notes="">
-					{notes.map((note) => (
-						<div data-kanban-note={`${note.path}:${note.line}`} key={`${note.path}:${note.line}:${note.text}`}>
-							{`${note.path}:${note.line} — ${note.text}`}
-						</div>
-					))}
-					<Button
-						density="compact"
-						data-kanban-notes-to-comment=""
-						hierarchy="tertiary"
-						onClick={() => onNotes(notes.map((note) => `${note.path}:${note.line} — ${note.text}`).join("\n"))}
-						type="button"
-					>
-						{t("notesToComment")}
-					</Button>
-				</div>
-			)}
-			<button className={styles.linkButton} data-kanban-changes-reload="" onClick={() => void load()} type="button">
-				{t("changesReload")}
-			</button>
-		</section>
-	);
-}
-
-/** Each patch line's line number in the file it belongs to (0 for a header), so a note names a real line. */
-export function linesOf(patch: string): readonly number[] {
-	const lines: number[] = [];
-	let at = 0;
-	for (const text of patch.split("\n")) {
-		const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
-		if (hunk !== null) {
-			at = Number(hunk[1]);
-			lines.push(0);
-			continue;
-		}
-		if (
-			text.startsWith("diff --git ") ||
-			text.startsWith("index ") ||
-			text.startsWith("--- ") ||
-			text.startsWith("+++ ") ||
-			text.startsWith("\\")
-		) {
-			lines.push(0);
-			continue;
-		}
-		if (text.startsWith("-")) {
-			lines.push(at);
-			continue;
-		}
-		lines.push(at);
-		at += 1;
-	}
-	return lines;
-}
-
-/** A patch laid side by side: context on both, removals left, additions right, paired by order inside a hunk. */
-export function sideBySide(patch: string): readonly { left?: string; right?: string }[] {
-	const rows: { left?: string; right?: string }[] = [];
-	let removals: string[] = [];
-	let additions: string[] = [];
-	const flush = () => {
-		for (let at = 0; at < Math.max(removals.length, additions.length); at += 1) {
-			rows.push({ left: removals[at], right: additions[at] });
-		}
-		removals = [];
-		additions = [];
-	};
-	for (const line of patch.split("\n")) {
-		if (line.startsWith("diff --git ") || line.startsWith("@@") || line.startsWith("index ")) {
-			flush();
-			if (line.startsWith("@@")) rows.push({ left: line, right: line });
-			continue;
-		}
-		if (line.startsWith("--- ") || line.startsWith("+++ ")) continue;
-		if (line.startsWith("-")) removals.push(line);
-		else if (line.startsWith("+")) additions.push(line);
-		else {
-			flush();
-			rows.push({ left: line, right: line });
-		}
-	}
-	flush();
-	return rows;
-}
-
-/** One file's part of a unified diff: from its `diff --git` line to the next one. */
-function sectionOf(patch: string, path: string | undefined): string {
-	if (path === undefined || patch === "") return "";
-	const parts = patch.split(/^diff --git /m);
-	const found = parts.find((part) => part.startsWith(`a/${path} `) || part.includes(` b/${path}\n`));
-	return found === undefined ? "" : `diff --git ${found}`.trimEnd();
 }

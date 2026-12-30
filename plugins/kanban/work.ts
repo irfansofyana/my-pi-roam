@@ -2,10 +2,10 @@
 // It is an object of its own because it needs the machines' connections, given only while an object is made: a board
 // opens without them, and only what reaches the machine waits for them.
 
-import { type FacetHost, invalid, method, obj, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import { type FacetHost, invalid, method, obj, opt, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
-import { BoardId, Card, CardId, ChangesView } from "./contract.ts";
+import { BoardId, Card, CardId, ChangesView, Publish } from "./contract.ts";
 import { landCard, projectLocation, runOn, withLanding } from "./engine.ts";
 import { baseBranch, changesOf, repoOf } from "./git.ts";
 import { kanbanPlugin } from "./plugin.ts";
@@ -17,7 +17,7 @@ export const KanbanWork = kanbanPlugin.local("work", {
 	params: {},
 	members: {
 		changes: method(obj({ board: BoardId, card: CardId }), ChangesView),
-		land: method(obj({ board: BoardId, card: CardId }), Card),
+		land: method(obj({ board: BoardId, card: CardId, publish: opt(Publish) }), Card),
 	},
 });
 
@@ -44,11 +44,11 @@ export function serveWork(host: FacetHost<PiRoamPrincipal>): void {
 				const changes = await changesOf(run, card.body.worktree, base);
 				return { ...changes, files: [...changes.files] };
 			},
-			land: async ({ board, card: id }, ctx) => {
+			land: async ({ board, card: id, publish }, ctx) => {
 				const row = await store.board({ board }, ctx);
 				const stored = await store.card({ board, card: id }, ctx);
 				if (row === null || stored === null) throw invalid("args", "kanban: no such card");
-				const landed = await landCard(await ctx.get(Things, {}), keep.value, row, stored, ctx);
+				const landed = await landCard(await ctx.get(Things, {}), keep.value, row, stored, publish, ctx);
 				// The landing read the card before the merge; its own fields go over the card as it stands now, so a
 				// comment or edit made while the merge ran survives.
 				return (await changeCard(store, { board, card: id }, (card) => withLanding(card, landed), ctx)) ?? landed;
