@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { fireEvent, waitFor } from "@testing-library/dom";
@@ -45,7 +45,17 @@ async function automation() {
 		await waitFor(() => assert.ok(field("prompt") !== null));
 	};
 	await open();
-	return { page, open };
+	/** Someone else's save of the same automation. */
+	const theirs = (change: SettingsChange) =>
+		page.host.root(async (root) => {
+			const held = await root.get(AutomationKind.contract, { workspace: page.team, thing });
+			try {
+				await held.change!(change, root);
+			} finally {
+				held.release();
+			}
+		}, context);
+	return { page, open, theirs };
 }
 
 describe("an automation's page", () => {
@@ -66,6 +76,21 @@ describe("an automation's page", () => {
 		assert.deepEqual(changes(page), [{ prompt: "Check the deploy and the queue" }]);
 		assert.ok(off("save"));
 		assert.equal(button("discard"), null);
+	});
+
+	it("keeps what someone else saved meanwhile in the same part of the settings", async () => {
+		const { page, theirs } = await automation();
+		put("tools", "read");
+		await waitFor(() => assert.match(said(), /Unsaved changes/));
+		await theirs({ target: { ...DEFAULT_TARGET, title: "Theirs", delivery: "steer" }, prompt: "Their prompt" });
+		await waitFor(() => assert.equal(field("prompt")!.value, "Their prompt"));
+		assert.equal(field("title")!.value, "Theirs");
+		assert.equal(field("tools")!.value, "read");
+		await page.user.click(button("save")!);
+		await waitFor(() => assert.equal(said(), "Saved"));
+		assert.deepEqual(changes(page), [
+			{ target: { ...DEFAULT_TARGET, title: "Theirs", delivery: "steer", tools: "read" } },
+		]);
 	});
 
 	it("discards edits, back to what is saved", async () => {

@@ -27,14 +27,23 @@ import {
 	type Preview,
 	type ScheduleRule,
 	type Settings,
-	type SettingsChange,
 	type Target,
 	type ToolPolicy,
 	type Trigger,
 	WakeableSessions,
 	type WebhookFilter,
 } from "./contract.ts";
-import { editsOf, isoOf, localInput, type Problem, problemOf, triggerProblem, whenText } from "./form.ts";
+import {
+	editsOf,
+	editsOnto,
+	isoOf,
+	type Kept,
+	localInput,
+	type Problem,
+	problemOf,
+	triggerProblem,
+	whenText,
+} from "./form.ts";
 import { messages } from "./messages.ts";
 import { nextTimes, ScheduleError, zoneOfTrigger } from "./schedule.ts";
 import { automationsWeb } from "./web-plugin.ts";
@@ -43,7 +52,7 @@ import { automationsWeb } from "./web-plugin.ts";
 export const AUTOMATION_READ = ["settings", "enabled", "status", "name"] as const;
 
 /** A person's edits to an automation, by its id, until they are saved or discarded: leaving the page keeps them. */
-const Edits = automationsWeb.pageSlot<SettingsChange | null>("edits", { initial: null });
+const Edits = automationsWeb.pageSlot<Kept | null>("edits", { initial: null });
 
 /** The input a make sends. */
 export type AutomationInput = { readonly settings: Settings; readonly enabled?: boolean };
@@ -118,11 +127,11 @@ export function AutomationScreen({
 	const [secret, setSecret] = useState<string>();
 	const fields = useRef<HTMLDivElement>(null);
 	const readOnly = edit === undefined;
-	const edits = useMemo(
-		() => (kept === null || readOnly ? null : editsOf(settings, kept)),
+	const draft = useMemo(
+		() => (kept === null || readOnly ? settings : editsOnto(settings, kept)),
 		[kept, readOnly, settings],
 	);
-	const draft = useMemo<Settings>(() => ({ ...settings, ...edits }), [settings, edits]);
+	const edits = useMemo(() => editsOf(settings, draft), [settings, draft]);
 	const problem = edits === null ? undefined : problemOf(draft, Date.now());
 
 	// Edits the automation has caught up with (just saved, or typed back) are none: left behind, they would come back
@@ -148,7 +157,7 @@ export function AutomationScreen({
 
 	const change = (settled: Settings) => {
 		setSaved(false);
-		setKept(editsOf(settings, settled));
+		setKept({ from: settings, to: settled });
 	};
 
 	const toggle = async (on: boolean) => {

@@ -12,7 +12,7 @@ Saved prompts on a schedule or webhook: start a new session or wake an existing 
 - **Guardrail**: `read` runs allow only reading; `standard` runs allow normal work but destructive calls (recursive delete, hard reset, force push, destructive DB query, and similar) park for a person's approval or are denied; `full` skips the gate and is person-only.
 - **Webhook endpoint**: `POST /x/automations/hook/<automation>` with token, HMAC-SHA256, Standard Webhooks, or local-only auth; filters, dedupe keys, coalescing windows, per-hour limits, and fenced untrusted payloads.
 - **Reliability**: agent-made recurring schedules expire after 30 days unless a person edits/enables them; failures auto-pause after 3 in a row; stale runs reconcile lost worker reports from the session and desktop failure notices are best-effort (`AUTOMATIONS_NOTIFY=0` disables them).
-- **Editor**: schedule/webhook fields, webhook filters, model picker, target, tool policy, guardrail and limits. Edits stay in the page until they are saved or discarded, so leaving the automation keeps them (a reload does not). Save sends only what changed, and a wrong field says so under it. A session to wake is picked by name, and a setting shows only where it applies.
+- **Editor**: schedule/webhook fields, webhook filters, model picker, target, tool policy, guardrail and limits. Edits stay in the page until they are saved or discarded, so leaving the automation keeps them (a reload does not). Save keeps what someone else saved meanwhile, except in a field you changed too, and a wrong field says so under it. A session to wake is picked by name, and a setting shows only where it applies.
 
 ## Develop
 
