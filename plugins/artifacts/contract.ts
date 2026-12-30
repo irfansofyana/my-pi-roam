@@ -19,6 +19,9 @@ import {
 	str,
 	viewer,
 } from "@earendil-works/pi-roam/v1";
+import { BoardKind } from "@earendil-works/pi-roam/v1/canvas";
+import { WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
+import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import { messages } from "./messages.ts";
 import { artifactsPlugin } from "./plugin.ts";
 
@@ -183,9 +186,13 @@ export const PageKind = artifactsPlugin.thing("page", {
 	input: obj({ source: opt(PageSource), format: opt(PageFormat) }),
 });
 
-/** Every page at or below a place, those made in its sessions too, the newest save first: what the library lists. */
-export const AllPages = artifactsPlugin.selection("all", {
-	kinds: [PageKind],
+/**
+ * Everything the library lists at or below a place, what its sessions made too, the last changed first: artifact pages
+ * and Pi Roam's own Markdown documents, HTML widgets and canvas boards. Each opens in its own plugin's view; the library
+ * only finds them.
+ */
+export const AllMade = artifactsPlugin.selection("all", {
+	kinds: [PageKind, DocumentKind, WidgetKind, BoardKind],
 	depth: "everything",
 	sort: [{ by: "touchedAt", dir: "desc" }],
 });

@@ -1,10 +1,13 @@
 // The library in a page of a real browser on a real Pi: every page it can reach, with its place, its revision count, who
-// saved it and when, and its share badge; a title search that narrows it; and the rail's compact form with the same rows
-// and no New.
+// saved it and when, and its share badge; Pi Roam's own documents, widgets and canvases beside them, each opening in its
+// own view; a title search and a type filter that narrow it; and the rail's compact form with the same rows and no New.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { BoardKind } from "@earendil-works/pi-roam/v1/canvas";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
+import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
 import { PageKind } from "../contract.ts";
@@ -59,6 +62,43 @@ describe("the library", () => {
 		await waitFor(() => assert.equal(format("Sprint board")?.artifactsFormat, "html"));
 	});
 
+	it("lists documents, widgets and canvases too, each linked to its own view, and filters by type", async () => {
+		const page = await library();
+		const by = { kind: "person", person: page.person } as const;
+		const at = { workspace: page.pi, by };
+		await page.things.make({ kind: DocumentKind.name, name: "Plan", input: { markdown: "# Plan" }, ...at });
+		await page.things.make({ kind: WidgetKind.name, name: "Counter", input: { html: "<p>1</p>" }, ...at });
+		await page.things.make({ kind: BoardKind.name, name: "Sketch", input: {}, ...at });
+		mountLibrary(page);
+		await page.screen.findByText("Week");
+		const typeOf = (name: string) => row(name)?.getAttribute("data-artifacts-type");
+		await waitFor(() =>
+			assert.deepEqual(["Plan", "Counter", "Sketch", "Week"].map(typeOf), ["document", "widget", "canvas", "page"]),
+		);
+		assert.match(row("Plan")?.textContent ?? "", /Global · now/);
+		const hrefs = ["Plan", "Counter", "Sketch", "Week"].map((name) => row(name)?.getAttribute("href"));
+		assert.equal(new Set(hrefs).size, 4, "each row has an address of its own");
+		assert.ok(hrefs.every((href) => href?.startsWith("/")));
+		const filter = page.screen.getByLabelText("Show") as HTMLSelectElement;
+		choose(filter, "document");
+		await waitFor(() => assert.equal(row("Week"), undefined));
+		assert.ok(row("Plan") !== undefined && row("Sketch") === undefined, "documents only");
+	});
+
+	it("offers a document, a canvas or an artifact page under New, and makes the picked one", async () => {
+		const page = await library();
+		mountLibrary(page);
+		await page.screen.findByText("Week");
+		await page.user.click(await page.screen.findByRole("button", { name: "New" }));
+		const items = await page.screen.findAllByRole("menuitem");
+		assert.deepEqual(
+			items.map((item) => item.textContent),
+			["Document", "Canvas", "Artifact page (versions, share link)"],
+		);
+		await page.user.click(items[0]!);
+		await waitFor(() => assert.equal(row("Untitled document")?.getAttribute("data-artifacts-type"), "document"));
+	});
+
 	it("narrows the list to a title search", async () => {
 		const page = await library();
 		mountLibrary(page);
@@ -79,7 +119,7 @@ describe("the library", () => {
 		);
 		choose(saveTo, [...saveTo.options].find((option) => option.textContent === "Website")!.value);
 		assert.ok(row("Week") !== undefined && row("Sprint board") !== undefined, "it narrows nothing");
-		const filter = page.screen.getByLabelText("Show pages from") as HTMLSelectElement;
+		const filter = page.screen.getByLabelText("Show from") as HTMLSelectElement;
 		assert.deepEqual(
 			[...filter.options].map((option) => option.textContent),
 			["Every place", "Global"],

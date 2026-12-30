@@ -436,6 +436,16 @@
 }
 
 @container library (max-width: 36rem) {
+	/* The search takes a row of its own, the two filters share the next. */
+	.search {
+		flex-basis: 100%;
+	}
+
+	.libraryBar .placeFilter {
+		flex: 1 1 0;
+		max-width: none;
+	}
+
 	.rowWords {
 		flex-direction: column;
 		align-items: stretch;

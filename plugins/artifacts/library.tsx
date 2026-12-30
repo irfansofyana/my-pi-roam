@@ -1,17 +1,24 @@
-// The Artifacts library: every page below the place it is opened from, in projects, in Global and in sessions (where an
-// agent makes one unless told otherwise), the newest save first, with its place, its version, when and who saved it
-// last, and whether it is shared. A title search and a place filter narrow it; New makes a page in a project or Global and
-// opens it to be named and typed in.
+// The Artifacts library: every artifact page, Markdown document, HTML widget and canvas below the place it is opened
+// from, in projects, in Global and in sessions, the last changed first, with its place and when it changed; an artifact
+// page also says its version, who saved it and whether it is shared (Pi Roam's own kinds keep none of these). A title
+// search, a type and a place filter narrow it. A row opens in the view of the plugin it belongs to. New makes a
+// document, a canvas or an artifact page in a project or Global and opens it.
 
 import { Button } from "@earendil-works/elanor-react";
-import { type PersonId, PI_WORKSPACE, type Static, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { type PersonId, PI_WORKSPACE, type Static, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BoardKind } from "@earendil-works/pi-roam/v1/canvas";
+import { WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
+import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	AddIcon,
 	type AppProps,
 	CodeIcon,
 	DescriptionIcon,
+	DraftIcon,
+	EditIcon,
 	ErrorLine,
+	Menu,
 	NotAvailable,
 	useAction,
 	useLinks,
@@ -19,19 +26,46 @@ import {
 	useMessages,
 	usePageSlot,
 	usePerson,
+	usePopup,
 	useRolePlaces,
 	useSelection,
 	useTargetNames,
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import styles from "./artifacts.module.css";
-import { AllPages, type PageFormat, type PageId, PageKind, type PageSummary, PageView } from "./contract.ts";
+import { AllMade, type PageFormat, type PageId, PageKind, type PageSummary, PageView } from "./contract.ts";
 import { JustMade } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 
-/** One page as the library lists it. `version`, `savedBy` and `format` are missing for a page not saved since lists showed them. */
+/** What a row can be, in the order the type filter shows them. */
+const TYPES = ["document", "widget", "canvas", "page"] as const;
+
+/** What a row is (one of `TYPES`). */
+type MadeType = (typeof TYPES)[number];
+
+/** Each kind's type; a kind not here is an artifact page. */
+const TYPE_OF: Readonly<Record<string, MadeType>> = {
+	[DocumentKind.name]: "document",
+	[WidgetKind.name]: "widget",
+	[BoardKind.name]: "canvas",
+	[PageKind.name]: "page",
+};
+
+/** Each type's words, in the filter and as its icon's title. */
+const TYPE_WORDS = {
+	document: "typeDocument",
+	widget: "typeWidget",
+	canvas: "typeCanvas",
+	page: "typePage",
+} as const;
+
+/**
+ * One row of the library. `version`, `savedBy` and `format` are an artifact page's, missing for one not saved since
+ * lists showed them.
+ */
 type Entry = {
-	readonly page: PageId;
+	readonly thing: ThingId;
+	readonly type: MadeType;
 	readonly workspace: WorkspaceId;
 	readonly place: string;
 	readonly name: string;
@@ -42,8 +76,22 @@ type Entry = {
 	readonly format: PageFormat | undefined;
 };
 
-/** A place New can make a page in: a project, or Global at Pi itself. */
-type Place = { readonly workspace: WorkspaceId; readonly name: string; readonly mayMake: boolean };
+/**
+ * A place New can make something in: a project, or Global at Pi itself. Pi Roam's own documents and boards take an
+ * Editor there (`builtIns`), an artifact page a Participant (`mayMake`).
+ */
+type Place = {
+	readonly workspace: WorkspaceId;
+	readonly name: string;
+	readonly mayMake: boolean;
+	readonly builtIns: boolean;
+};
+
+/** What a role at a place lets its holder make there. */
+function makesOf(role: string | undefined): Pick<Place, "mayMake" | "builtIns"> {
+	const mayMake = role !== "viewer";
+	return { mayMake, builtIns: mayMake && role !== "participant" };
+}
 
 /** Global and the projects the reader is in below `under`, Global first; `global` is Global's own id once known. */
 function usePlaces(under: WorkspaceId): {
@@ -61,16 +109,16 @@ function usePlaces(under: WorkspaceId): {
 		if (global === undefined) return { global, places: [] };
 		const rest = known
 			.filter((row) => row.workspace !== global)
-			.map((row) => ({ workspace: row.workspace, name: row.name, mayMake: row.role !== "viewer" }));
+			.map((row) => ({ workspace: row.workspace, name: row.name, ...makesOf(row.role) }));
 		return {
 			global,
-			places: [{ workspace: global, name: t("globalPlace"), mayMake: root?.role !== "viewer" }, ...rest],
+			places: [{ workspace: global, name: t("globalPlace"), ...makesOf(root?.role) }, ...rest],
 		};
 	}, [known, under, t]);
 }
 
-/** New page, with where it is saved: Global until another is picked, and no picker when there is one place alone. */
-function NewPage({ under }: { readonly under: WorkspaceId }) {
+/** New, with where it is saved: Global until another is picked, and no picker when there is one place alone. */
+function NewThing({ under }: { readonly under: WorkspaceId }) {
 	const { t } = useMessages(messages);
 	const { places } = usePlaces(under);
 	const [asked, setAsked] = useState<WorkspaceId>();
@@ -78,10 +126,30 @@ function NewPage({ under }: { readonly under: WorkspaceId }) {
 	const [, setMade] = usePageSlot(JustMade);
 	const action = useAction();
 	const links = useLinks();
+	const popup = usePopup();
 	const offered = places.filter((place) => place.mayMake);
 	// A choice that is gone falls back to the first place.
-	const target = (offered.find((place) => place.workspace === asked) ?? offered[0])?.workspace;
-	if (target === undefined) return null;
+	const place = offered.find((each) => each.workspace === asked) ?? offered[0];
+	if (place === undefined) return null;
+	const target = place.workspace;
+	const makeBuiltIn = async (type: "document" | "canvas") => {
+		const done = await action.run((ctx) =>
+			type === "document"
+				? make(target, DocumentKind, { name: t("newDocumentName"), input: {} }, ctx)
+				: make(target, BoardKind, { name: t("newCanvasName"), input: {} }, ctx),
+		);
+		if (done.kind === "done")
+			links.open({ kind: "thing", workspace: target, thing: done.value.thing }, { kind: "default" });
+	};
+	const makePage = async () => {
+		const done = await action.run((ctx) =>
+			make(target, PageKind, { name: t("newPageName"), input: { format: "markdown" } }, ctx),
+		);
+		if (done.kind !== "done") return;
+		const thing = done.value.thing as PageId;
+		setMade(thing);
+		links.open({ kind: "thing", workspace: target, thing }, { kind: "view", view: PageView });
+	};
 	return (
 		<>
 			{offered.length < 2 ? null : (
@@ -101,35 +169,55 @@ function NewPage({ under }: { readonly under: WorkspaceId }) {
 					</select>
 				</label>
 			)}
-			<Button
-				data-artifacts-new=""
-				hierarchy="primary"
-				iconStart={<AddIcon />}
-				pending={action.pending}
-				onClick={async () => {
-					const done = await action.run((ctx) =>
-						make(target, PageKind, { name: t("newPageName"), input: { format: "markdown" } }, ctx),
-					);
-					if (done.kind !== "done") return;
-					const thing = done.value.thing as PageId;
-					setMade(thing);
-					links.open({ kind: "thing", workspace: target, thing }, { kind: "view", view: PageView });
-				}}
-			>
-				{t("newPage")}
-			</Button>
+			<Menu.Root popup={popup}>
+				<Menu.Trigger
+					render={
+						<Button data-artifacts-new="" hierarchy="primary" iconStart={<AddIcon />} pending={action.pending} />
+					}
+				>
+					{t("newThing")}
+				</Menu.Trigger>
+				<Menu.Portal>
+					<Menu.Positioner align="end" sideOffset={4}>
+						<Menu.Popup>
+							{place.builtIns ? (
+								<>
+									<Menu.Item
+										icon={<DraftIcon />}
+										data-artifacts-new-document=""
+										onClick={() => void makeBuiltIn("document")}
+									>
+										{t("typeDocument")}
+									</Menu.Item>
+									<Menu.Item
+										icon={<EditIcon />}
+										data-artifacts-new-canvas=""
+										onClick={() => void makeBuiltIn("canvas")}
+									>
+										{t("typeCanvas")}
+									</Menu.Item>
+								</>
+							) : null}
+							<Menu.Item icon={<DescriptionIcon />} data-artifacts-new-page="" onClick={() => void makePage()}>
+								{t("newArtifactPage")}
+							</Menu.Item>
+						</Menu.Popup>
+					</Menu.Positioner>
+				</Menu.Portal>
+			</Menu.Root>
 			<ErrorLine text={action.error} />
 		</>
 	);
 }
 
-/** The library's rows, with their search and their place filter. */
+/** The library's rows, with their search and their type and place filters. */
 export function LibraryRows({ under, compact = false }: { readonly under: WorkspaceId; readonly compact?: boolean }) {
 	const { t } = useMessages(messages);
 	const { global: globalWorkspace } = usePlaces(under);
-	const pages = useSelection(AllPages, { workspace: under });
+	const pages = useSelection(AllMade, { workspace: under });
 	const [query, setQuery] = useState("");
 	const [filter, setFilter] = useState("all");
+	const [type, setType] = useState<MadeType | "all">("all");
 	const action = useAction();
 	const links = useLinks();
 
@@ -140,9 +228,13 @@ export function LibraryRows({ under, compact = false }: { readonly under: Worksp
 			found.map((row): Entry => {
 				const parent = names.workspaces.get(row.parent);
 				const name = parent?.name ?? "";
-				const summary = row.summary as Static<typeof PageSummary.schema> | null | undefined;
+				const type = TYPE_OF[row.kind] ?? "page";
+				// Only an artifact page's row carries a summary of this shape.
+				const summary =
+					type === "page" ? (row.summary as Static<typeof PageSummary.schema> | null | undefined) : undefined;
 				return {
-					page: row.row as PageId,
+					thing: row.row as ThingId,
+					type,
 					workspace: row.parent,
 					// A session's name reads like a project's, so it says which it is.
 					place:
@@ -169,9 +261,10 @@ export function LibraryRows({ under, compact = false }: { readonly under: Worksp
 		const words = query.trim().toLowerCase();
 		return entries
 			.filter((entry) => words === "" || entry.name.toLowerCase().includes(words))
+			.filter((entry) => type === "all" || entry.type === type)
 			.filter((entry) => filter === "all" || entry.workspace === filter);
-	}, [entries, query, filter]);
-	const narrowed = query.trim() !== "" || filter !== "all";
+	}, [entries, query, filter, type]);
+	const narrowed = query.trim() !== "" || filter !== "all" || type !== "all";
 	const moreAfter = pages.kind === "ready" && pages.moreAfter;
 	// The list comes a page at a time: a search looks through all of it.
 	const more = useEffectEvent(() => {
@@ -193,6 +286,20 @@ export function LibraryRows({ under, compact = false }: { readonly under: Worksp
 					onChange={(event) => setQuery(event.target.value)}
 					data-artifacts-search=""
 				/>
+				<select
+					className={styles.placeFilter}
+					aria-label={t("type")}
+					value={type}
+					onChange={(event) => setType(event.target.value as MadeType | "all")}
+					data-artifacts-type-filter=""
+				>
+					<option value="all">{t("everyType")}</option>
+					{TYPES.map((each) => (
+						<option key={each} value={each}>
+							{t(TYPE_WORDS[each])}
+						</option>
+					))}
+				</select>
 				<select
 					className={styles.placeFilter}
 					aria-label={t("place")}
@@ -218,16 +325,25 @@ export function LibraryRows({ under, compact = false }: { readonly under: Worksp
 					</li>
 				) : (
 					rows.map((entry) => (
-						<li key={entry.page}>
+						<li key={entry.thing}>
 							<a
 								className={styles.row}
 								data-artifacts-library-row=""
-								href={links.href(
-									{ kind: "thing", workspace: entry.workspace, thing: entry.page },
-									{ kind: "view", view: PageView },
-								)}
+								data-artifacts-type={entry.type}
+								href={
+									entry.type === "page"
+										? links.href(
+												{ kind: "thing", workspace: entry.workspace, thing: entry.thing },
+												{ kind: "view", view: PageView },
+											)
+										: links.href(
+												{ kind: "thing", workspace: entry.workspace, thing: entry.thing },
+												// Not in this app, which shows only the library: where it opens by itself.
+												{ kind: "default" },
+											)
+								}
 							>
-								<FormatIcon format={entry.format} />
+								<TypeIcon type={entry.type} format={entry.format} />
 								<span className={styles.rowWords}>
 									<span className={styles.rowName}>{entry.name}</span>
 									<RowLine entry={entry} />
@@ -250,7 +366,7 @@ export function LibraryRows({ under, compact = false }: { readonly under: Worksp
 /** No rows: one array, so what is made from them stays the same while the list loads. */
 const NO_ROWS: readonly never[] = [];
 
-/** The Artifacts app page: the heading with New page, then the library. New stands apart from what narrows the list. */
+/** The Artifacts app page: the heading with New, then the library. New stands apart from what narrows the list. */
 export function LibraryPage({ root }: AppProps) {
 	const { t } = useMessages(messages);
 	return (
@@ -259,17 +375,27 @@ export function LibraryPage({ root }: AppProps) {
 				<DescriptionIcon />
 				<h2 className={styles.title}>{t("libraryTitle")}</h2>
 				<span className={styles.spacer} />
-				<NewPage under={root ?? PI_WORKSPACE} />
+				<NewThing under={root ?? PI_WORKSPACE} />
 			</header>
 			<LibraryRows under={root ?? PI_WORKSPACE} />
 		</div>
 	);
 }
 
-/** What kind of page a row is, by its icon; a page whose format the list doesn't know yet has the plain one. */
-function FormatIcon({ format }: { readonly format: PageFormat | undefined }) {
+/**
+ * What a row is, by its icon, the one its own plugin gives it; an artifact page whose format the list doesn't know yet
+ * has the plain one.
+ */
+function TypeIcon({ type, format }: { readonly type: MadeType; readonly format: PageFormat | undefined }) {
 	const { t } = useMessages(messages);
-	const title = format === undefined ? undefined : t(format === "html" ? "htmlPage" : "markdownPage");
+	if (type !== "page") {
+		return (
+			<span className={styles.rowIcon} title={t(TYPE_WORDS[type])}>
+				{type === "document" ? <DraftIcon /> : type === "canvas" ? <EditIcon /> : <CodeIcon />}
+			</span>
+		);
+	}
+	const title = t(format === undefined ? "typePage" : format === "html" ? "htmlPage" : "markdownPage");
 	return (
 		<span className={styles.rowIcon} title={title} data-artifacts-format={format}>
 			{format === "html" ? <CodeIcon /> : <DescriptionIcon />}

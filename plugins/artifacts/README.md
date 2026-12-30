@@ -1,6 +1,6 @@
 # Artifacts
 
-Pages an agent and a person write together: Markdown edited live beside the chat, or self-contained HTML in a sandboxed frame, with versions, a library and a link that opens a page alone.
+One library for what the agents make (artifact pages, and Pi Roam's own documents, widgets and canvases), and pages an agent and a person write together: Markdown edited live beside the chat, or self-contained HTML in a sandboxed frame, with versions, a library and a link that opens a page alone.
 
 **Status:** in development. What it does is in [docs/artifacts.md](../../docs/artifacts.md), the requirements in [docs/artifacts-requirements.md](../../docs/artifacts-requirements.md), progress in [docs/artifacts-phases.md](../../docs/artifacts-phases.md).
 
@@ -16,4 +16,4 @@ Pages an agent and a person write together: Markdown edited live beside the chat
 - `move-to-project.ts`: moving a session's page to its project.
 - `share-panel.tsx`, `shared-view.tsx`, `shared-route.ts`: sharing a page, and the screen its link opens.
 - `tool-cards.tsx`: the agent's calls in the chat, each naming its page.
-- `library.tsx`: the library page and rail section.
+- `library.tsx`: the library page and rail section: every kind it lists, its filters and New.
