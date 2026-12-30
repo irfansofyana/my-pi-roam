@@ -78,7 +78,7 @@ import { litellmPlugin } from "./plugin.ts";
 
 /** Each gateway's configuration: address, the vault's key tokens, its catalog, its overrides. */
 const GatewayConfigValue = litellmPlugin.thingValue(LitellmModels, "config", {
-	version: 1,
+	version: 2,
 	schema: GatewayConfig,
 	empty: EMPTY_GATEWAY,
 });

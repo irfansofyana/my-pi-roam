@@ -106,7 +106,7 @@ export type GatewayIndex = Static<typeof GatewayIndex>;
 
 /** One gateway's configuration and what the server does with it. Server code only. */
 export const GatewayOf = litellmPlugin.local("gateway", {
-	version: 1,
+	version: 2,
 	params: { provider: ThingId },
 	members: {
 		config: GatewayConfig,
