@@ -13,10 +13,36 @@ function same(a: unknown, b: unknown): boolean {
 	return [...new Set([...Object.keys(left), ...Object.keys(right)])].every((key) => same(left[key], right[key]));
 }
 
+/** A person's unsaved edits: the settings as they had made them, `to`, and the saved ones they started `from`. */
+export type Kept = { readonly from: Settings; readonly to: Settings };
+
+/** The parts of the settings made of fields of their own; anything else, such as a model or a list, is one value. */
+const PARTS: ReadonlySet<string> = new Set(["trigger", "rule", "target", "limits"]);
+
+type Fields = Readonly<Record<string, unknown>>;
+
+function fieldsOnto(saved: Fields, from: Fields, to: Fields): Fields {
+	const keys = new Set([...Object.keys(saved), ...Object.keys(from), ...Object.keys(to)]);
+	return Object.fromEntries(
+		[...keys].map((key) => {
+			if (same(from[key], to[key])) return [key, saved[key]];
+			if (!PARTS.has(key)) return [key, to[key]];
+			const [now, before, after] = [saved[key] as Fields, from[key] as Fields, to[key] as Fields];
+			// Another kind of trigger or rule has other fields: there the person's own stands whole.
+			const alike = now.kind === before.kind && before.kind === after.kind;
+			return [key, alike ? fieldsOnto(now, before, after) : after];
+		}),
+	);
+}
+
 /**
- * The parts of `next` that differ from `saved`; `null` when none does. Only these are kept and sent, so a part someone
- * else changed meanwhile stays as they left it.
+ * `saved` with the fields a person changed put on top. A field they left alone is as saved now, even when someone else
+ * changed it since they started; where both changed one, the edit wins.
  */
+export const editsOnto = (saved: Settings, { from, to }: Kept): Settings =>
+	fieldsOnto(saved, from, to) as unknown as Settings;
+
+/** The parts of `next` that differ from `saved`, which are what Save sends; `null` when none does. */
 export function editsOf(saved: Settings, next: SettingsChange): SettingsChange | null {
 	const edits = Object.entries(next).filter(
 		([key, value]) => value !== undefined && !same(value, saved[key as keyof Settings]),

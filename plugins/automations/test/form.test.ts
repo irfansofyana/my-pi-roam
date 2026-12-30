@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { DEFAULT_TARGET, FIRST_LIMITS, type ScheduleRule, type Settings } from "../contract.ts";
-import { editsOf, isoOf, localInput, problemOf } from "../form.ts";
+import { editsOf, editsOnto, isoOf, localInput, problemOf } from "../form.ts";
 
 const NOW = Date.parse("2026-03-02T10:00:00Z");
 
@@ -26,6 +26,31 @@ describe("the edits of a form", () => {
 		const webhook = settings({ trigger: { kind: "webhook", auth: "token", filters: [] } });
 		const cleared = { ...webhook, trigger: { ...webhook.trigger, dedupeKey: undefined } } as Settings;
 		assert.equal(editsOf(webhook, cleared), null, "a key left out and an undefined one are the same");
+	});
+
+	it("go on top of what someone else saved meanwhile, field by field", () => {
+		const target = (own: Partial<Settings["target"]>) => settings({ target: { ...DEFAULT_TARGET, ...own } });
+		const mine = { from: settings(), to: target({ tools: "read" }) };
+		assert.deepEqual(editsOnto(target({ title: "Theirs" }), mine), target({ title: "Theirs", tools: "read" }));
+		assert.equal(editsOnto(target({ tools: "standard", title: "Theirs" }), mine).target.tools, "read");
+		assert.equal(editsOf(mine.to, editsOnto(mine.to, mine)), null, "nothing is left once they are saved");
+
+		const timed = (time: string, days: number[]) =>
+			settings({ trigger: { kind: "schedule", rule: { kind: "fixed", time, days, timeZone: "Asia/Jakarta" } } });
+		const later = { from: timed("09:00", [1]), to: timed("10:30", [1]) };
+		assert.deepEqual(editsOnto(timed("09:00", [1, 2]), later), timed("10:30", [1, 2]));
+	});
+
+	it("never mix two models, or two kinds of trigger", () => {
+		const model = (provider: string, id: string) =>
+			settings({ target: { ...DEFAULT_TARGET, model: { provider, model: id } as never } });
+		const picked = { from: model("a", "one"), to: model("a", "two") };
+		assert.deepEqual(editsOnto(model("b", "one"), picked), model("a", "two"));
+
+		const hourly = settings({ trigger: { kind: "schedule", rule: { kind: "interval", minutes: 60 } } });
+		const webhook = settings({ trigger: { kind: "webhook", auth: "token", filters: [] } });
+		assert.deepEqual(editsOnto(hourly, { from: settings(), to: webhook }), webhook);
+		assert.deepEqual(editsOnto(webhook, { from: settings(), to: hourly }), hourly);
 	});
 });
 
