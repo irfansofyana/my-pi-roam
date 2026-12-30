@@ -171,6 +171,49 @@ describe("the Todos panel", () => {
 		await waitFor(() => assert.ok(inSight("blocked")));
 	});
 
+	it("keeps the step in progress in sight with a blocked one just below it", async () => {
+		const page = await componentPage();
+		const steps: readonly TodoStep[] = [
+			{ text: "Read the code", status: "completed" },
+			{ text: "Move the rule", status: "completed" },
+			{ text: "Update the total", status: "in_progress", note: "Rounding per line" },
+			{ text: "Add tests", status: "pending" },
+			{ text: "Ask about shipping", status: "blocked" },
+			{ text: "Write the changelog", status: "pending" },
+		];
+		page.render(<TodosPanel busy onToggle={() => {}} open stale={false} steps={steps} />);
+		await waitFor(() => assert.ok(document.querySelector("[data-todos-list]") !== null));
+		const body = document.querySelector("[data-todos-list]")!.getBoundingClientRect();
+		for (const status of ["in_progress", "blocked"]) {
+			const row = document.querySelector(`[data-todos-step="${status}"]`)!.getBoundingClientRect();
+			assert.ok(row.top >= body.top - 1 && row.bottom <= body.bottom + 1, status);
+		}
+	});
+
+	it("shows whole rows at its end: the first one in sight is not cut by the heading", async () => {
+		const page = await componentPage();
+		const steps = Array.from({ length: 6 }, (_, at): TodoStep => {
+			const status = at < 2 ? "completed" : at === 2 ? "in_progress" : at === 4 ? "blocked" : "pending";
+			return { text: `Step ${at + 1}`, status };
+		});
+		page.render(<TodosPanel busy onToggle={() => {}} open stale={false} steps={steps} />);
+		const list = await waitFor(() => {
+			const found = document.querySelector<HTMLElement>("[data-todos-list]");
+			assert.ok(found !== null && found.scrollTop > 0);
+			return found;
+		});
+		assert.ok(list.scrollTop + list.clientHeight >= list.scrollHeight - 1, "the list is at its end");
+		const top = list.getBoundingClientRect().top;
+		const cut = Array.from(list.children).filter((row) => {
+			const box = row.getBoundingClientRect();
+			return box.top < top - 1 && box.bottom > top + 1;
+		});
+		assert.deepEqual(
+			cut.map((row) => row.textContent),
+			[],
+		);
+	});
+
 	it("renders a long list whole in order so the body can scroll to every step", async () => {
 		const page = await componentPage();
 		const steps = Array.from({ length: 10 }, (_, index) => ({

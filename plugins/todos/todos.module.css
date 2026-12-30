@@ -181,6 +181,12 @@ button.head:focus-visible {
 	list-style: none;
 }
 
+/* A list that scrolls ends half a row lower, so that four whole rows stand at its end: without it the first of them,
+ * often the step in progress, is cut by the heading. */
+.list:has(> :nth-child(5)) {
+	padding-block-end: calc(0.5 * 20px + var(--semantic-dimension-space-padding-x-small));
+}
+
 /* The last row in sight fades while there are more below. A list that fits has no scroll timeline, so it doesn't; nor
  * does one in a browser without them. */
 @property --todos-fade {
