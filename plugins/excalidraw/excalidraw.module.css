@@ -1,0 +1,143 @@
+/* A drawing in the chat and over the whole window. Elanor's tokens only; the frame alone is white in both themes,
+ * because Excalidraw's app draws dark lines on nothing. */
+
+/* The drawings being written, as a row of the conversation's dock; no row while there is none. */
+.live {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	min-inline-size: 0;
+}
+
+.live:not(:has(> :not([hidden]) > .stage)) {
+	display: none;
+}
+
+/* A drawing's place, 4:3 as the app shows it. The place keeps its size while the drawing has the whole window, so the
+ * chat stands still. */
+.slot {
+	position: relative;
+	box-sizing: border-box;
+	inline-size: 100%;
+	aspect-ratio: 4 / 3;
+	overflow: hidden;
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: #fff;
+}
+
+/* The live place is gone the moment its drawing went to its card, not when React hears of it. */
+.slot[hidden],
+[data-excalidraw-live].slot:not(:has(> .stage)) {
+	display: none;
+}
+
+/* Pi Roam holds what a call shows to 32rem, small for a diagram: this one goes as wide as the words around it, whose
+ * column stands 2rem from each side of the conversation (the container `cqi` measures). */
+[data-excalidraw-card].slot {
+	inline-size: max(100%, min(100cqi - 4rem, 44rem));
+}
+
+/* Above the message box a drawing leaves room for the chat. */
+.live > .slot {
+	inline-size: min(100%, 50dvh * 4 / 3);
+}
+
+.stage {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	inline-size: 100%;
+	block-size: 100%;
+	background: #fff;
+}
+
+/* The whole window: the top layer, over the browser's own look of a popover. */
+.stage:popover-open {
+	position: fixed;
+	inset: 0;
+	inline-size: 100dvw;
+	block-size: 100dvh;
+	max-inline-size: none;
+	max-block-size: none;
+	margin: 0;
+	border: 0;
+	padding: 0;
+}
+
+/* A closed drawing whose app is still saving. */
+.saving {
+	position: fixed;
+	inset-block-start: 0;
+	inset-inline-start: 0;
+	inline-size: 1px;
+	block-size: 1px;
+	opacity: 0;
+	pointer-events: none;
+}
+
+/* `color-scheme`: what the app's page takes for the reader's theme. */
+.frame {
+	flex: 1;
+	inline-size: 100%;
+	min-block-size: 0;
+	border: 0;
+	background: #fff;
+	color-scheme: light;
+}
+
+.bar {
+	flex: none;
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+/* Over the frame, which is white in both themes while its app loads; so is what this is written on. */
+.wait {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	margin: 0;
+	padding: var(--semantic-dimension-space-padding-medium);
+	background: #fff;
+	color: #1e1e1e;
+	font: var(--semantic-typography-ui-secondary);
+	text-align: center;
+}
+
+.done,
+.ask {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--semantic-dimension-space-gap-small);
+	border-block-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+}
+
+.stage:popover-open .done {
+	padding-block-end: max(
+		var(--semantic-dimension-space-padding-x-small),
+		var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))
+	);
+}
+
+.askWords {
+	flex: 1;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.askOpen {
+	color: var(--semantic-color-text-primary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+}
+
+.missing {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}

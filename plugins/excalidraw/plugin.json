@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "excalidraw",
+	"version": "0.1.0",
+	"title": "Excalidraw",
+	"description": "Hand-drawn Excalidraw diagrams in the chat: they appear while the agent draws them, open in the full editor, and the agent carries on from what you changed.",
+	"icon": "draw",
+	"requires": ["pi.harness", "pi.sessions", "pi.transcript"]
+}

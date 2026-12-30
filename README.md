@@ -15,6 +15,7 @@ My [Pi Roam](https://pi.dev) plugins: one repository, each plugin in its own fol
 | [Todos](docs/todos.md) | `todos` | A small checklist card in the chat: the agent breaks its work into short steps, with a loading circle where it is now and a check for each step done | [`plugins/todos/`](plugins/todos/) |
 | [Kanban](docs/kanban.md) | `kanban` | Kanban boards for a project: cards in columns, labels, dependencies and comments shared by people and agents, with agent tools | [`plugins/kanban/`](plugins/kanban/) |
 | [Artifacts](docs/artifacts.md) | `artifacts` | Pages the agents make: opened beside the chat, edited in place, kept in the project, shared through the Pi's own sign-in | [`plugins/artifacts/`](plugins/artifacts/) |
+| [Excalidraw](docs/excalidraw.md) | `excalidraw` | Hand-drawn Excalidraw diagrams in the chat: they appear while the agent draws them, open in the full editor, and the agent carries on from what you changed (drawn by Excalidraw's hosted server) | [`plugins/excalidraw/`](plugins/excalidraw/) |
 | [LiteLLM](docs/litellm.md) | `litellm` | Named LiteLLM gateways as model providers: address and keys in Pi's vault, models listed from the gateway, per-model API and cost overrides, key usage from the gateway | [`plugins/litellm/`](plugins/litellm/) |
 | [Look](docs/look.md) | `look` | A flat, quiet look for the whole page: sidebar, chat, a one-line message box with folder, branch, model and context below it, requests, tabs and menus, in light and dark | [`plugins/look/`](plugins/look/) |
 
