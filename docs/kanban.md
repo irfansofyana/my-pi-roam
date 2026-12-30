@@ -28,6 +28,10 @@ with **+**, pasted or dropped. They go with the comment, and its message tells t
   lifecycle actions. Editors configure and make boards. One board per project place.
 - **Capture:** one field, on an empty board and under Backlog's **Add a card**: the first line becomes the title and the
   rest the description, and Enter adds the card. **New card** opens the whole form.
+- **Proposals:** cards an agent came up with itself arrive as a card in the chat and the Inbox (its `propose` tool), every
+  one ticked. **Create** makes the ticked ones in Backlog, all or none, with your name on them; **None of these** makes
+  none. Accepting the same proposal twice makes no card twice. The agent is told that you answered and reads the board.
+  Cards you asked for it makes at once with `create`.
 - **Tiles:** each card says one thing about itself, the loudest first (`lineOf` in `card-state.tsx`): failed, blocked,
   quiet, starting, queued, waiting for review, no agent, or its agent's last progress line. The panel and the app's lists
   use the same line. **Start** and **Retry** are on the tile.

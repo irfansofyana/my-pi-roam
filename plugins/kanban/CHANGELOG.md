@@ -2,6 +2,8 @@
 
 ### Added
 
+- Agents propose cards with `propose`: a person ticks the ones they want, in the chat or the Inbox, and only those are
+  made, by them.
 - Cards drag between columns. Dropping one with unlanded work on Done is refused with why.
 - Backlog, stopped and failed cards start from their tile; a queued card can leave the queue; a failed landing can be
   tried again; a card links to its session and its pull request.

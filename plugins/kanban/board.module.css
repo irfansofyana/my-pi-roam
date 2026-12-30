@@ -668,6 +668,35 @@
 	gap: var(--semantic-dimension-space-gap-small);
 }
 
+.proposed {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.proposedCard {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-block: var(--semantic-dimension-space-padding-x-small);
+	cursor: pointer;
+}
+
+.proposedCard > input {
+	flex: none;
+	margin: 0.2em 0 0;
+}
+
+.proposedWords {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
 /* In its own card's panel the review need not say which card it is, nor link to it. */
 .detail .reviewForm > :is(strong, a) {
 	display: none;

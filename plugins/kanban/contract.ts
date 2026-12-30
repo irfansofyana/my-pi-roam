@@ -465,6 +465,22 @@ export const NewCard = obj({
 /** What `create` takes (see `NewCard`). */
 export type NewCard = Static<typeof NewCard>;
 
+/** The most cards one proposal may hold: more than a person reads through at once belongs in several. */
+export const PROPOSAL_MAX = 20;
+
+/** One card an agent proposes. */
+export const ProposedCard = obj({
+	title: str({ min: 1, max: CARD_TITLE_MAX }),
+	description: opt(str({ max: CARD_DESCRIPTION_MAX })),
+	labels: opt(arr(Label, { max: CARD_LABELS_MAX })),
+});
+
+/** What `accept` takes: the proposal's request, and the cards of it the person kept. */
+export const AcceptCards = obj({
+	request: str({ min: 1, max: 100 }),
+	cards: arr(ProposedCard, { min: 1, max: PROPOSAL_MAX }),
+});
+
 /** What `edit` takes: only the fields given change. */
 export const CardChange = obj({
 	card: CardId,
@@ -577,6 +593,8 @@ export const BoardKind = kanbanPlugin.thing("board", {
 	methods: {
 		/** Makes a card, numbered after every card the board has had. */
 		create: method(NewCard, Card),
+		/** Makes a proposal's cards in Backlog, all or none; the same request again answers the cards it made. */
+		accept: method(AcceptCards, arr(Card)),
 		/** Changes the fields given on a card; the others stay. */
 		edit: method(CardChange, Card),
 		/** Moves a card to another column, at the end. Refused while a blocker is unfinished. */
@@ -650,6 +668,7 @@ export const BoardKind = kanbanPlugin.thing("board", {
 			gives: [
 				"read",
 				"create",
+				"accept",
 				"edit",
 				"move",
 				"comment",
@@ -702,4 +721,20 @@ export const Review = kanbanPlugin.request("review", {
 	title: messages.message("reviewTitle"),
 	describe: ({ number, title }) => `#${number} ${title}`,
 	waiting: "Waiting for a person to land the card or ask for changes",
+});
+
+/**
+ * Cards an agent proposes for a board: the person keeps the ones they want, which the form makes with their own rights,
+ * and the answer records how many. The agent is told it settled, and reads the board for what was made.
+ */
+export const Proposal = kanbanPlugin.request("proposal", {
+	version: 1,
+	input: obj({ board: BoardId, cards: arr(ProposedCard, { min: 1, max: PROPOSAL_MAX }) }),
+	answer: obj({ made: int({ min: 1, max: PROPOSAL_MAX }) }),
+	answeredBy: { atLeast: participant },
+	raisedBy: "agents",
+	workerRaise: true,
+	title: messages.message("proposalTitle"),
+	describe: ({ cards }) => (cards.length === 1 ? cards[0]!.title : `${cards.length} cards: ${cards[0]!.title}, …`),
+	waiting: "Waiting for a person to pick the cards",
 });

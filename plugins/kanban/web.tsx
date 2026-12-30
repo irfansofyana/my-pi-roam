@@ -20,10 +20,11 @@ import { ThreadsSessionContext } from "../threads/contract.web.ts";
 import styles from "./board.module.css";
 import { BOARD_READ, BoardRoute, BoardScreen } from "./board-view.tsx";
 import { CardSessionContext } from "./card-session-context.tsx";
-import { BoardKind, BoardView, KanbanApp, Review } from "./contract.ts";
+import { BoardKind, BoardView, KanbanApp, Proposal, Review } from "./contract.ts";
 import { KanbanTile } from "./home.tsx";
 import { messages } from "./messages.ts";
 import { kanbanPlugin } from "./plugin.ts";
+import { ProposalForm } from "./proposal.tsx";
 import { KANBAN_RAIL, KANBAN_RAIL_ROWS } from "./rail.tsx";
 import { BoardSettings, SETTINGS_READ } from "./settings.tsx";
 import { appRoute, KanbanAppPage } from "./todo.tsx";
@@ -59,6 +60,7 @@ export default defineFacet((_host, self) => {
 	homePart(self, { slot: "tile", part: kanbanPlugin.id("app"), component: KanbanTile });
 	self.contribute(Recommended, [{ place: Project, kinds: [BoardKind] }]);
 	requestForm(self, Review, ReviewForm);
+	requestForm(self, Proposal, ProposalForm);
 	self.contribute(ThreadsSessionContext, [
 		{ id: kanbanPlugin.id("card-context"), order: 10, component: CardSessionContext },
 	]);

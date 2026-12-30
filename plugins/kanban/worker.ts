@@ -34,6 +34,9 @@ import {
 	Label,
 	type MoveCard,
 	type NewCard,
+	PROPOSAL_MAX,
+	Proposal,
+	ProposedCard,
 	Review,
 	Stage,
 	StatusId,
@@ -210,6 +213,26 @@ function file() {
 			if (bytes.includes(0)) throw new Error(`kanban: ${name} is neither a picture nor text`);
 			const cut = bytes.byteLength > FILE_TEXT_MAX;
 			return answered({ name, text: bytes.subarray(0, FILE_TEXT_MAX).toString("utf8"), ...(cut ? { cut } : {}) });
+		},
+	});
+}
+
+/** `propose`: cards a person picks from before any is made. */
+function propose() {
+	return defineTool({
+		name: "propose",
+		description:
+			`Proposes 1 to ${PROPOSAL_MAX} new cards for a board (${BOARD_FROM}) in a card in the chat, where the person ` +
+			"keeps the ones they want: nothing is made until they answer, and you are told when they did. Use it when you " +
+			"broke work down yourself; use `create` for cards the person asked for. Answers `{ request }`.",
+		parameters: obj({ ...BOARD_ARG, cards: arr(ProposedCard, { min: 1, max: PROPOSAL_MAX }) }),
+		structuredOutputSchema: obj({ request: str() }),
+		execute: async ({ board, cards }, _api, context) => {
+			// Refused here for a board the agents may not write: a person would otherwise answer for nothing.
+			await chord(async (ctx) => void (await getThingWith(BoardKind, board, "write", ctx)), context);
+			const why = "The agent proposes cards for a Kanban board.";
+			const { request } = await raiseAsAgents(Proposal, { input: { board, cards }, why }, context);
+			return answered({ request });
 		},
 	});
 }
@@ -470,7 +493,7 @@ export default defineFacet((_host, self) => {
 		description: "Kanban boards: cards with columns, labels, dependencies and comments that people and agents share.",
 		instructions:
 			"Boards are project planning surfaces. Use `cards` to list, `card` to read one with its description and " +
-			"comments, `files` and `file` to see the pictures and files on it, `create` to add cards, `edit` to refine them, `move` to change columns, and `comment` to leave " +
+			"comments, `files` and `file` to see the pictures and files on it, `create` to add cards, `propose` to let the person pick from cards you suggest, `edit` to refine them, `move` to change columns, and `comment` to leave " +
 			"decisions. A card session reports with progress and depends on other cards with block; a blocked card cannot " +
 			"move forward until every blocker reaches " +
 			"Done. Prefer clear descriptions and small cards.",
@@ -481,6 +504,7 @@ export default defineFacet((_host, self) => {
 			files(),
 			file(),
 			create(),
+			propose(),
 			edit(),
 			move(),
 			comment(),

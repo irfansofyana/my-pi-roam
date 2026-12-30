@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, SessionRequests } from "@earendil-works/pi-roam/v1";
 import {
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
@@ -110,6 +110,34 @@ it("installs progress/block but refuses them when the session does not own the c
 	const result = await h.ask("Try reporting progress on an unowned card.", context);
 	assert.equal(result.status, "done");
 	assert.match(resultsText(), /own agent/);
+});
+
+it("proposes cards without making any, and asks a person to pick", async () => {
+	h.respond([
+		fauxAssistantMessage(
+			[
+				fauxToolCall("codemode", {
+					code:
+						'const { board } = await tools.kanban__board__make({ name: "Plan" }); ' +
+						'const { request } = await tools.kanban__board__propose({ board, cards: [{ title: "One" }, { title: "Two" }] }); ' +
+						"const { cards } = await tools.kanban__board__cards({ board }); " +
+						"return { asked: request.length > 0, made: cards.length };",
+				}),
+			],
+			{ stopReason: "toolUse" },
+		),
+		fauxAssistantMessage([fauxText("Proposed.")]),
+	]);
+	assert.equal((await h.ask("Break it down.", context)).status, "done");
+	assert.match(resultsText(), /"asked":\s*true,\s*"made":\s*0/);
+	const { rows } = await h.host.root(
+		async (ctx) => (await ctx.get(SessionRequests, { session: h.session })).page({ closed: false, limit: 5 }, ctx),
+		context,
+	);
+	assert.deepEqual(
+		rows.map((row) => row.type),
+		["kanban.proposal"],
+	);
 });
 
 it("puts a note on a file's line as a comment a person reads", async () => {

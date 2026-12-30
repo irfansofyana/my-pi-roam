@@ -4,9 +4,17 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { caseServer } from "@earendil-works/pi-roam/v1/testing";
-import type { BoardId, Card } from "../contract.ts";
+import {
+	BACKGROUND_CONTEXT as context,
+	type PersonId,
+	type RequestId,
+	type Static,
+	sessionOf,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { agentAsks, caseServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { type BoardId, type Card, Proposal } from "../contract.ts";
 import { KanbanStore } from "../store.ts";
 
 /** Puts `cards` on `board` as they are, their numbers too. */
@@ -51,4 +59,21 @@ export async function repository(branch: string): Promise<{ readonly folder: str
 	writeFileSync(join(worktree, "README.md"), "hello\nhello\n");
 	writeFileSync(join(worktree, "src/app.ts"), "added line\n");
 	return { folder, worktree };
+}
+
+/** Has an agent of a new session in `workspace` propose `cards` for `board`; answers the ask. */
+export async function proposed(
+	workspace: WorkspaceId,
+	person: PersonId,
+	board: BoardId,
+	cards: Static<typeof Proposal.input>["cards"],
+): Promise<RequestId> {
+	const { host } = caseServer();
+	const things = await thingsStore(host, context);
+	const by = { kind: "person", person } as const;
+	const row = await things.makeWorkspace(
+		{ kind: SessionWorkspace.name, name: "Chat", workspace, input: {}, by },
+		context,
+	);
+	return agentAsks(host, sessionOf(row), Proposal, { input: { board, cards }, why: "A test." }, context);
 }
