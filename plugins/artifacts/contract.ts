@@ -103,11 +103,18 @@ export const PageStats = obj({
 	share: ShareState,
 });
 
-/** What every list shows of a page: its newest revision, who wrote it, and whether it is shared. */
+/** A page's summary as lists read it. */
+const Summary = obj({ version: int({ min: 1 }), savedBy: str(), shared: bool(), format: opt(PageFormat) });
+
+/**
+ * What every list shows of a page: its newest revision, who wrote it, whether it is shared, and its format (none on a
+ * page last saved under version 1, which had no format).
+ */
 export const PageSummary = defineSummary({
-	version: 1,
-	schema: obj({ version: int({ min: 1 }), savedBy: str(), shared: bool() }),
+	version: 2,
+	schema: Summary,
 	fields: ["version"],
+	migrate: (old) => old as Static<typeof Summary>,
 });
 
 /** The library app's id: every page the reader can reach, across projects and Global. */

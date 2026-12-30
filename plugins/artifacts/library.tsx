@@ -1,12 +1,15 @@
 // The Artifacts library: every page below the place it is opened from, in projects, in Global and in sessions (where an
 // agent makes one unless told otherwise), the newest save first, with its place, its version, when and who saved it
-// last, and whether it is shared. A title search and a place filter narrow it; New makes a page in a project or Global.
+// last, and whether it is shared. A title search and a place filter narrow it; New makes a page in a project or Global and
+// opens it to be named and typed in.
 
 import { Button } from "@earendil-works/elanor-react";
 import { type PersonId, PI_WORKSPACE, type Static, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	AddIcon,
 	type AppProps,
+	CodeIcon,
 	DescriptionIcon,
 	ErrorLine,
 	NotAvailable,
@@ -14,6 +17,7 @@ import {
 	useLinks,
 	useMakeIn,
 	useMessages,
+	usePageSlot,
 	usePerson,
 	useRolePlaces,
 	useSelection,
@@ -21,10 +25,11 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import styles from "./artifacts.module.css";
-import { AllPages, type PageId, PageKind, type PageSummary, PageView } from "./contract.ts";
+import { AllPages, type PageFormat, type PageId, PageKind, type PageSummary, PageView } from "./contract.ts";
+import { JustMade } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 
-/** One page as the library lists it. `version` and `savedBy` are missing for a page not saved since lists showed them. */
+/** One page as the library lists it. `version`, `savedBy` and `format` are missing for a page not saved since lists showed them. */
 type Entry = {
 	readonly page: PageId;
 	readonly workspace: WorkspaceId;
@@ -34,6 +39,7 @@ type Entry = {
 	readonly version: number | undefined;
 	readonly savedBy: string | undefined;
 	readonly shared: boolean;
+	readonly format: PageFormat | undefined;
 };
 
 /** A place New can make a page in: a project, or Global at Pi itself. */
@@ -69,6 +75,7 @@ function NewPage({ under }: { readonly under: WorkspaceId }) {
 	const { places } = usePlaces(under);
 	const [asked, setAsked] = useState<WorkspaceId>();
 	const make = useMakeIn();
+	const [, setMade] = usePageSlot(JustMade);
 	const action = useAction();
 	const links = useLinks();
 	const offered = places.filter((place) => place.mayMake);
@@ -103,11 +110,10 @@ function NewPage({ under }: { readonly under: WorkspaceId }) {
 					const done = await action.run((ctx) =>
 						make(target, PageKind, { name: t("newPageName"), input: { format: "markdown" } }, ctx),
 					);
-					if (done.kind === "done")
-						links.open(
-							{ kind: "thing", workspace: target, thing: done.value.thing as PageId },
-							{ kind: "view", view: PageView },
-						);
+					if (done.kind !== "done") return;
+					const thing = done.value.thing as PageId;
+					setMade(thing);
+					links.open({ kind: "thing", workspace: target, thing }, { kind: "view", view: PageView });
 				}}
 			>
 				{t("newPage")}
@@ -132,17 +138,25 @@ export function LibraryRows({ under, compact = false }: { readonly under: Worksp
 	const entries = useMemo(
 		() =>
 			found.map((row): Entry => {
+				const parent = names.workspaces.get(row.parent);
+				const name = parent?.name ?? "";
 				const summary = row.summary as Static<typeof PageSummary.schema> | null | undefined;
 				return {
 					page: row.row as PageId,
 					workspace: row.parent,
+					// A session's name reads like a project's, so it says which it is.
 					place:
-						row.parent === globalWorkspace ? t("globalPlace") : (names.workspaces.get(row.parent)?.name ?? ""),
+						row.parent === globalWorkspace
+							? t("globalPlace")
+							: parent?.kind === SessionWorkspace.name
+								? t("inSession", name)
+								: name,
 					name: row.name,
 					savedAt: row.touchedAt,
 					version: summary?.version,
 					savedBy: summary?.savedBy,
 					shared: summary?.shared === true,
+					format: summary?.format,
 				};
 			}),
 		[found, names, globalWorkspace, t],
@@ -213,9 +227,11 @@ export function LibraryRows({ under, compact = false }: { readonly under: Worksp
 									{ kind: "view", view: PageView },
 								)}
 							>
-								<DescriptionIcon />
-								<span className={styles.rowName}>{entry.name}</span>
-								<RowLine entry={entry} />
+								<FormatIcon format={entry.format} />
+								<span className={styles.rowWords}>
+									<span className={styles.rowName}>{entry.name}</span>
+									<RowLine entry={entry} />
+								</span>
 							</a>
 						</li>
 					))
@@ -247,6 +263,17 @@ export function LibraryPage({ root }: AppProps) {
 			</header>
 			<LibraryRows under={root ?? PI_WORKSPACE} />
 		</div>
+	);
+}
+
+/** What kind of page a row is, by its icon; a page whose format the list doesn't know yet has the plain one. */
+function FormatIcon({ format }: { readonly format: PageFormat | undefined }) {
+	const { t } = useMessages(messages);
+	const title = format === undefined ? undefined : t(format === "html" ? "htmlPage" : "markdownPage");
+	return (
+		<span className={styles.rowIcon} title={title} data-artifacts-format={format}>
+			{format === "html" ? <CodeIcon /> : <DescriptionIcon />}
+		</span>
 	);
 }
 

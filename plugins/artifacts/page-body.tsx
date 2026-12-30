@@ -1,25 +1,34 @@
-// One page, wherever it shows (the pane beside a chat, its own page): its bar (title, version, Edit, Share, Download) over its
+// One page, wherever it shows (the pane beside a chat, its own page): its bar (title, version, Edit, Share, More) over its
 // body. A Markdown page is its live text; an HTML page is its newest revision in a frame, edited as source. Picking an
 // older version only shows it; Restore makes it the newest, as a new version.
 
-import { Button } from "@earendil-works/elanor-react";
+import { Button, IconButton } from "@earendil-works/elanor-react";
 import type { Static, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
+	ConfirmPopover,
+	DownloadIcon,
+	EditIcon,
 	ErrorLine,
 	type Held,
+	Menu,
+	MoreHorizIcon,
 	useAction,
 	useCollabText,
 	useErrorText,
 	useMessages,
+	usePageSlot,
+	usePopup,
 } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import styles from "./artifacts.module.css";
 import { editorCaret, sourceShown } from "./caret.ts";
 import { type PageId, type PageKind, PageText, type RevisionRow } from "./contract.ts";
+import { Drafts, JustMade } from "./contract.web.ts";
 import { MarkdownPage, Rendered, type Tick, type Typing } from "./markdown-page.tsx";
 import { messages } from "./messages.ts";
 import { useToProject } from "./move-to-project.ts";
 import { downloadSource, type PageAccess, PageFrame } from "./page-frame.tsx";
+import { type NamedBy, PageTitle, useRename } from "./page-title.tsx";
 import { SharePanel } from "./share-panel.tsx";
 
 /** What a page's hold follows: its format and its newest version. */
@@ -28,15 +37,16 @@ export const PAGE_READ = ["now"] as const;
 /** A page held as its views need it. */
 export type HeldPage = Held<typeof PageKind.contract, typeof PAGE_READ>;
 
-/** An HTML page's source being edited, and the version it was taken from. */
-type Draft = { readonly source: string; readonly from: number };
-
-/** Page `page` as `held` from `at`, named `title`; `lead` goes before the title. `shown` is an older version, or none for the newest. */
+/**
+ * Page `page` as `held` from `at`, named `title`, which the bar leaves out where the window names it (`named`); `lead`
+ * goes before the title. `shown` is an older version, or none for the newest.
+ */
 export function PageBody({
 	at,
 	page,
 	held,
 	title,
+	named = false,
 	lead,
 	shown,
 	onShow,
@@ -45,6 +55,7 @@ export function PageBody({
 	readonly page: PageId;
 	readonly held: HeldPage;
 	readonly title: string;
+	readonly named?: boolean;
 	readonly lead?: ReactNode;
 	readonly shown: number | undefined;
 	readonly onShow: (version: number | undefined) => void;
@@ -62,12 +73,34 @@ export function PageBody({
 	const [plain, setPlain] = useState(false);
 	const type = (at: number) => setTyping({ at, as: plain ? "source" : "page" });
 	const body = useRef<HTMLDivElement>(null);
-	const [draft, setDraft] = useState<Draft>();
+	const [draft, setDraft] = usePageSlot(Drafts, page);
+	const rename = useRename(at, page);
+	// `new`: the page was just made, so its text is typed in right after its name.
+	const [naming, setNaming] = useState<"new" | "again">();
 	const [sharing, setSharing] = useState(false);
 	const older = shown !== undefined && shown !== newest ? shown : undefined;
 	const versions = useVersions(read, newest);
 	const writable = markdown ? text.kind === "open" && text.writable && write !== undefined : write !== undefined;
-	const editing = older === undefined && writable && (markdown ? typing !== undefined : draft !== undefined);
+	const editing = older === undefined && writable && (markdown ? typing !== undefined : draft !== null);
+	const dirty = draft !== null && draft.source !== draft.was;
+	// Someone saved since the draft was taken: saving it then says so, and goes on top of theirs.
+	const movedOn = draft !== null && newest > draft.from && !action.pending;
+
+	// A page just made opens to be named, then typed in.
+	const [made, setMade] = usePageSlot(JustMade);
+	const begin = useEffectEvent(() => {
+		setMade(null);
+		if (rename === undefined) type(0);
+		else setNaming("new");
+	});
+	const beginning = made === page && writable && rename !== "loading";
+	useEffect(() => {
+		if (beginning) begin();
+	}, [beginning]);
+	const onNamed = (by: NamedBy) => {
+		setNaming(undefined);
+		if (naming === "new" && by === "key") type(0);
+	};
 
 	// Leaving the editor any way, Done or another view, keeps what was typed as a version.
 	const keep = useEffectEvent(() => {
@@ -104,7 +137,10 @@ export function PageBody({
 		}
 		if (read === undefined) return;
 		const done = await action.run((ctx) => read.readSource({}, ctx));
-		if (done.kind === "done") setDraft({ source: done.value.source, from: done.value.version });
+		if (done.kind === "done") {
+			const { source, version } = done.value;
+			setDraft({ source, was: source, from: version });
+		}
 	};
 	const finish = async () => {
 		if (markdown) {
@@ -113,12 +149,12 @@ export function PageBody({
 			if ((await action.run(() => text.session.flush())).kind === "done") setTyping(undefined);
 			return;
 		}
-		if (write === undefined || draft === undefined) return;
+		if (write === undefined || draft === null) return;
 		const done = await action.run((ctx) =>
-			write.writeSource({ source: draft.source, expectedVersion: draft.from }, ctx),
+			write.writeSource({ source: draft.source, expectedVersion: movedOn ? newest : draft.from }, ctx),
 		);
 		// Refused (someone saved meanwhile): the words typed stay, with the reason under them.
-		if (done.kind === "done") setDraft(undefined);
+		if (done.kind === "done") setDraft(null);
 	};
 	const restore = async (version: number) => {
 		if (write === undefined) return;
@@ -134,8 +170,15 @@ export function PageBody({
 		<>
 			<header className={styles.bar}>
 				{lead}
-				<h2 className={styles.title}>{title}</h2>
-				<span className={styles.spacer} />
+				<PageTitle
+					page={page}
+					title={title}
+					rename={rename}
+					naming={naming !== undefined}
+					hidden={named}
+					onName={() => setNaming("again")}
+					onNamed={onNamed}
+				/>
 				{editing ? null : versions.length > 1 ? (
 					<select
 						className={styles.version}
@@ -175,23 +218,24 @@ export function PageBody({
 								</Button>
 							)
 						) : (
-							<Button
-								density="compact"
-								hierarchy="tertiary"
-								data-artifacts-cancel=""
-								onClick={() => setDraft(undefined)}
-							>
-								{t("cancel")}
-							</Button>
+							<>
+								{dirty ? (
+									<span className={styles.version} data-artifacts-unsaved="">
+										{t("unsaved")}
+									</span>
+								) : null}
+								<CancelDraft dirty={dirty} onCancel={() => setDraft(null)} />
+							</>
 						)}
 						<Button
 							density="compact"
 							hierarchy="primary"
 							pending={action.pending}
+							disabled={!markdown && !dirty}
 							data-artifacts-done=""
 							onClick={() => void finish()}
 						>
-							{markdown ? t("done") : t("save")}
+							{markdown ? t("done") : movedOn ? t("saveOver", newest) : t("save")}
 						</Button>
 					</>
 				) : (
@@ -235,23 +279,24 @@ export function PageBody({
 								{share.on ? t("sharedNow") : t("share")}
 							</Button>
 						)}
-						<Button
-							density="compact"
-							hierarchy="tertiary"
-							data-artifacts-download=""
-							onClick={() => void download()}
-						>
-							{t("download")}
-						</Button>
+						<PageMenu
+							onRename={rename === "loading" || rename === undefined ? undefined : () => setNaming("again")}
+							onDownload={() => void download()}
+						/>
 					</>
 				)}
 			</header>
 			{sharing && !editing && write !== undefined ? (
 				<SharePanel share={share} write={write} newest={newest} versions={versions.map(({ version }) => version)} />
 			) : null}
+			{editing && movedOn ? (
+				<output className={styles.ask} data-artifacts-moved-on="">
+					{t("movedOn", newest)}
+				</output>
+			) : null}
 			<div className={styles.body} ref={body}>
 				{read === undefined ? null : !markdown ? (
-					editing && draft !== undefined ? (
+					editing && draft !== null ? (
 						<textarea
 							className={styles.editor}
 							aria-label={t("source")}
@@ -283,6 +328,63 @@ export function PageBody({
 				<ErrorLine text={action.error} />
 			</div>
 		</>
+	);
+}
+
+/** Cancel, out of an HTML page's source: at once with nothing typed, else asked first. */
+function CancelDraft({ dirty, onCancel }: { readonly dirty: boolean; readonly onCancel: () => void }) {
+	const { t } = useMessages(messages);
+	const button = (
+		<Button density="compact" hierarchy="tertiary" data-artifacts-cancel="" onClick={dirty ? undefined : onCancel}>
+			{t("cancel")}
+		</Button>
+	);
+	if (!dirty) return button;
+	return (
+		<ConfirmPopover
+			trigger={button}
+			title={t("discardTitle")}
+			text={t("discardText")}
+			act={t("discard")}
+			onConfirm={async () => onCancel()}
+		/>
+	);
+}
+
+/** What a page's header has less often: Rename, for whoever may, and Download. */
+function PageMenu({
+	onRename,
+	onDownload,
+}: {
+	readonly onRename: (() => void) | undefined;
+	readonly onDownload: () => void;
+}) {
+	const { t } = useMessages(messages);
+	const popup = usePopup();
+	return (
+		<Menu.Root popup={popup}>
+			<Menu.Trigger
+				render={
+					<IconButton aria-label={t("pageMenu")} density="compact" hierarchy="tertiary" data-artifacts-menu="" />
+				}
+			>
+				<MoreHorizIcon />
+			</Menu.Trigger>
+			<Menu.Portal>
+				<Menu.Positioner align="end" sideOffset={4}>
+					<Menu.Popup>
+						{onRename === undefined ? null : (
+							<Menu.Item icon={<EditIcon />} data-artifacts-rename="" onClick={onRename}>
+								{t("rename")}
+							</Menu.Item>
+						)}
+						<Menu.Item icon={<DownloadIcon />} data-artifacts-download="" onClick={onDownload}>
+							{t("download")}
+						</Menu.Item>
+					</Menu.Popup>
+				</Menu.Positioner>
+			</Menu.Portal>
+		</Menu.Root>
 	);
 }
 

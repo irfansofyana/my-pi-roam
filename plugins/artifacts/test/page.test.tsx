@@ -22,14 +22,105 @@ async function week(): Promise<ComponentPage> {
 const asked = (page: ComponentPage, method: string) =>
 	page.calls.log.filter((call) => call.method === method).map((call) => call.args[0] as Record<string, unknown>);
 
+/** The element `selector` names, there now. */
+function found(selector: string): HTMLElement {
+	const element = document.querySelector<HTMLElement>(selector);
+	assert.ok(element !== null, selector);
+	return element;
+}
+
+/** The field an HTML page's source is typed in, while it is. */
+const editor = () => document.querySelector<HTMLTextAreaElement>("[data-artifacts-editor]");
+
+/** Presses the header's control `name` once it can be pressed. */
+async function press(page: ComponentPage, name: string): Promise<void> {
+	const button = await waitFor(() => {
+		const control = found(`[data-artifacts-${name}]`);
+		assert.ok(!control.matches(":disabled, [aria-disabled=true]"), name);
+		return control;
+	});
+	await page.user.click(button);
+}
+
+/** Opens the page's source and types `words` at its end. */
+async function typeHtml(page: ComponentPage, words: string): Promise<void> {
+	await press(page, "edit");
+	const field = await waitFor(() => {
+		const open = editor();
+		assert.ok(open !== null);
+		return open;
+	});
+	await page.user.click(field);
+	await page.user.keyboard(`{Control>}{End}{/Control}${words}`);
+	await waitFor(() => assert.ok(editor()?.value.endsWith(words)));
+}
+
 describe("the page's own page", () => {
 	it("draws the newest source with its version, its title and a Download", async () => {
 		const page = await week();
 		await page.screen.findByText("Week");
 		await waitFor(() => assert.ok(document.querySelector("[data-artifacts-versions]") !== null));
 		assert.match(document.querySelector("[data-artifacts-page]")?.textContent ?? "", /v2/);
-		assert.ok(document.querySelector("[data-artifacts-download]") !== null, "Download is offered");
+		await page.user.click(document.querySelector("[data-artifacts-menu]")!);
+		await waitFor(() =>
+			assert.ok(document.querySelector("[data-artifacts-download]") !== null, "Download is offered"),
+		);
 		assert.equal(document.querySelector("[data-artifacts-to-project]"), null, "no project, no Move to project");
+	});
+
+	it("goes back to the library from its header", async () => {
+		const page = await week();
+		const back = () => document.querySelector<HTMLButtonElement>("[data-artifacts-to-library]");
+		await waitFor(() => assert.ok(back()?.matches(":not(:disabled, [aria-disabled=true])")));
+		await page.user.click(back()!);
+		await waitFor(() => assert.match(location.href, /app=artifacts\.library/));
+	});
+
+	it("keeps HTML being typed when its page is left, and asks before Cancel drops it", async () => {
+		const page = await componentPage();
+		const input = { source: "<h1>One</h1>" };
+		const thing = await page.make(PageKind, { name: "Week", input });
+		const other = await page.make(PageKind, { name: "Other", input });
+		page.show(thing, PageView);
+		await typeHtml(page, "<p>mine</p>");
+		page.show(other, PageView);
+		await page.screen.findByText("Other");
+		await waitFor(() => assert.equal(editor(), null, "another page has no draft"));
+		page.show(thing, PageView);
+		await waitFor(() => assert.equal(editor()?.value, "<h1>One</h1><p>mine</p>"));
+		await press(page, "cancel");
+		await page.user.click(await waitFor(() => found("[data-things-confirm-cancel]")));
+		assert.equal(editor()?.value, "<h1>One</h1><p>mine</p>", "asked, and kept");
+		await press(page, "cancel");
+		await page.user.click(await waitFor(() => found("[data-things-confirm-go]")));
+		await waitFor(() => assert.equal(editor(), null));
+		assert.deepEqual(asked(page, "writeSource"), []);
+	});
+
+	it("says when someone saved meanwhile, and then saves on top of theirs", async () => {
+		const page = await componentPage();
+		const thing = await page.make(PageKind, { name: "Week", input: { source: "<h1>One</h1>" } });
+		page.show(thing, PageView);
+		await typeHtml(page, "<p>mine</p>");
+		await saved(page, { workspace: page.team, thing }, ["<h1>Theirs</h1>"]);
+		await waitFor(() => assert.match(found("[data-artifacts-moved-on]").textContent ?? "", /Version 2/));
+		assert.equal(editor()?.value, "<h1>One</h1><p>mine</p>");
+		await press(page, "done");
+		await waitFor(() => assert.equal(editor(), null));
+		assert.deepEqual(asked(page, "writeSource"), [{ source: "<h1>One</h1><p>mine</p>", expectedVersion: 2 }]);
+		await waitFor(() => assert.match(document.querySelector("[data-artifacts-page]")?.textContent ?? "", /v3/));
+	});
+
+	it("is renamed by a press on its name, or left as it was by Escape", async () => {
+		const page = await componentPage({ as: "owner" });
+		const thing = await page.make(PageKind, { name: "Week", input: { source: "<h1>One</h1>" } });
+		page.show(thing, PageView);
+		await page.user.click(await waitFor(() => found("[data-artifacts-title]")));
+		await page.user.keyboard("No{Escape}");
+		await page.screen.findByText("Week");
+		await page.user.click(found("[data-artifacts-title]"));
+		await page.user.keyboard("Month{Enter}");
+		await waitFor(() => assert.equal(found("[data-artifacts-title]").textContent, "Month"));
 	});
 
 	it("shows an earlier version from its picker, changing nothing, then restores it as the newest", async () => {

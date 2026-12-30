@@ -272,7 +272,8 @@ async function afterSave(
 		const gone = thinned(items, REVISIONS_MAX, share.on ? Number(share.pin) : undefined);
 		if (gone.length > 0) await store.drop({ page, versions: gone }, ctx);
 		if (versions < 1 || savedAt === undefined) return;
-		const summary = { version: versions, savedBy: savedBy ?? UNKNOWN, shared: share.on };
+		const format = await store.format({ page }, ctx);
+		const summary = { version: versions, savedBy: savedBy ?? UNKNOWN, shared: share.on, format };
 		await setRowFacts(things, PageKind, { row: page, touchedAt: savedAt, summary }, ctx);
 	} catch (error) {
 		if (ctx.abortSignal?.aborted !== true) reportError(`artifacts: ${page}'s facts were not published`, error, ctx);
