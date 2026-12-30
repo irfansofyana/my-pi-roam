@@ -41,6 +41,8 @@
 		"./kanban/contract": "./plugins/kanban/contract.ts",
 		"./artifacts/contract": "./plugins/artifacts/contract.ts",
 		"./artifacts/contract.web": "./plugins/artifacts/contract.web.ts",
+		"./genui/contract": "./plugins/genui/contract.ts",
+		"./genui/contract.web": "./plugins/genui/contract.web.ts",
 		"./excalidraw/contract": "./plugins/excalidraw/contract.ts",
 		"./litellm/contract": "./plugins/litellm/contract.ts"
 	}

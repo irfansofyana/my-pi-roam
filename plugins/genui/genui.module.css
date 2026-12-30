@@ -1,0 +1,208 @@
+/* GenUI's form and chart cards: the page's own Elanor tokens; a chart's colours come from `chart-colors.ts`. */
+
+.card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	box-sizing: border-box;
+	/* All the transcript gives: the chart is drawn to its box, which would otherwise shrink to the legend. */
+	inline-size: 100%;
+	margin: var(--semantic-dimension-space-gap-x-small) 0 0;
+	padding: var(--semantic-dimension-space-padding-medium);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--genui-surface);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.head,
+.legend,
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--semantic-dimension-space-gap-xx-small) var(--semantic-dimension-space-gap-small);
+}
+
+.title {
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+	overflow-wrap: anywhere;
+}
+
+.quiet {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.key {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.swatch {
+	inline-size: 10px;
+	block-size: 10px;
+	border-radius: 3px;
+}
+
+.keyLine {
+	inline-size: 12px;
+	block-size: 2px;
+}
+
+.plot {
+	position: relative;
+}
+
+.card svg {
+	display: block;
+	touch-action: pan-y;
+}
+
+.card svg:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+}
+
+.tooltip {
+	position: absolute;
+	inset-block-start: 8px;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	max-inline-size: 60%;
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--genui-surface);
+	pointer-events: none;
+}
+
+.tableBox {
+	overflow-x: auto;
+}
+
+.table {
+	inline-size: 100%;
+	border-collapse: collapse;
+	font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+	padding: var(--semantic-dimension-space-padding-x-small);
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	font-weight: inherit;
+	text-align: end;
+}
+
+.table th:first-child {
+	text-align: start;
+}
+
+.table thead th {
+	color: var(--semantic-color-text-secondary);
+}
+
+.form {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.field > legend {
+	padding: 0;
+	margin-block-end: var(--semantic-dimension-space-gap-x-small);
+}
+
+.options {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+}
+
+.inline {
+	display: flex;
+	gap: var(--semantic-dimension-space-gap-medium);
+}
+
+.option {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-block: var(--semantic-dimension-space-padding-x-small);
+	cursor: pointer;
+}
+
+.option input {
+	flex: none;
+	margin: 0.2em 0 0;
+}
+
+.optionWords {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.tag {
+	padding: 0 6px;
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.input {
+	box-sizing: border-box;
+	inline-size: 100%;
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-surface);
+	color: inherit;
+	font: inherit;
+	resize: vertical;
+	/* A second line grows the field rather than scrolling the first away. */
+	field-sizing: content;
+}
+
+/* Under 16px iOS zooms the whole page into a focused field. */
+@media (pointer: coarse) {
+	.input {
+		font-size: 16px;
+	}
+}
+
+.sent {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	margin: 0;
+}
+
+.sent dt {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.sent dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
