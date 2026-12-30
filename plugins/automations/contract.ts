@@ -29,6 +29,7 @@ import {
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { ModelChoice, toolSwitches } from "@earendil-works/pi-roam/v1/harness";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { messages } from "./messages.ts";
 import { automationsPlugin } from "./plugin.ts";
 
@@ -43,6 +44,13 @@ export const AutomationsView = automationsPlugin.view("page");
 
 /** The listed Automations app. */
 export const AutomationsApp = automationsPlugin.app("app");
+
+/** Every session the reader is in, the last used first: what an automation can wake. */
+export const WakeableSessions = automationsPlugin.selection("sessions", {
+	kinds: [SessionWorkspace],
+	depth: "below",
+	sort: [{ by: "touchedAt", dir: "desc" }],
+});
 
 /** The longest prompt, in characters. */
 export const PROMPT_MAX = 50_000;
