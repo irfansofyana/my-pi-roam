@@ -81,6 +81,9 @@ const GatewayConfigValue = litellmPlugin.thingValue(LitellmModels, "config", {
 	version: 2,
 	schema: GatewayConfig,
 	empty: EMPTY_GATEWAY,
+	// Version 2 only added optional fields to a catalog model (thinkingLevels, adaptiveThinking): a version 1 value
+	// already matches the schema, so it is read as it is.
+	migrate: (old) => old as GatewayConfig,
 });
 
 /** Each gateway's prompt cache settings. */
