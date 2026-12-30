@@ -1,0 +1,518 @@
+/* A card's changes: the short list in its panel, and the page over the board. Elanor tokens only; the page asks its own
+ * width, as the board does, because it also opens in half a window. */
+
+.gap {
+	flex: 1 1 auto;
+}
+
+/* Files: a letter, the name, the counts. */
+
+.files {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.file {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	box-sizing: border-box;
+	inline-size: 100%;
+	padding: var(--semantic-dimension-space-padding-x-small);
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	text-align: start;
+	cursor: pointer;
+}
+
+.file:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.file[aria-current] {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+:is(.file, .fold, .boxNoteOpen, button.number):focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-ring));
+}
+
+.letter {
+	flex: none;
+	inline-size: 1.25rem;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-code-secondary);
+	text-align: center;
+}
+
+.letter[data-letter="A"] {
+	background: var(--semantic-color-background-fill-secondary-positive);
+	color: var(--semantic-color-text-on-secondary-fill-positive);
+}
+
+.letter[data-letter="D"] {
+	background: var(--semantic-color-background-fill-secondary-negative);
+	color: var(--semantic-color-text-on-secondary-fill-negative);
+}
+
+.path {
+	display: flex;
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	white-space: nowrap;
+}
+
+.folder {
+	overflow: hidden;
+	flex: 0 1 auto;
+	min-inline-size: 0;
+	color: var(--semantic-color-text-secondary);
+	text-overflow: ellipsis;
+}
+
+.name {
+	overflow: hidden;
+	flex: 0 0.001 auto;
+	min-inline-size: 0;
+	text-overflow: ellipsis;
+}
+
+.counts {
+	display: inline-flex;
+	flex: none;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-code-secondary);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.plus {
+	color: var(--semantic-color-text-positive);
+}
+
+.minus {
+	color: var(--semantic-color-text-negative);
+}
+
+.summaryHead {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+/* The page. */
+
+.page {
+	--kanban-bar: 3.5rem;
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	container-type: inline-size;
+	inline-size: 100%;
+	min-inline-size: 0;
+	outline: none;
+}
+
+.bar {
+	position: sticky;
+	z-index: 3;
+	inset-block-start: 0;
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-medium);
+	box-sizing: border-box;
+	min-block-size: var(--kanban-bar);
+	background: var(--semantic-color-background-canvas);
+}
+
+.barTitle {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-inline-size: 0;
+}
+
+.bar .barName {
+	overflow: hidden;
+	margin: 0;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.barTotal {
+	display: inline-flex;
+	flex: none;
+	align-items: baseline;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.body {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--semantic-dimension-space-gap-large);
+	min-inline-size: 0;
+}
+
+.side {
+	position: sticky;
+	inset-block-start: var(--kanban-bar);
+	flex: none;
+	box-sizing: border-box;
+	inline-size: clamp(10rem, var(--kanban-width, 18rem), 50cqi);
+	max-block-size: calc(100dvh - var(--kanban-bar) - 6rem);
+}
+
+.side > .files {
+	max-block-size: inherit;
+	overflow-y: auto;
+}
+
+.diffs {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	min-inline-size: 0;
+}
+
+.diff {
+	scroll-margin-block-start: var(--kanban-bar);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-surface);
+}
+
+.diffHead {
+	position: sticky;
+	z-index: 2;
+	inset-block-start: var(--kanban-bar);
+	margin: 0;
+	border-radius: inherit;
+	background: var(--semantic-color-background-canvas);
+}
+
+.fold {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	box-sizing: border-box;
+	inline-size: 100%;
+	padding: var(--semantic-dimension-space-padding-small);
+	border: 0;
+	border-radius: inherit;
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+	text-align: start;
+	cursor: pointer;
+}
+
+.fold[aria-expanded="true"] {
+	border-end-start-radius: 0;
+	border-end-end-radius: 0;
+}
+
+.fold > svg {
+	flex: none;
+	inline-size: 1.25rem;
+	block-size: 1.25rem;
+}
+
+.fold .folder {
+	font-weight: normal;
+}
+
+.said {
+	margin: 0;
+	padding: var(--semantic-dimension-space-padding-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.lines {
+	overflow: hidden;
+	padding-block-end: var(--semantic-dimension-space-padding-xx-small);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-code-secondary);
+	tab-size: 4;
+}
+
+.hunk {
+	overflow: hidden;
+	margin-block: var(--semantic-dimension-space-padding-x-small);
+	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-small);
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	color: var(--semantic-color-text-secondary);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.lines > .hunk:first-child {
+	margin-block-start: 0;
+}
+
+.pair {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.pair > .row:last-child {
+	border-inline-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+}
+
+.row {
+	position: relative;
+	display: flex;
+	min-inline-size: 0;
+}
+
+/* The fills are strong for a whole line, and the code on them keeps its own colors. */
+.row[data-kind="add"] {
+	background: color-mix(in oklab, var(--semantic-color-background-fill-secondary-positive) 55%, transparent);
+}
+
+.row[data-kind="del"] {
+	background: color-mix(in oklab, var(--semantic-color-background-fill-secondary-negative) 55%, transparent);
+}
+
+.row[data-kind="none"] {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.number {
+	display: flex;
+	flex: none;
+	/* At its line's first row, also when the line wraps. */
+	align-items: flex-start;
+	justify-content: flex-end;
+	box-sizing: border-box;
+	min-inline-size: 3.25rem;
+	padding: 0 var(--semantic-dimension-space-padding-x-small);
+	border: 0;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: inherit;
+	font-variant-numeric: tabular-nums;
+	user-select: none;
+}
+
+button.number {
+	position: relative;
+	cursor: pointer;
+}
+
+/* On the line under the pointer: a note can be written here. */
+.row:hover > button.number::before {
+	position: absolute;
+	inset-inline-start: var(--semantic-dimension-space-padding-x-small);
+	content: "+" / "";
+}
+
+.row[data-kind="add"] > .number {
+	color: var(--semantic-color-text-on-secondary-fill-positive);
+}
+
+.row[data-kind="del"] > .number {
+	color: var(--semantic-color-text-on-secondary-fill-negative);
+}
+
+.row > button.number:hover,
+.row[data-kind] > button.number:hover {
+	background: var(--semantic-color-text-primary);
+	color: var(--semantic-color-background-canvas);
+}
+
+.code {
+	display: flex;
+	flex: 1 1 auto;
+	min-inline-size: 0;
+}
+
+.sign {
+	flex: none;
+	inline-size: 1.5em;
+	color: var(--semantic-color-text-secondary);
+	text-align: center;
+	user-select: none;
+}
+
+.text {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	min-block-size: 1lh;
+	padding-inline-end: var(--semantic-dimension-space-padding-small);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	/* The app lets nothing be selected unless it says so. */
+	user-select: text;
+	cursor: text;
+}
+
+/* The lines a note is on, or is being written on. */
+.row[data-marked] {
+	box-shadow: inset 3px 0 var(--semantic-color-icon-information);
+}
+
+.row[data-marked] > .code {
+	background: color-mix(in oklab, var(--semantic-color-icon-information) 12%, transparent);
+}
+
+.lines[data-side][data-selects="old"] .row[data-half="new"] > .code,
+.lines[data-side][data-selects="new"] .row[data-half="old"] > .code,
+.lines[data-side][data-selects="old"] .row[data-half="new"] .text,
+.lines[data-side][data-selects="new"] .row[data-half="old"] .text {
+	user-select: none;
+}
+
+/* What can be done with the selected lines, on the last of them. */
+.offer {
+	position: absolute;
+	z-index: 2;
+	inset-block-end: 0;
+	inset-inline-end: var(--semantic-dimension-space-padding-small);
+	box-shadow: var(--semantic-shadow-popup);
+	font: var(--semantic-typography-ui-secondary);
+	user-select: none;
+}
+
+/* Notes, under their line. */
+
+.under {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: var(--semantic-dimension-space-padding-small);
+	border-block: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-canvas);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.note {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	max-inline-size: 48rem;
+	padding: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-surface);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.noteOn {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+}
+
+.noteTools {
+	display: flex;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+/* The notes in the comment box, above its words. */
+.boxNotes {
+	display: flex;
+	flex-direction: column;
+	overflow-y: auto;
+	max-block-size: 12rem;
+	margin: 0;
+	padding: var(--semantic-dimension-space-padding-x-small);
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	list-style: none;
+}
+
+.boxNote {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.boxNoteOpen {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: baseline;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-x-small);
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	text-align: start;
+	cursor: pointer;
+}
+
+.boxNoteOpen:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.boxNoteWhere {
+	flex: none;
+	color: var(--semantic-color-text-link);
+	font: var(--semantic-typography-code-secondary);
+}
+
+.boxNoteText {
+	overflow: hidden;
+	min-inline-size: 0;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.noteForm {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	max-inline-size: 48rem;
+}
+
+.notesBar {
+	position: sticky;
+	z-index: 3;
+	inset-block-end: var(--semantic-dimension-space-padding-small);
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin-block-start: var(--semantic-dimension-space-gap-medium);
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-medium);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-surface);
+	box-shadow: var(--semantic-shadow-popup);
+}
+
+/* In half a window or on a phone the list goes: the files follow one another with their own heads. */
+@container (max-width: 48rem) {
+	.side {
+		display: none;
+	}
+
+	.barTotal > :first-child {
+		display: none;
+	}
+
+	.number {
+		min-inline-size: 2.5rem;
+	}
+
+	/* One number is enough where every character counts: the line's own. */
+	.lines:not([data-side]) .row:not([data-kind="del"]) > .number:first-child,
+	.lines:not([data-side]) .row[data-kind="del"] > .number:nth-child(2) {
+		display: none;
+	}
+}

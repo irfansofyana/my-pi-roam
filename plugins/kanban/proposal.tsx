@@ -14,7 +14,8 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
 import styles from "./board.module.css";
-import { BoardKind, BoardView, type Proposal } from "./contract.ts";
+import { BoardKind, type Proposal } from "./contract.ts";
+import { IN_CODING } from "./links.ts";
 import { messages } from "./messages.ts";
 
 type Props = RequestFormProps<Static<typeof Proposal.input>, Static<typeof Proposal.answer>>;
@@ -30,10 +31,7 @@ export function ProposalForm(form: Props) {
 	/** The cards unticked, by their place. */
 	const [left, setLeft] = useState<readonly number[]>([]);
 	const board = (
-		<a
-			className={styles.meta}
-			href={links.href({ kind: "thing", workspace, thing: input.board }, { kind: "view", view: BoardView })}
-		>
+		<a className={styles.meta} href={links.href({ kind: "thing", workspace, thing: input.board }, IN_CODING)}>
 			{t("openBoardLink")}
 		</a>
 	);

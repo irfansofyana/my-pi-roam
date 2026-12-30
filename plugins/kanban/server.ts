@@ -34,17 +34,21 @@ import {
 	Review,
 	type Status,
 } from "./contract.ts";
-import { serveEngine } from "./engine.ts";
+import { isLanding, serveEngine } from "./engine.ts";
+import { serveOffers } from "./offers-server.ts";
 import {
 	cleanLabels,
+	comesBack,
 	dependencyGraph,
 	filesSaid,
 	hasCycle,
+	hasStopped,
 	letGo,
 	orderAtEnd,
 	roomForComments,
 	stageOf,
 	unfinishedBlockers,
+	wokenBy,
 } from "./rules.ts";
 import { changeCard, KanbanStore, type Store, type StoredBoard, serveStore } from "./store.ts";
 import { KanbanWork, serveWork } from "./work.ts";
@@ -90,9 +94,22 @@ function targetStatus(statuses: readonly Status[], asked: string | undefined): S
 }
 
 /** What a stop writes on `before`: its session is let go, or a stopped card would hold a place on the board forever. */
-function stoppedNow(before: Card): Pick<Card, "job" | "session" | "oldSessions" | "progress" | "progressAt"> {
-	return { job: null, session: null, oldSessions: letGo(before), progress: "Stopped", progressAt: epochNow() };
+function stoppedNow(
+	before: Card,
+): Pick<Card, "job" | "session" | "oldSessions" | "progress" | "progressAt" | "turnEnded"> {
+	return {
+		job: null,
+		session: null,
+		oldSessions: letGo(before),
+		progress: "Stopped",
+		progressAt: epochNow(),
+		turnEnded: undefined,
+	};
 }
+
+/** What an agent is told with a comment on work it had offered: its card is its own again. */
+const BACK_IN_WORK =
+	"Your card is back in progress. Do what this asks, commit what you change, then call `ready` again to offer the card, also when nothing had to change.";
 
 function checkBlockers(cards: readonly Card[], card: string | undefined, blockedBy: readonly string[]): string[] {
 	const wanted = [...new Set(blockedBy)];
@@ -113,6 +130,7 @@ export default defineFacet((host, self) => {
 	serveRequestTypes(self, [Review, Proposal]);
 	serveWork(host);
 	serveEngine(host);
+	serveOffers(host);
 	thingServer(host, BoardKind, {
 		implement: ({ thing, workspace, caller, self }) => {
 			const board = thing as BoardId;
@@ -336,6 +354,7 @@ export default defineFacet((host, self) => {
 				},
 
 				comment: async ({ card: id, text: raw, files: brought = [] }, ctx) => {
+					const { statuses } = await boardRow(ctx);
 					const text = raw.trim();
 					if (text === "" && brought.length === 0) throw invalid("args", "kanban: a comment needs text or a file");
 					if (text.length > CARD_COMMENT_MAX) {
@@ -369,6 +388,8 @@ export default defineFacet((host, self) => {
 					// The comment is on the card first; a person's comment then reaches the card's agent as one input, so
 					// the doer reads it at its next step. A refused send leaves the comment standing.
 					if (saved.session !== null && author.kind === "person") {
+						// The work is offered again after it: the review waiting now is of work that is about to change.
+						const back = comesBack(saved, statuses) && !isLanding(id);
 						try {
 							await controlled(
 								saved.session,
@@ -379,6 +400,7 @@ export default defineFacet((host, self) => {
 												`Comment on your card #${saved.number} ${saved.title}:`,
 												text,
 												filesSaid(board, id, files),
+												back ? BACK_IN_WORK : "",
 											]
 												.filter((part) => part !== "")
 												.join("\n\n"),
@@ -391,8 +413,18 @@ export default defineFacet((host, self) => {
 								ctx,
 							);
 						} catch {
-							// The card keeps the comment; the agent reads it with the next input it gets.
+							// The card keeps the comment where it is; the agent reads it with the next input it gets.
+							return saved;
 						}
+						// Its review is taken back by the engine, which finds the card out of Review.
+						return await change(
+							id,
+							(before, cards) =>
+								before.session !== saved.session || isLanding(id)
+									? before
+									: wokenBy(before, cards, statuses, epochNow()),
+							ctx,
+						);
 					}
 					return saved;
 				},
@@ -434,7 +466,15 @@ export default defineFacet((host, self) => {
 						}
 						// A card that is already running is left alone: starting it again would queue a second job and re-run
 						// the setup in a live worktree. A stopped card (no session) may start again.
-						if (before.session !== null && before.problem === null && stage === "working") return before;
+						// One whose agent ended its turn is told to go on, in the session it has.
+						if (
+							before.session !== null &&
+							before.problem === null &&
+							stage === "working" &&
+							!hasStopped(before, statuses)
+						) {
+							return before;
+						}
 						const blockers = unfinishedBlockers(before, cards, statuses);
 						if (blockers.length > 0) {
 							const numbers = blockers.map((blocker) => `#${blocker.number}`).join(", ");
@@ -450,6 +490,7 @@ export default defineFacet((host, self) => {
 							order: orderAtEnd(cards, working.id),
 							autoStart: false,
 							problem: null,
+							turnEnded: undefined,
 							progress: "Queued",
 							progressAt: now,
 							job: { kind: "start", step: "queued", since: now },
@@ -529,6 +570,12 @@ export default defineFacet((host, self) => {
 				ready: async ({ card: id, summary, tests, request }, ctx) => {
 					const { statuses } = await boardRow(ctx);
 					const author = authorOf(ctx);
+					// An older offer's row goes first: read with the card back in Review, its request, taken back by now, would
+					// send the card to work again.
+					const older = (await store.reviews({}, ctx)).find((row) => row.board === board && row.card === id);
+					if (older !== undefined && older.request !== request) {
+						await store.removeReview({ board, card: id, request: older.request }, ctx);
+					}
 					const saved = await change(
 						id,
 						(before, cards) => {
@@ -588,15 +635,27 @@ export default defineFacet((host, self) => {
 				},
 
 				reviews: async (_args, ctx) => {
-					await boardRow(ctx);
+					const { statuses } = await boardRow(ctx);
+					// A card out of Review keeps its row until its request is taken back; it waits for nobody.
+					const waiting = new Set(
+						(await store.cardsNow({ board }, ctx))
+							.filter((card) => !card.archived && stageOf(statuses, card.status) === "review")
+							.map((card) => card.id),
+					);
 					const rows = await store.reviews({}, ctx);
-					return rows.filter((row) => row.board === board).reverse();
+					return rows.filter((row) => row.board === board && waiting.has(row.card)).reverse();
 				},
-				land: async ({ card: id }, ctx) => {
+				land: async ({ card: id, publish }, ctx) => {
 					const row = await boardRow(ctx);
 					// Checked here and not in the tool: whoever is no person lands only where the board says agents may, and
 					// only work that was offered for review.
 					if (caller.kind !== "person") {
+						if (publish !== undefined) {
+							throw invalid(
+								"args",
+								"kanban: an agent lands as the board is set; only a person chooses for one card",
+							);
+						}
 						if (!row.config.agentsLand) {
 							throw invalid(
 								"args",
@@ -611,7 +670,7 @@ export default defineFacet((host, self) => {
 					}
 					return copyCard(
 						await runtime.value.host.root(
-							async (root) => (await root.get(KanbanWork, {})).land({ board, card: id }, root),
+							async (root) => (await root.get(KanbanWork, {})).land({ board, card: id, publish }, root),
 							ctx,
 						),
 					);

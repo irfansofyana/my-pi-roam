@@ -2,10 +2,11 @@
 // or dropped; they wait above the words and go with the comment. Pi Roam's own composer is not used: it uploads into a
 // session only, and a card may have none.
 
-import { Composer } from "@earendil-works/elanor-react";
+import { Button, Composer, Text } from "@earendil-works/elanor-react";
 import { CloseIcon, ErrorLine, type ThingViewProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useRef, useState } from "react";
 import styles from "./board.module.css";
+import { type Note, NotesInBox, notesText } from "./changes.tsx";
 import { type BoardKind, type Card, COMMENT_FILES_MAX } from "./contract.ts";
 import { sendFile } from "./files.tsx";
 import { messages } from "./messages.ts";
@@ -22,13 +23,29 @@ const wordsOf = (value: readonly (string | { readonly label: string })[]): strin
 /** Where Enter writes a line, as in the chat: a device worked by touch, which sends with the button. */
 const onTouch = (): boolean => window.matchMedia?.("(pointer: coarse)").matches ?? false;
 
-/** The comment box of `card`; `text` is held by the panel, which adds notes on lines to it. */
+/**
+ * The comment box of `card`; its `text` is held by the board, the same in the panel and beside the changes. Notes on
+ * lines that wait go with what is sent. Where that puts the card back in work (`asks`), the button says so.
+ */
 export function CommentBox({
 	card,
 	text,
 	onText,
 	write,
+	asks,
+	notes,
+	onNotes,
+	onOpenNote,
+	onDrafting,
 }: {
+	/** The column the card goes back to when this is sent; undefined where it stays. */
+	readonly asks: string | undefined;
+	readonly notes: readonly Note[];
+	readonly onNotes: (notes: readonly Note[]) => void;
+	/** Opens the changes at a note's file; undefined beside the changes themselves. */
+	readonly onOpenNote?: (path: string) => void;
+	/** Told whether something waits here to be sent. */
+	readonly onDrafting?: (drafting: boolean) => void;
 	readonly card: Card;
 	readonly text: string;
 	readonly onText: (text: string) => void;
@@ -47,6 +64,9 @@ export function CommentBox({
 			for (const address of made) URL.revokeObjectURL(address);
 		};
 	}, []);
+
+	const drafting = text.trim() !== "" || waiting.length > 0 || sending;
+	useEffect(() => onDrafting?.(drafting), [onDrafting, drafting]);
 
 	const add = (files: readonly File[]) => {
 		const room = COMMENT_FILES_MAX - waiting.length;
@@ -80,7 +100,8 @@ export function CommentBox({
 
 	const send = async () => {
 		if (sending) return;
-		if (text.trim() === "" && waiting.length === 0) {
+		const words = [text.trim(), notesText(notes)].filter((each) => each !== "").join("\n\n");
+		if (words === "" && waiting.length === 0) {
 			setProblem(t("errorComment"));
 			return;
 		}
@@ -99,11 +120,14 @@ export function CommentBox({
 			}
 			if (why === undefined) {
 				const done = await action.run((ctx) =>
-					write.comment({ card: card.id, text, ...(files.length === 0 ? {} : { files }) }, ctx),
+					write.comment({ card: card.id, text: words, ...(files.length === 0 ? {} : { files }) }, ctx),
 				);
 				if (done.kind === "done") {
 					onText("");
 					setWaiting([]);
+					if (notes.length > 0) onNotes([]);
+					// It is on the card either way; one that stayed where it was did not reach its agent.
+					if (asks !== undefined && done.value.status === card.status) setProblem(t("changesNotTold"));
 					return;
 				}
 				why = done.kind === "failed" ? done.error : t("attachmentBusy");
@@ -129,6 +153,9 @@ export function CommentBox({
 			>
 				<Composer.Panel className={styles.commentPanel}>
 					<Composer.InputGroup>
+						{notes.length === 0 ? null : (
+							<NotesInBox disabled={sending} notes={notes} onNotes={onNotes} onOpen={onOpenNote} />
+						)}
 						{waiting.length === 0 ? null : (
 							<ul className={styles.waitingFiles}>
 								{waiting.map(({ id, file, picture }) => (
@@ -155,18 +182,44 @@ export function CommentBox({
 							aria-label={t("comment")}
 							data-kanban-comment-input=""
 							maxRows={10}
-							placeholder={card.session === null ? t("commentPlaceholder") : t("commentToAgent")}
+							placeholder={
+								notes.length > 0
+									? t("notesMore")
+									: asks !== undefined
+										? t("writeChanges")
+										: card.session === null
+											? t("commentPlaceholder")
+											: t("commentToAgent")
+							}
 						/>
 						<Composer.Controls className={styles.commentControls}>
 							<Composer.Attach aria-label={t("commentAttach")} data-kanban-comment-attach="" multiple />
 							{sending && waiting.length > 0 ? (
 								<span className={styles.meta}>{t("attachmentSending")}</span>
 							) : null}
-							<Composer.Submit aria-label={t("sendComment")} data-kanban-comment-submit="" />
+							{asks === undefined ? (
+								<Composer.Submit aria-label={t("sendComment")} data-kanban-comment-submit="" />
+							) : (
+								<Button
+									data-kanban-comment-submit=""
+									density="compact"
+									hierarchy="secondary"
+									onClick={() => void send()}
+									pending={sending}
+									type="button"
+								>
+									{t("requestChanges")}
+								</Button>
+							)}
 						</Composer.Controls>
 					</Composer.InputGroup>
 				</Composer.Panel>
 			</Composer.Root>
+			{asks === undefined ? null : (
+				<Text className={styles.meta} data-kanban-comment-hint="">
+					{t("asksBack", asks)}
+				</Text>
+			)}
 			<ErrorLine text={problem} />
 		</div>
 	);

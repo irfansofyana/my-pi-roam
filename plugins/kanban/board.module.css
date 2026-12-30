@@ -2,6 +2,10 @@
  * changes with room (the panel beside, over or instead of the columns) asks the layout's own width, never the window's,
  * because a board also opens in half a window. */
 
+.board[hidden] {
+	display: none;
+}
+
 .board {
 	display: flex;
 	flex: 1 1 auto;
@@ -229,15 +233,15 @@
 	background: var(--semantic-color-icon-secondary);
 }
 
-.column[data-stage="working"] .stageDot {
+:is(.column, .detailWhere)[data-stage="working"] .stageDot {
 	background: var(--semantic-color-icon-information);
 }
 
-.column[data-stage="review"] .stageDot {
+:is(.column, .detailWhere)[data-stage="review"] .stageDot {
 	background: var(--semantic-color-icon-warning);
 }
 
-.column[data-stage="done"] .stageDot {
+:is(.column, .detailWhere)[data-stage="done"] .stageDot {
 	background: var(--semantic-color-icon-positive);
 }
 
@@ -460,8 +464,7 @@
 	gap: var(--semantic-dimension-space-gap-small);
 }
 
-.field,
-.inlineField {
+.field {
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-x-small);
@@ -470,16 +473,8 @@
 	font: var(--semantic-typography-ui-secondary);
 }
 
-.inlineField {
-	flex-direction: row;
-	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
-}
-
 .field :is(input, textarea, select),
-.inlineField select,
-.captureField,
-.noteInput {
+.captureField {
 	box-sizing: border-box;
 	inline-size: 100%;
 	padding: var(--semantic-dimension-space-control-padding-block-small)
@@ -491,10 +486,6 @@
 	font: var(--semantic-typography-ui-secondary);
 }
 
-.inlineField select {
-	inline-size: auto;
-}
-
 .field textarea,
 .captureField {
 	resize: vertical;
@@ -504,23 +495,8 @@
 	opacity: var(--semantic-number-opacity-disabled);
 }
 
-:is(
-		.filter,
-		.todoChip,
-		.addCard,
-		.cardOpen,
-		.cardStart,
-		.captureField,
-		.noteInput,
-		.noteButton,
-		.linkButton,
-		.changeFile,
-		.changeFilePicked,
-		.appRowLink,
-		.appRailRow,
-		.appRailHere
-	):focus-visible,
-:is(.field, .inlineField) :is(input, textarea, select):focus-visible {
+:is(.filter, .todoChip, .addCard, .cardOpen, .cardStart, .captureField, .linkButton):focus-visible,
+.field :is(input, textarea, select):focus-visible {
 	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
 	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-ring));
 }
@@ -543,33 +519,43 @@
 
 /* The open card: over the columns' end, beside them where there is room, instead of them on a phone. */
 
-.detail {
+.detailFrame {
 	position: absolute;
 	z-index: 1;
 	inset-block-start: 0;
 	inset-inline-end: 0;
+	inline-size: clamp(min(20rem, 100%), var(--kanban-width, 30rem), 100%);
+}
+
+.detail {
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-medium);
 	box-sizing: border-box;
-	inline-size: min(28rem, 100%);
-	max-block-size: max(24rem, calc(100dvh - 10rem));
+	inline-size: 100%;
+	max-block-size: max(24rem, calc(100dvh - 11.5rem));
 	overflow-y: auto;
 	padding: var(--semantic-dimension-space-padding-medium);
 	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
 	border-radius: var(--semantic-dimension-radius-medium);
 	background: var(--semantic-color-background-surface);
 	box-shadow: var(--semantic-shadow-popup);
+	scrollbar-width: thin;
 }
 
 .layout[data-open] {
 	min-block-size: max(24rem, calc(100dvh - 10rem));
 }
 
-@container (min-width: 74rem) {
-	.detail {
-		position: static;
+@container (min-width: 56rem) {
+	.detailFrame {
+		position: relative;
 		flex: none;
+		/* Beside the columns: however wide it is dragged, one of them stays in sight. */
+		max-inline-size: calc(100% - 13rem);
+	}
+
+	.detail {
 		box-shadow: none;
 	}
 }
@@ -593,12 +579,56 @@
 		display: none;
 	}
 
-	.detail {
+	.detailFrame {
 		position: static;
 		inline-size: 100%;
+	}
+
+	.detailFrame > .splitter {
+		display: none;
+	}
+
+	.detail {
 		max-block-size: none;
 		box-shadow: none;
 	}
+}
+
+/* A border to drag: thin to the eye, wide enough to catch. */
+.splitter {
+	position: absolute;
+	z-index: 2;
+	inset-block: 0;
+	display: flex;
+	justify-content: center;
+	inline-size: 0.75rem;
+	cursor: col-resize;
+	outline: none;
+	touch-action: none;
+}
+
+.splitter[data-edge="start"] {
+	inset-inline-start: -0.375rem;
+}
+
+.splitter[data-edge="end"] {
+	inset-inline-end: -0.75rem;
+}
+
+.splitter::after {
+	inline-size: 3px;
+	block-size: 100%;
+	border-radius: var(--semantic-dimension-radius-full);
+	background: transparent;
+	content: "";
+}
+
+.splitter:is(:hover, :active)::after {
+	background: var(--semantic-color-border-primary);
+}
+
+.splitter:focus-visible::after {
+	background: var(--semantic-color-focus-ring);
 }
 
 .detailHead {
@@ -611,8 +641,83 @@
 .detailTitle {
 	display: flex;
 	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-xx-small);
+	gap: var(--semantic-dimension-space-gap-x-small);
 	min-inline-size: 0;
+}
+
+.detailWhere {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+/* The card's column, in its stage's color. */
+.stagePill {
+	--kanban-stage: var(--semantic-color-icon-secondary);
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-small);
+	border-radius: var(--semantic-dimension-radius-full);
+	background: color-mix(in oklab, var(--kanban-stage) 16%, transparent);
+	font: var(--semantic-typography-ui-tertiary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+}
+
+.detailWhere[data-stage="working"] .stagePill {
+	--kanban-stage: var(--semantic-color-icon-information);
+}
+
+.detailWhere[data-stage="review"] .stagePill {
+	--kanban-stage: var(--semantic-color-icon-warning);
+}
+
+.detailWhere[data-stage="done"] .stagePill {
+	--kanban-stage: var(--semantic-color-icon-positive);
+}
+
+/* Words that open the other columns. */
+.columnPick {
+	field-sizing: content;
+	padding: 0;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+	cursor: pointer;
+}
+
+.columnPick:hover {
+	text-decoration: underline;
+}
+
+/* A list to pick from, its arrow at the same distance from the edge as its words. */
+.columnPick,
+.field select {
+	--kanban-arrow: var(--semantic-color-icon-secondary);
+	appearance: none;
+	/* Drawn, not an image: one written into a plugin's stylesheet keeps its page from loading. */
+	background-image:
+		linear-gradient(45deg, transparent 50%, var(--kanban-arrow) 50%),
+		linear-gradient(135deg, var(--kanban-arrow) 50%, transparent 50%);
+	background-position:
+		right 0.25rem center,
+		right 0 center;
+	background-repeat: no-repeat;
+	background-size: 0.25rem 0.25rem;
+	padding-inline-end: 1rem;
+}
+
+.field select {
+	background-position:
+		right 0.875rem center,
+		right 0.625rem center;
+	padding-inline-end: 1.875rem;
+}
+
+.columnPick:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
 }
 
 .detailTitle h3 {
@@ -627,8 +732,68 @@
 	min-inline-size: 0;
 }
 
-.state,
+/* A review: what was done, then its two answers. */
 .reviewBox {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	box-sizing: border-box;
+	overflow: clip;
+	padding: var(--semantic-dimension-space-padding-medium);
+	border: var(--semantic-dimension-border-width-default) solid
+		color-mix(in oklab, var(--semantic-color-icon-warning) 40%, transparent);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-surface);
+}
+
+/* Back in work with words still in the box: only the box stays. */
+.reviewBox[data-bare] {
+	overflow: visible;
+	padding: 0;
+	border: 0;
+}
+
+.reviewHead {
+	margin: calc(-1 * var(--semantic-dimension-space-padding-medium));
+	margin-block-end: 0;
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-medium);
+	background: color-mix(in oklab, var(--semantic-color-icon-warning) 14%, transparent);
+}
+
+.reviewHead .line {
+	align-items: center;
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+}
+
+.or {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.or::before,
+.or::after {
+	flex: 1;
+	border-block-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	content: "";
+}
+
+/* How to land, and the button that does. */
+.landRow {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.landRow > .field {
+	flex: 1 1 14rem;
+}
+
+.state {
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-x-small);
@@ -645,8 +810,19 @@
 	border-color: var(--semantic-color-border-warning);
 }
 
+.state[data-tone="live"] {
+	border-color: transparent;
+	background: color-mix(in oklab, var(--semantic-color-icon-information) 14%, transparent);
+}
+
 .state .line {
+	align-items: baseline;
 	font: var(--semantic-typography-ui-secondary);
+}
+
+.state[data-tone="live"] .line {
+	color: var(--semantic-color-text-primary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
 }
 
 .state .lineText {
@@ -666,6 +842,10 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.reviewBox .landRow {
+	margin-block-start: var(--semantic-dimension-space-gap-x-small);
 }
 
 .proposed {
@@ -698,12 +878,8 @@
 }
 
 /* In its own card's panel the review need not say which card it is, nor link to it. */
-.detail .reviewForm > :is(strong, a) {
+:is(.detail, [data-kanban-changes-page]) .reviewForm > :is(strong, a) {
 	display: none;
-}
-
-.changes > button {
-	align-self: flex-start;
 }
 
 .description,
@@ -713,6 +889,10 @@
 	font: var(--semantic-typography-ui-secondary);
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+
+.cardBody :is(.description, .commentText) {
+	max-inline-size: none;
 }
 
 .depends {
@@ -759,7 +939,6 @@
 }
 
 .commentList,
-.changeFiles,
 .attachmentList,
 .appList {
 	display: flex;
@@ -795,110 +974,11 @@
 	gap: var(--semantic-dimension-space-gap-x-small);
 }
 
-/* A card's changes: its files with counts, and the patch of the file picked. */
-
-.changeFiles {
-	gap: 0;
-}
-
-.changeFile,
-.changeFilePicked {
-	display: flex;
-	justify-content: space-between;
-	gap: var(--semantic-dimension-space-gap-small);
-	box-sizing: border-box;
-	inline-size: 100%;
-	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-x-small);
-	border: 0;
-	border-radius: var(--semantic-dimension-radius-small);
-	background: transparent;
-	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-code-secondary);
-	text-align: start;
-	cursor: pointer;
-}
-
-.changeFile:hover {
-	background: var(--semantic-color-background-fill-ghost-neutral-hover);
-}
-
-.changeFilePicked {
-	background: var(--semantic-color-background-fill-secondary);
-}
-
-.changePath,
 .attachmentName {
 	overflow: hidden;
 	min-inline-size: 0;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-}
-
-.changeCounts {
-	color: var(--semantic-color-text-secondary);
-	white-space: nowrap;
-}
-
-.patch,
-.sideBySide {
-	max-block-size: 24rem;
-	margin: 0;
-	overflow: auto;
-	padding-block: var(--semantic-dimension-space-padding-x-small);
-	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
-	border-radius: var(--semantic-dimension-radius-small);
-	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-code-secondary);
-}
-
-.patchLine {
-	display: flex;
-	gap: var(--semantic-dimension-space-gap-x-small);
-	inline-size: max-content;
-	min-inline-size: 100%;
-	white-space: pre;
-}
-
-.noteButton {
-	flex: none;
-	inline-size: 1.5rem;
-	padding: 0;
-	border: 0;
-	background: transparent;
-	color: var(--semantic-color-text-secondary);
-	font: inherit;
-	cursor: pointer;
-}
-
-.noteGap {
-	flex: none;
-	inline-size: 1.5rem;
-}
-
-.patchAdd,
-.sideCell[data-side="add"] {
-	background: var(--semantic-color-background-fill-secondary-positive);
-	color: var(--semantic-color-text-on-secondary-fill-positive);
-}
-
-.patchDel,
-.sideCell[data-side="del"] {
-	background: var(--semantic-color-background-fill-secondary-negative);
-	color: var(--semantic-color-text-on-secondary-fill-negative);
-}
-
-.sideRow {
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-}
-
-.sideCell {
-	min-inline-size: 0;
-	margin: 0;
-	padding-inline: var(--semantic-dimension-space-padding-x-small);
-	font: inherit;
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
 }
 
 .linkButton {
@@ -910,8 +990,6 @@
 	cursor: pointer;
 }
 
-.toggleRow,
-.noteForm,
 .attachment {
 	display: flex;
 	align-items: center;
@@ -920,17 +998,9 @@
 	font: var(--semantic-typography-ui-tertiary);
 }
 
-.noteInput {
-	flex: 1 1 auto;
-	min-inline-size: 0;
-}
-
-.noteList {
-	display: flex;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-xx-small);
+.fileSize {
 	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-ui-tertiary);
+	white-space: nowrap;
 }
 
 /* A card's files. */
@@ -941,53 +1011,22 @@
 	border-radius: var(--semantic-dimension-radius-small);
 }
 
-/* The Kanban app: its sections down the start, the picked section's list beside them. */
+/* The Kanban app: every board, one under the other. */
 
 .appPage {
 	display: flex;
-	align-items: flex-start;
+	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-large);
 	box-sizing: border-box;
 	inline-size: 100%;
+	max-inline-size: 60rem;
+	margin-inline: auto;
 	padding: var(--semantic-dimension-space-padding-medium);
 	color: var(--semantic-color-text-primary);
 }
 
-.appRail {
-	display: flex;
-	flex: none;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-xx-small);
-	inline-size: 10rem;
-}
-
-.appRailRow,
-.appRailHere {
-	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
-	border-radius: var(--semantic-dimension-radius-small);
-	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-ui-secondary);
-	text-decoration: none;
-	white-space: nowrap;
-}
-
-.appRailRow:hover {
-	background: var(--semantic-color-background-fill-ghost-neutral-hover);
-}
-
-.appRailHere {
-	background: var(--semantic-color-background-fill-ghost-neutral-active);
-	color: var(--semantic-color-text-primary);
-	font-weight: var(--semantic-font-weight-ui-emphasis);
-}
-
-.appBody {
-	display: flex;
-	flex: 1 1 auto;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-medium);
-	min-inline-size: 0;
-	max-inline-size: 56rem;
+.toCoding {
+	align-self: flex-start;
 }
 
 .appHead {
@@ -996,74 +1035,136 @@
 	gap: var(--semantic-dimension-space-gap-xx-small);
 }
 
-.appGroup {
-	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-small) 0;
+.appPage .appList {
+	gap: var(--semantic-dimension-space-gap-medium);
+}
+
+.appBoard,
+.appOffer {
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.appBoardHead {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-small);
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-medium);
+}
+
+.appBoardName {
+	color: inherit;
+	font: var(--semantic-typography-ui-primary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+	text-decoration: none;
+	overflow-wrap: anywhere;
+}
+
+.appBoardName:hover {
+	text-decoration: underline;
+}
+
+.appRowName {
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.appCounts {
+	margin-inline-start: auto;
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-tertiary);
+}
+
+.appCounts[data-needs] {
+	color: var(--semantic-color-text-warning);
 	font-weight: var(--semantic-font-weight-ui-emphasis);
 }
 
-.appRow {
-	position: relative;
+.appCards {
+	margin: 0;
+	padding: 0;
+	border-block-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	list-style: none;
+}
+
+.appCard {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
 	justify-content: space-between;
 	gap: var(--semantic-dimension-space-gap-xx-small) var(--semantic-dimension-space-gap-medium);
-	padding: var(--semantic-dimension-space-padding-small);
-	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
-	border-radius: var(--semantic-dimension-radius-small);
-}
-
-.appRow:has(.appRowLink):hover {
-	background: var(--semantic-color-background-fill-ghost-neutral-hover);
-}
-
-.appRowLink {
-	min-inline-size: 0;
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-medium);
 	color: inherit;
 	font: var(--semantic-typography-ui-secondary);
 	text-decoration: none;
+}
+
+.appCard:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.appCardTitle {
+	min-inline-size: 0;
 	overflow-wrap: anywhere;
 }
 
-/* The link takes presses for its whole row. */
-.appRowLink::after {
-	position: absolute;
-	inset: 0;
-	content: "";
-}
-
-.appRowName {
-	font: var(--semantic-typography-ui-secondary);
-	font-weight: var(--semantic-font-weight-ui-emphasis);
-}
-
-.appCounts,
-.appQuiet {
-	max-inline-size: 28rem;
-	font: var(--semantic-typography-ui-tertiary);
-}
-
-.appQuiet {
-	color: var(--semantic-color-text-secondary);
-}
-
-/* What an empty section says: out of the way once any board drew a row. */
-
 .appHint {
-	display: flex;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-xx-small);
-	padding: var(--semantic-dimension-space-padding-medium);
-	border: var(--semantic-dimension-border-width-default) dashed var(--semantic-color-border-secondary);
-	border-radius: var(--semantic-dimension-radius-small);
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
 }
 
 .appList:has([data-kanban-app-row]) .appHint {
 	display: none;
+}
+
+/* Projects with no board: quiet, below the boards. */
+.appWithout {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	color: var(--semantic-color-text-secondary);
+}
+
+.appWithout:not(:has([data-kanban-app-without])) {
+	display: none;
+}
+
+.appOffer,
+.appBare {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.appOffer {
+	padding: var(--semantic-dimension-space-padding-medium);
+}
+
+/* The board's name, a button to the others. */
+.switch {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+
+.switch:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+:is(.switch, .appCard, .appBoardName):focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
 }
 
 @media (max-width: 48rem) {
@@ -1084,12 +1185,6 @@
 		align-items: stretch;
 		gap: var(--semantic-dimension-space-gap-medium);
 		padding: var(--semantic-dimension-space-padding-small);
-	}
-
-	.appRail {
-		flex-direction: row;
-		inline-size: auto;
-		overflow-x: auto;
 	}
 }
 
@@ -1116,6 +1211,12 @@
 /* The comment box: the chat's field, its send button neutral as the board's other buttons, and the files that wait. */
 .commentPanel {
 	--semantic-color-icon-information: var(--semantic-color-text-primary);
+}
+
+@media (pointer: fine) {
+	.commentPanel [data-kanban-comment-input] {
+		font: var(--semantic-typography-ui-secondary);
+	}
 }
 
 .commentControls > [data-kanban-comment-submit] {

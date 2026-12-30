@@ -14,6 +14,7 @@ import {
 	clearCardWork,
 	ensureWorktree,
 	headOf,
+	hostOf,
 	landCardWork,
 	openPullRequest,
 	type Run,
@@ -161,6 +162,35 @@ it("reads a card's changes against its base: committed work, edits and untracked
 		assert.equal(byPath.get("new-file.txt")?.status, "??");
 		assert.match(changes.patch, /\+world/);
 		assert.match(changes.patch, /\+three/);
+		// A new file nobody added yet reads like any other: counted, and its lines in the patch.
+		assert.deepEqual([byPath.get("new-file.txt")?.additions, byPath.get("new-file.txt")?.deletions], [1, 0]);
+		assert.match(changes.patch, /diff --git a\/new-file.txt b\/new-file.txt\nnew file[\s\S]*\+fresh/);
+		assert.equal((await run(["git", "status", "--porcelain"], { cwd: path })).out, " M kept.txt\n?? new-file.txt\n");
+
+		// What landed on the base since is not this card's; a rename, a folder of new files and a binary one are.
+		await writeFile(join(root, "elsewhere.txt"), "someone else's\n", "utf8");
+		await run(["git", "add", "."], { cwd: root });
+		await run(["git", "commit", "-q", "-m", "other work"], { cwd: root });
+		await run(["git", "mv", "README.md", "READ ME.md"], { cwd: path });
+		await run(["mkdir", "-p", "deep/er"], { cwd: path });
+		await writeFile(join(path, "deep/er/é.txt"), "one\ntwo\n", "utf8");
+		await writeFile(join(path, "logo.bin"), Buffer.from([0, 1, 2, 0, 255]));
+		await writeFile(join(path, "huge.txt"), "a line of words\n".repeat(4_900), "utf8");
+		await writeFile(join(path, "zlast.txt"), "still here\n", "utf8");
+		const more = await changesOf(run, path, "main");
+		const counted = Object.fromEntries(more.files.map((file) => [file.path, file.additions]));
+		assert.deepEqual(counted, {
+			"deep/er/é.txt": 2,
+			"huge.txt": 4_900,
+			"kept.txt": 3,
+			"logo.bin": null,
+			"new-file.txt": 1,
+			"READ ME.md": 1,
+			"zlast.txt": 1,
+		});
+		// One huge file is cut alone: the ones after it are still whole.
+		assert.equal(more.truncated, true);
+		assert.match(more.patch, /\+still here/);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
@@ -320,6 +350,63 @@ it("opens a pull request for a card's branch with gh, answering its address", as
 		await rm(bin, { recursive: true, force: true });
 		await rm(root, { recursive: true, force: true });
 	}
+});
+
+it("reads the host of a remote however its address is written", () => {
+	const hosts = [
+		"https://github.com/owner/repo.git",
+		"git@gitlab.example.com:group/repo.git",
+		"ssh://git@code.example.com:2222/group/repo.git",
+		"https://user@Example.com/repo",
+		"/srv/git/repo.git",
+	].map(hostOf);
+	assert.deepEqual(hosts, ["github.com", "gitlab.example.com", "code.example.com", "example.com", ""]);
+});
+
+it("opens a merge request with glab on GitLab, and keeps the one its branch has open", async () => {
+	const asked: string[] = [];
+	let open: readonly { web_url: string }[] = [];
+	const run: Run = async (command) => {
+		const line = typeof command === "string" ? command : command.join(" ");
+		asked.push(line);
+		const out = line.startsWith("git remote get-url")
+			? "git@gitlab.com:group/repo.git\n"
+			: line.startsWith("glab mr list")
+				? JSON.stringify(open)
+				: line.startsWith("glab mr create")
+					? "!3 Land it (card/4)\n https://gitlab.com/group/repo/-/merge_requests/3\n"
+					: "";
+		return { code: 0, out, err: "" };
+	};
+	const repo = { top: "/repo", common: "/repo/.git" } as unknown as Parameters<typeof openPullRequest>[1];
+	const request = { branch: "card/4", base: "main", title: "Land #4", body: "The work." };
+	const made = "https://gitlab.com/group/repo/-/merge_requests/3";
+	assert.equal(await openPullRequest(run, repo, request), made);
+	const create = asked.find((line) => line.startsWith("glab mr create")) ?? "";
+	assert.match(create, /--source-branch card\/4 --target-branch main --title Land #4 --description The work\. --yes/);
+	open = [{ web_url: made }];
+	asked.length = 0;
+	assert.equal(await openPullRequest(run, repo, request), made);
+	assert.ok(
+		asked.some((line) => line.startsWith("git push")),
+		"the new commits are pushed",
+	);
+	assert.equal(
+		asked.some((line) => line.startsWith("glab mr create")),
+		false,
+		"no second request",
+	);
+});
+
+it("says what is missing when the tool that opens requests is not installed", async () => {
+	const run: Run = async (command) => {
+		const line = typeof command === "string" ? command : command.join(" ");
+		if (line.startsWith("glab")) return { code: 127, out: "", err: "glab: not found" };
+		return { code: 0, out: line.startsWith("git remote") ? "https://gitlab.com/group/repo\n" : "", err: "" };
+	};
+	const repo = { top: "/repo", common: "/repo/.git" } as unknown as Parameters<typeof openPullRequest>[1];
+	const request = { branch: "card/4", base: "main", title: "Land #4", body: "" };
+	await assert.rejects(openPullRequest(run, repo, request), /The branch was pushed.*needs `glab` installed/);
 });
 
 /** A repository with two cards started from the same base, each with `files` committed on its own branch. */

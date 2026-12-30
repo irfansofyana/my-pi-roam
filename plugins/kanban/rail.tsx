@@ -7,19 +7,31 @@ import { useLinks, useMessages, useThing, ViewColumn2Icon } from "@earendil-work
 import type { CodingRailRow, CodingRailSection, RailRow } from "@earendil-works/pi-roam/v1/web/coding";
 import styles from "./board.module.css";
 import { type CardLine, StateLine } from "./card-state.tsx";
-import { type BoardId, BoardKind, type Card, KanbanApp, type Status } from "./contract.ts";
+import { type BoardId, BoardKind, KanbanApp } from "./contract.ts";
+import { IN_CODING } from "./links.ts";
 import { messages } from "./messages.ts";
+import { useBoardHere } from "./places.ts";
 import { kanbanPlugin } from "./plugin.ts";
-import { isIdle, stageOf, stewardNeeds } from "./rules.ts";
+import { isRunning, stewardNeeds } from "./rules.ts";
 import { useNow } from "./use-now.ts";
 
-/** Opens the Kanban app from the coding rail's top actions. */
+/** Opens the board of the project the person is in, from the coding rail's top actions; with none, the Kanban app. */
 function KanbanRailOpen({ root }: { readonly root: WorkspaceId; readonly model?: unknown }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
-	const href = links.href({ kind: "workspace", workspace: root }, { kind: "app", app: KanbanApp });
+	const { place, board } = useBoardHere(root);
+	const href =
+		board === undefined
+			? links.href({ kind: "workspace", workspace: place ?? root }, { kind: "app", app: KanbanApp })
+			: links.href({ kind: "thing", workspace: board.workspace, thing: board.board }, IN_CODING);
 	return (
-		<ButtonLink data-kanban-rail-open="" hierarchy="tertiary" href={href} iconStart={<ViewColumn2Icon />}>
+		<ButtonLink
+			data-kanban-rail-open={board?.board ?? ""}
+			hierarchy="tertiary"
+			href={href}
+			iconStart={<ViewColumn2Icon />}
+			title={board?.name ?? t("allBoards")}
+		>
 			{t("todo")}
 		</ButtonLink>
 	);
@@ -47,9 +59,9 @@ function BoardCount({ board, workspace }: { readonly board: BoardId; readonly wo
 	const hold = useThing(BoardKind, workspace, board, ["statuses", "cards"]);
 	if (hold.kind !== "ready") return null;
 	const { cards, statuses } = hold.held.data;
-	const { failed, quiet, review } = stewardNeeds(cards, statuses, now);
+	const { failed, stopped, quiet, review } = stewardNeeds(cards, statuses, now);
 	const running = cards.filter((card) => isRunning(card, statuses)).length;
-	const waiting = new Set([...failed, ...quiet, ...review].map((card) => card.id)).size;
+	const waiting = new Set([...failed, ...stopped, ...quiet, ...review].map((card) => card.id)).size;
 	const line: CardLine | undefined =
 		waiting > 0
 			? { tone: failed.length > 0 ? "negative" : "warning", text: t("railNeeds", waiting) }
@@ -59,6 +71,7 @@ function BoardCount({ board, workspace }: { readonly board: BoardId; readonly wo
 	if (line === undefined) return null;
 	const why = [
 		failed.length === 0 ? null : t("appFailed", failed.length),
+		stopped.length === 0 ? null : t("appStopped", stopped.length),
 		quiet.length === 0 ? null : t("appQuiet", quiet.length),
 		review.length === 0 ? null : t("appReview", review.length),
 		running === 0 ? null : t("railRunning", running),
@@ -67,16 +80,6 @@ function BoardCount({ board, workspace }: { readonly board: BoardId; readonly wo
 		<span className={styles.railCount} data-kanban-rail-count={line.tone} title={why.join(" · ")}>
 			<StateLine line={line} />
 		</span>
-	);
-}
-
-/** Whether an agent is on `card` now, or being put on it. */
-function isRunning(card: Card, statuses: readonly Status[]): boolean {
-	return (
-		!card.archived &&
-		card.problem === null &&
-		stageOf(statuses, card.status) === "working" &&
-		(card.job !== null || !isIdle(card, statuses))
 	);
 }
 

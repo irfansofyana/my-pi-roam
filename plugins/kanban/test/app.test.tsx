@@ -7,10 +7,11 @@ import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
 import threadsWeb from "../../threads/web.tsx";
+import { appRoute, KanbanAppPage } from "../app.tsx";
 import { CardSessionContext } from "../card-session-context.tsx";
 import { type BoardId, BoardKind } from "../contract.ts";
+import { placeIn } from "../places.ts";
 import { KANBAN_RAIL_ROWS } from "../rail.tsx";
-import { KanbanAppPage } from "../todo.tsx";
 import { card, LONG_AGO } from "./card.ts";
 import { putCards } from "./cards.node.ts";
 
@@ -40,9 +41,10 @@ async function boards(): Promise<Boards> {
 	return { page, busy, calm };
 }
 
-/** Draws one section of the app. */
-function show(page: ComponentPage, kind: "todo" | "boards" | "running") {
-	page.render(<KanbanAppPage focus={null} path={[]} root={page.pi} route={{ value: { kind } } as never} />);
+/** Draws the app, asked for at `focus`. */
+function show(page: ComponentPage, focus: ComponentPage["pi"] | null = null) {
+	const at = focus === null ? null : { kind: "workspace", workspace: focus };
+	page.render(<KanbanAppPage focus={at as never} path={[]} root={page.pi} route={{ value: null } as never} />);
 }
 
 /** A board's row in the rail's tree, as the coding app hands it to the row's end. */
@@ -88,32 +90,64 @@ describe("the coding rail", () => {
 });
 
 describe("the Kanban app", () => {
-	it("lists every board with what needs the person, and says nothing for a calm one", async () => {
-		const { page } = await boards();
-		show(page, "boards");
-		await page.screen.findByText("Busy board");
-		await page.screen.findByText("Calm board");
-		await waitFor(() => assert.ok(document.querySelector("[data-kanban-app-counts]") !== null, "counts show"));
-		const counts = document.querySelector("[data-kanban-app-counts]")?.textContent ?? "";
-		assert.match(counts, /1 failed/);
-		assert.match(counts, /1 quiet/);
-		assert.match(counts, /1 to review/);
-		assert.match(document.querySelector("[data-kanban-app-nothing]")?.textContent ?? "", /Nothing needs you/);
+	const board = (id: BoardId) => document.querySelector(`[data-kanban-app-board="${id}"]`);
+
+	it("lists every board on one page, each with the cards that need the person", async () => {
+		const { page, busy, calm } = await boards();
+		show(page);
+		await waitFor(() => assert.equal(board(busy)?.querySelectorAll("[data-kanban-app-card]").length, 3));
+		const rows = [...board(busy)!.querySelectorAll("[data-kanban-app-card]")].map((row) => row.textContent ?? "");
+		assert.match(rows.join(" | "), /#1 Broke the build.*Failed.*#3 Went silent.*Quiet.*#2 Ready to land.*Waiting/);
+		assert.match(board(busy)?.textContent ?? "", /3 need you/);
+		await waitFor(() => assert.match(board(calm)?.textContent ?? "", /Nothing needs you/));
+		assert.doesNotMatch(document.body.textContent ?? "", /All good/, "a calm card is not in the list");
 	});
 
-	it("draws the three sections and puts each needing card under its board", async () => {
-		const { page } = await boards();
-		show(page, "todo");
-		await page.screen.findByText("in Busy board");
-		const rows = [...document.querySelectorAll("[data-kanban-app-card]")].map((row) => row.textContent ?? "");
-		assert.equal(rows.length, 3, "one failed, one quiet, one to review");
-		assert.match(rows.join(" | "), /#1 Broke the build.*Failed/);
-		assert.match(rows.join(" | "), /#2 Ready to land.*Waiting for your review/);
-		assert.match(rows.join(" | "), /#3 Went silent.*Quiet/);
-		assert.doesNotMatch(document.body.textContent ?? "", /All good/, "a calm card is not in the list");
-		assert.deepEqual(
-			[...document.querySelectorAll("[data-kanban-section]")].map((row) => row.textContent),
-			["To do", "Boards", "Running", "Inbox", "Sessions", "Orchestrator"],
-		);
+	it("lists a working card its board has nothing to ask about", async () => {
+		const { page, calm } = await boards();
+		const session = ids.session("busy");
+		await putCards(calm, [
+			card({ id: "c5", title: "At it", status: "working", session, progressAt: Date.now() as never }),
+		]);
+		show(page);
+		await waitFor(() => assert.match(board(calm)?.textContent ?? "", /1 running.*At it/));
+	});
+
+	it("opens a board's settings where it is listed", async () => {
+		const { page, busy } = await boards();
+		show(page);
+		await waitFor(() => assert.ok(board(busy)?.querySelector("[data-kanban-app-settings]")));
+		await page.user.click(board(busy)!.querySelector("[data-kanban-app-settings]")!);
+		const atOnce = () => document.querySelector<HTMLInputElement>("[data-kanban-setting='at-once']");
+		await waitFor(() => assert.ok(atOnce() !== null));
+		await page.user.clear(atOnce()!);
+		await page.user.type(atOnce()!, "5");
+		await page.user.click(page.screen.getByText("Save"));
+		await waitFor(() => assert.equal(atOnce(), null, "a save closes them"));
+		await page.user.click(board(busy)!.querySelector("[data-kanban-app-settings]")!);
+		await waitFor(() => assert.equal(atOnce()?.value, "5"));
+	});
+
+	it("offers a board to a project that has none, first when it was asked from there", async () => {
+		const page = await componentPage({ as: "owner", facets: [{ name: "threads", facet: threadsWeb }] });
+		show(page, page.team);
+		await page.screen.findByText(/has no board yet/);
+		await page.user.click(document.querySelector("[data-kanban-app-make]")!);
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-app-board]") !== null));
+		assert.equal(document.querySelector("[data-kanban-app-without]"), null);
+	});
+
+	it("still opens at the addresses of its old sections", () => {
+		for (const old of ["~boards", "~inbox", "~orchestrator"]) assert.deepEqual(appRoute.parse([old])?.value, null);
+		assert.equal(appRoute.parse(["elsewhere"]), undefined);
+	});
+
+	it("finds the project an address is in, the innermost, never Pi itself", () => {
+		const place = (workspace: string, top = false) => ({ workspace: workspace as never, name: workspace, top });
+		const places = [place("pi", true), place("group"), place("shop")];
+		assert.equal(placeIn("/w/pi/group/shop/session/t/thing", places)?.workspace, "shop");
+		assert.equal(placeIn("/w/pi/group", places)?.workspace, "group");
+		assert.equal(placeIn("/w/pi", places), undefined);
+		assert.equal(placeIn("/", places), undefined);
 	});
 });

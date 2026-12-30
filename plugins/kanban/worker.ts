@@ -41,6 +41,7 @@ import {
 	Stage,
 	StatusId,
 } from "./contract.ts";
+import { serveOfferKeeper, withdrawOffers } from "./offers-worker.ts";
 import { sizeWords, stageOf } from "./rules.ts";
 
 /** Where a board id comes from, as the tool descriptions say. */
@@ -465,6 +466,9 @@ function ready() {
 				if (found.session !== mine) {
 					throw new Error(`kanban: only card #${found.number}'s own agent may offer it`);
 				}
+				// The card came back to work and is offered anew: an older offer left in the Inbox would ask about work
+				// that is gone. One that can't be taken back never holds up the new one.
+				if (mine !== null) await withdrawOffers(mine, [], ctx).catch(() => undefined);
 				return { number: found.number, title: found.title };
 			}, context);
 			const raised = await raiseAsAgents(
@@ -488,7 +492,8 @@ function ready() {
 	});
 }
 
-export default defineFacet((_host, self) => {
+export default defineFacet((host, self) => {
+	serveOfferKeeper(host);
 	thingTools(self, BoardKind, {
 		description: "Kanban boards: cards with columns, labels, dependencies and comments that people and agents share.",
 		instructions:

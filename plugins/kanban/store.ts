@@ -35,6 +35,7 @@ import {
 	CardV1,
 	CardV2,
 	CardV3,
+	CardV4,
 	Config,
 	ConfigChange,
 	ConfigV1,
@@ -170,53 +171,57 @@ const Proposals = kanbanPlugin.table("proposals", {
 });
 
 /**
- * Cards at version 4: `progressAt` joined the card, then `oldSessions`, then a comment's files, so its JSON column
- * moved to versions 2, 3 and 4 and the table evolves with a recorded step for each. A table's definition is never edited
+ * Cards at version 5: `progressAt` joined the card, then `oldSessions`, a comment's files and `turnEnded`, so its JSON
+ * column moved to versions 2 to 5 and the table evolves with a recorded step for each. A table's definition is never edited
  * in place, nor is a shape it is made of (`CommentV1`): chord fingerprints it on first apply and refuses a different
  * definition at the same version.
  */
 const Cards = evolveTable(
 	evolveTable(
 		evolveTable(
-			kanbanPlugin.table("cards", {
-				version: 1,
-				columns: {
-					board: BoardColumn,
-					card: CardColumn,
-					rev: int(),
-					session: str(),
-					status: str(),
-					body: json(CardV1, { version: 1 }),
-				},
-				key: ["board", "card"],
-				indexes: {
-					by_session: ["session", "board", "card"],
-					by_status: ["board", "status", "card"],
-				},
-			}),
+			evolveTable(
+				kanbanPlugin.table("cards", {
+					version: 1,
+					columns: {
+						board: BoardColumn,
+						card: CardColumn,
+						rev: int(),
+						session: str(),
+						status: str(),
+						body: json(CardV1, { version: 1 }),
+					},
+					key: ["board", "card"],
+					indexes: {
+						by_session: ["session", "board", "card"],
+						by_status: ["board", "status", "card"],
+					},
+				}),
+				(edit) =>
+					edit.json("body", {
+						...json(CardV2, {
+							version: 2,
+							// A body written before the progress line carried its time reads as never having written one.
+							migrate: (old) => {
+								const base = old as Record<string, unknown>;
+								return {
+									...base,
+									progressAt: (base.progressAt as Card["progressAt"] | undefined) ?? null,
+								} as Static<typeof CardV2>;
+							},
+						}),
+					}),
+			),
 			(edit) =>
 				edit.json("body", {
-					...json(CardV2, {
-						version: 2,
-						// A body written before the progress line carried its time reads as never having written one.
-						migrate: (old) => {
-							const base = old as Record<string, unknown>;
-							return {
-								...base,
-								progressAt: (base.progressAt as Card["progressAt"] | undefined) ?? null,
-							} as Static<typeof CardV2>;
-						},
-					}),
+					// A card written before it kept them let go of none it knows.
+					...json(CardV3, { version: 3, migrate: (old) => old as Static<typeof CardV3> }),
 				}),
 		),
-		(edit) =>
-			edit.json("body", {
-				// A card written before it kept them let go of none it knows.
-				...json(CardV3, { version: 3, migrate: (old) => old as Static<typeof CardV3> }),
-			}),
+		// A comment written before it could bring files brought none.
+		(edit) => edit.json("body", json(CardV4, { version: 4, migrate: (old) => old as Static<typeof CardV4> })),
 	),
-	// A comment written before it could bring files brought none.
-	(edit) => edit.json("body", json(Card, { version: 4, migrate: (old) => old as Card })),
+	// Whether its agent rests is read from the session again at the engine's next pass.
+	(edit) => edit.json("body", json(Card, { version: 5, migrate: (old) => old as Card })),
 );
 
 /** A file on a card: its details, one row per file; its bytes live in `AttachmentParts`. */
@@ -325,7 +330,8 @@ export const KanbanStore = kanbanPlugin.local("store", {
 			obj({}),
 			arr(obj({ board: BoardId, card: CardId, request: str(), summary: str(), tests: str() })),
 		),
-		removeReview: method(obj({ board: BoardId, card: CardId }), nul()),
+		/** Drops the card's review row, only while it is still `request`'s: one offered since stays. */
+		removeReview: method(obj({ board: BoardId, card: CardId, request: str() }), nul()),
 	},
 });
 export type Store = import("@earendil-works/pi-roam/v1").Reference<typeof KanbanStore>;
@@ -519,9 +525,9 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					for await (const row of tx.rows(reviews, query(Reviews))) all.push({ ...row });
 					return all;
 				}, ctx),
-			removeReview: ({ board, card }, ctx) =>
+			removeReview: ({ board, card, request }, ctx) =>
 				self.tx(async (tx) => {
-					tx.delete(reviews, { board, card });
+					if ((await tx.get(reviews, { board, card }))?.request === request) tx.delete(reviews, { board, card });
 					return null;
 				}, ctx),
 			beginAttachment: (
