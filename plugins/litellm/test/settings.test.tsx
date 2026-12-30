@@ -22,6 +22,8 @@ it("adds a gateway, opens its page without list bullets, turns thinking on, hide
 	const button = (words: string) =>
 		[...document.querySelectorAll("button")].find((each) => each.textContent!.trim() === words)!;
 	await waitFor(() => assert.ok(one("button[data-litellm-gateways]")));
+	// Settings lists the place's things a moment later, above this row: a press before that lands on one of them.
+	await waitFor(() => assert.ok(one("button[data-things-row]")));
 	await page.user.click(one("button[data-litellm-gateways]")!);
 	await waitFor(() => assert.ok(one("[data-litellm-add-fields]")));
 
