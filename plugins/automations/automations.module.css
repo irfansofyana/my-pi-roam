@@ -13,6 +13,15 @@
 	padding-inline: var(--semantic-dimension-space-padding-medium);
 }
 
+.back {
+	inline-size: 100%;
+	max-inline-size: var(--semantic-dimension-size-max-width-content-medium);
+	margin-inline: auto;
+	box-sizing: border-box;
+	padding-block-start: var(--semantic-dimension-space-padding-medium);
+	padding-inline: var(--semantic-dimension-space-padding-medium);
+}
+
 .view {
 	gap: var(--semantic-dimension-space-gap-medium);
 }

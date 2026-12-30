@@ -1,13 +1,15 @@
 // The listed Automations app: all automations the reader may see, their recent runs, pause-all switch and New.
 
-import { Button, Chip, Heading, Tabs } from "@earendil-works/elanor-react";
+import { Button, Chip, Heading, IconButton, Tabs } from "@earendil-works/elanor-react";
 import { idOf, PI_WORKSPACE, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	AddIcon,
 	AddThing,
 	type AppProps,
+	ArrowBackIcon,
 	BoltIcon,
 	ErrorLine,
+	HostedView,
 	RowList,
 	RowNote,
 	SwitchRow,
@@ -25,6 +27,7 @@ import { useState } from "react";
 import styles from "./automations.module.css";
 import {
 	AutomationKind,
+	AutomationsApp,
 	type ListedAutomation,
 	MyAutomations,
 	PlaceSwitchesKind,
@@ -36,11 +39,47 @@ import { whenText } from "./form.ts";
 import { messages } from "./messages.ts";
 
 const MINE_READ = ["list", "runs", "paused"] as const;
+const LIST_READ = ["list"] as const;
 const ONE_READ = ["enabled"] as const;
 const PAUSED = ["paused"] as const;
 
-/** The Automations app page. */
-export function AutomationsPage({ focus, root, path }: AppProps) {
+const NO_PIECE = [] as const;
+/** An automation's view has no piece of its own, so there is nothing to move to. */
+const stay = () => {};
+
+/** The Automations app: the automation its address names, else the list. */
+export function AutomationsPage(props: AppProps) {
+	const { focus, path } = props;
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const mine = useHeld(MyAutomations, {}, LIST_READ);
+	const chosen = focus?.kind === "thing" ? focus : undefined;
+	const listed = mine.kind === "ready" ? mine.held.data.list : [];
+	if (chosen === undefined || !listed.some((row) => row.automation === (chosen.thing as string)))
+		return <AutomationList {...props} />;
+	// The highest place the reader is in: from there the list has all they can reach.
+	const top = path.find((row) => row.present)?.workspace ?? chosen.workspace;
+	return (
+		<div data-automations-one={chosen.thing}>
+			<div className={styles.back}>
+				<IconButton
+					aria-label={t("backToList")}
+					data-automations-to-list=""
+					density="compact"
+					hierarchy="tertiary"
+					onClick={() => links.open({ kind: "workspace", workspace: top }, { kind: "app", app: AutomationsApp })}
+					title={t("backToList")}
+				>
+					<ArrowBackIcon />
+				</IconButton>
+			</div>
+			<HostedView onPiece={stay} piece={NO_PIECE} target={chosen} />
+		</div>
+	);
+}
+
+/** Every automation the reader may see, and their recent runs. */
+function AutomationList({ focus, root, path }: AppProps) {
 	const { t } = useMessages(messages);
 	const hold = useHeld(MyAutomations, {}, MINE_READ);
 	const [tab, setTab] = useState<"all" | "runs">("all");
