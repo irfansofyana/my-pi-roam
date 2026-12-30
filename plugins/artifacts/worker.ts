@@ -20,7 +20,10 @@ import {
 	Workspace,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
+import { BoardKind } from "@earendil-works/pi-roam/v1/canvas";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
+import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
@@ -42,15 +45,27 @@ const PAGE_FROM = "`page` from `pi__things__workspace__things` (a row's `thing`)
 /** The tool that shows a page to the person: making one shows nothing by itself. */
 const OPEN = agentTool(Workspace.name, "open");
 
-/** When a page is worth making and which format it takes: the one line every agent gets, and the guide's start. */
+/** Pi Roam's own kinds, which most deliverables belong in: their make tools as an agent calls them. */
+const MAKE_DOCUMENT = agentTool(DocumentKind.name, "make");
+const MAKE_WIDGET = agentTool(WidgetKind.name, "make");
+const MAKE_CANVAS = agentTool(BoardKind.name, "make");
+
+/**
+ * When an artifact page is worth making, and when Pi Roam's own kinds are the better home: the one line every agent
+ * gets, and the guide's start.
+ */
 const WHEN =
-	"Artifact pages: call `make` instead of writing a long deliverable into the transcript, when it stands on its own " +
-	"and is roughly 15 lines or more. Markdown (the default) for a report, plan, notes or document: the person types in " +
-	"it while you both work. HTML only for what must be interactive or drawn (a dashboard, chart or small tool).";
+	"Artifact pages: use one when the person says artifact, wants a link to open it alone or a Markdown text whose " +
+	"earlier versions can be restored, or when you update a page that exists. Otherwise a deliverable that stands on its " +
+	`own (roughly 15 lines or more) goes in Pi Roam's own kinds, not the transcript: \`${MAKE_DOCUMENT}\` for a report, ` +
+	`plan or notes, \`${MAKE_WIDGET}\` for a dashboard or an interactive tool, \`${MAKE_CANVAS}\` for a sketch. The ` +
+	"Artifacts library lists all of them.";
 
 /** How to use the tools and keep a page lean. Plain English, never messages. */
 export const PAGE_GUIDE = [
 	WHEN,
+	"Never move or remake a page that exists as another kind unless the person asks: its link and versions stay with it. " +
+		"Markdown is the default format; HTML is for a page that must be drawn or interactive.",
 	`Make one with \`artifacts__page__make\`, then show it beside the chat with \`${OPEN}({ thing: page })\`: the ` +
 		"person sees nothing until you do.",
 	"A page is saved in your session's project when you may make one there, so the project's other sessions see it, else " +

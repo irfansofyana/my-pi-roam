@@ -123,6 +123,19 @@ describe("artifacts in a browser", { skip, timeout: 90_000 }, () => {
 		assert.deepEqual(p.browser.errors, []);
 	});
 
+	it("makes a document from New and opens it, and again from its row", async () => {
+		const library = `/w/${pi}?app=artifacts.library`;
+		const opened = 'document.body.innerText.includes("This document is empty")';
+		await p.open(library);
+		await p.browser.click("[data-artifacts-new]");
+		await p.browser.click("[data-artifacts-new-document]");
+		await p.browser.wait(opened);
+		await p.open(library);
+		await p.browser.click('[data-artifacts-library-row][data-artifacts-type="document"]');
+		await p.browser.wait(opened);
+		assert.deepEqual(p.browser.errors, []);
+	});
+
 	it("is typed in where it is read, live with the agent, each side's words kept", async () => {
 		const page = await made("Plan", "# Plan\n\nFirst step\n");
 		await p.open(pane(page));

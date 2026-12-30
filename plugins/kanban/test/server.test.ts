@@ -28,6 +28,42 @@ async function asEditor(body: Parameters<typeof k.holding>[3]): Promise<void> {
 	await k.holding(ann, k.pi, board, body);
 }
 
+describe("proposed cards", () => {
+	it("makes them once per proposal, in order, numbered after the board's own", async () => {
+		await asEditor(async (ref, ctx) => {
+			await ref.create!({ title: "Already here" }, ctx);
+			const cards = [
+				{ title: " One ", labels: ["api"] },
+				{ title: "Two", description: "Why." },
+			];
+			const made = await ref.accept!({ request: "r1", cards }, ctx);
+			assert.deepEqual(
+				made.map((card) => [card.number, card.title, card.status]),
+				[
+					[2, "One", "backlog"],
+					[3, "Two", "backlog"],
+				],
+			);
+			assert.ok(made[0]!.order < made[1]!.order);
+			const again = await ref.accept!({ request: "r1", cards }, ctx);
+			assert.deepEqual(
+				again.map((card) => card.id),
+				made.map((card) => card.id),
+			);
+			await until(ref.cards!, (all) => all.length === 3, within("three cards", ctx));
+			assert.equal((await ref.create!({ title: "Next" }, ctx)).number, 4);
+		});
+	});
+
+	it("makes none when one of them is refused", async () => {
+		await asEditor(async (ref, ctx) => {
+			await refused(ref.accept!({ request: "r2", cards: [{ title: "Fine" }, { title: "   " }] }, ctx), "invalid");
+			await ref.create!({ title: "First" }, ctx);
+			await until(ref.cards!, (all) => all.length === 1, within("one card", ctx));
+		});
+	});
+});
+
 describe("board cards", () => {
 	it("creates numbered cards, cleans labels, edits, moves and comments on them", async () => {
 		const ann = await k.person("Ann");

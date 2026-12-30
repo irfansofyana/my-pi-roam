@@ -1,6 +1,19 @@
 # Artifacts
 
-Pages an agent and a person write together: opened beside the chat, edited in place, kept with every version, listed in one library. It combines Grok's Bot Pages (a page outlives the chat) with Claude's Artifacts (a canvas beside it).
+One library for everything the agents make, and pages an agent and a person write together: opened beside the chat, edited in place, kept with their versions, shared by a link. It combines Grok's Bot Pages (a page outlives the chat) with Claude's Artifacts (a canvas beside it).
+
+## Beside Pi Roam's own kinds
+
+Pi Roam comes with Markdown documents, HTML widgets and canvas boards. This plugin doesn't replace them: the library lists them with the artifact pages, and the agents are told to use them.
+
+| For | The agent makes |
+| --- | --- |
+| A report, plan or notes | a **document** |
+| A dashboard, chart or interactive tool | a **widget** |
+| A sketch or diagram to move around | a **canvas** |
+| Something you call an artifact, or that needs versions or a link | an **artifact page** |
+
+What each keeps today: artifact pages have versions and a link; widgets have versions; documents and canvases have neither. An existing artifact page stays one, and is updated in place: an automation that refreshes a page goes on doing so.
 
 ## Two kinds of page
 
@@ -22,7 +35,7 @@ Not alike yet: a paragraph broken over several source lines keeps those breaks w
 ## Where pages are
 
 - **Beside the chat:** the pane's `+` menu, Artifact. New page there makes one in the session's project, so the project's other sessions see it; in the session when there is no project, or you may not make pages in it. An agent's call in the chat's steps names its page, with Open.
-- **The library** (`?app=artifacts.library`, and the coding rail's Projects tab): every page in Global, in projects and in sessions, the newest save first. The arrow in a page's header goes back to it. New page opens the page with its name selected, and Enter goes on to its text. A press on a page's name renames it later (Rename under ⋯ on a phone, where the window's bar shows the name), for whoever may rename things there. A row's icon tells HTML from Markdown, and a place that is a session says so; a page last saved before rows had this shows the plain icon until its next save. An agent's page goes to its session's project when the agent may make pages there. By default a session's agents have no role above their session, so the page stays in the session, the agent is told so, and **Move to project** in the page's header puts it there, keeping its versions and its link. The button shows when you may make that move: Admin of the page, and Move in both places. A page last saved before the library read its rows from the page shows no version until its next save.
+- **The library** (`?app=artifacts.library`, and the coding rail's Projects tab): every artifact page, document, widget and canvas in Global, in projects and in sessions, the last changed first. An icon tells what a row is, and two filters narrow the list by type and by place. A document, widget or canvas opens in Pi Roam's own view of it. **New** makes a document, a canvas or an artifact page (a widget is written by an agent). The arrow in an artifact page's header goes back to the library. A new artifact page opens with its name selected, and Enter goes on to its text. A press on a page's name renames it later (Rename under ⋯ on a phone, where the window's bar shows the name), for whoever may rename things there. An artifact page's icon tells HTML from Markdown, and a place that is a session says so; a page last saved before rows had this shows the plain icon until its next save. An agent's page goes to its session's project when the agent may make pages there. By default a session's agents have no role above their session, so the page stays in the session, the agent is told so, and **Move to project** in the page's header puts it there, keeping its versions and its link. The button shows when you may make that move: Admin of the page, and Move in both places. A page last saved before the library read its rows from the page shows no version until its next save.
 
 ## Versions
 

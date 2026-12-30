@@ -162,6 +162,13 @@ const Reviews = kanbanPlugin.table("reviews", {
 	key: ["board", "card"],
 });
 
+/** The proposals whose cards were made, by their request, with those cards: accepted again, they are not made twice. */
+const Proposals = kanbanPlugin.table("proposals", {
+	version: 1,
+	columns: { board: BoardColumn, request: str(), cards: json(arr(CardId), { version: 1 }) },
+	key: ["board", "request"],
+});
+
 /**
  * Cards at version 4: `progressAt` joined the card, then `oldSessions`, then a comment's files, so its JSON column
  * moved to versions 2, 3 and 4 and the table evolves with a recorded step for each. A table's definition is never edited
@@ -276,6 +283,8 @@ export const KanbanStore = kanbanPlugin.local("store", {
 		allBoards: method(obj({}), arr(StoredBoard)),
 		allCards: method(obj({}), arr(StoredCard)),
 		addCard: method(obj({ board: BoardId, body: Card }), StoredCard),
+		/** Adds a proposal's cards, all or none; the cards it added before when `request` was accepted already. */
+		addProposed: method(obj({ board: BoardId, request: str(), bodies: arr(Card) }), arr(Card)),
 		beginAttachment: method(
 			obj({
 				board: BoardId,
@@ -355,6 +364,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const boards = self.table(Boards);
 		const cards = self.table(Cards);
 		const reviews = self.table(Reviews);
+		const proposals = self.table(Proposals);
 		const attachmentRows = self.table(AttachmentRows);
 		const attachmentParts = self.table(AttachmentParts);
 		return {
@@ -427,6 +437,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.delete(boards, { board });
 					tx.deleteWhere(cards, (row) => eq(row.board, board));
 					tx.deleteWhere(reviews, (row) => eq(row.board, board));
+					tx.deleteWhere(proposals, (row) => eq(row.board, board));
 					tx.deleteWhere(attachmentParts, (row) => eq(row.board, board));
 					tx.deleteWhere(attachmentRows, (row) => eq(row.board, board));
 					return null;
@@ -463,6 +474,22 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					for await (const row of tx.rows(cards, query(Cards)))
 						all.push({ board: row.board, card: row.card, rev: row.rev, body: row.body });
 					return all;
+				}, ctx),
+			addProposed: ({ board, request, bodies }, ctx) =>
+				self.tx(async (tx) => {
+					const before = await tx.get(proposals, { board, request });
+					if (before !== undefined) {
+						const rows = await Promise.all(before.cards.map((card) => tx.get(cards, { board, card })));
+						return rows.flatMap((row) => (row === undefined ? [] : [row.body]));
+					}
+					const row = await tx.get(boards, { board });
+					if (row === undefined) throw new Error(`kanban: no board ${board}`);
+					const made = bodies.map((body, at) => ({ ...body, number: row.numbered + 1 + at }));
+					tx.update(boards, { board }, { numbered: row.numbered + made.length });
+					for (const body of made)
+						tx.put(cards, { board, card: body.id, rev: 1, session: "", status: body.status, body });
+					tx.put(proposals, { board, request, cards: made.map((body) => body.id) });
+					return made;
 				}, ctx),
 			addCard: ({ board, body }, ctx) =>
 				self.tx(async (tx) => {

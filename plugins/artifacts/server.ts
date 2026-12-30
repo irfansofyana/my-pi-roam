@@ -38,7 +38,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import {
-	AllPages,
+	AllMade,
 	MARKDOWN_BYTES_MAX,
 	PageId,
 	PageKind,
@@ -59,7 +59,7 @@ const Text = artifactsPlugin.textServer(PageKind, PageText, { maxLength: MARKDOW
 
 export default defineFacet((host) => {
 	serveStore(host);
-	serveSelections(host, [AllPages]);
+	serveSelections(host, [AllMade]);
 	serveFrames(host);
 	serveSharedLinks(host);
 	const inTurn = turns();

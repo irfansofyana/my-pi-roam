@@ -48,6 +48,16 @@ it("says when a page is worth making, and how to keep it lean", () => {
 	assert.match(PAGE_GUIDE, /expectedVersion/);
 });
 
+it("sends reports, dashboards and sketches to Pi Roam's own kinds, by the names their tools have", () => {
+	for (const tool of [
+		"pi__markdown_documents__document__make",
+		"pi__html_widgets__widget__make",
+		"pi__canvas__board__make",
+	]) {
+		assert.match(PAGE_GUIDE, new RegExp(`\`${tool}\``));
+	}
+});
+
 it("offers the page tools to a session's agent", async () => {
 	h.respond([fauxAssistantMessage([fauxText("Ready.")])]);
 	await h.ask("What can you do?", context);

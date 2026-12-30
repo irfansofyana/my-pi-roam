@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "genui",
+	"version": "0.1.0",
+	"title": "GenUI",
+	"description": "Forms and charts the agents put right in the chat: a form's answers go back to the agent, and a chart can be kept as an HTML widget.",
+	"icon": "monitoring",
+	"requires": ["pi.harness", "pi.sessions", "pi.transcript"]
+}

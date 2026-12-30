@@ -30,6 +30,7 @@ import {
 	FIRST_CONFIG,
 	FIRST_STATUSES,
 	type NewCard,
+	Proposal,
 	Review,
 	type Status,
 } from "./contract.ts";
@@ -45,7 +46,7 @@ import {
 	stageOf,
 	unfinishedBlockers,
 } from "./rules.ts";
-import { changeCard, KanbanStore, type Store, serveStore } from "./store.ts";
+import { changeCard, KanbanStore, type Store, type StoredBoard, serveStore } from "./store.ts";
 import { KanbanWork, serveWork } from "./work.ts";
 
 /** A plain snapshot of `card`, safe to keep after its write commits. */
@@ -109,7 +110,7 @@ function checkBlockers(cards: readonly Card[], card: string | undefined, blocked
 
 export default defineFacet((host, self) => {
 	serveStore(host);
-	serveRequestTypes(self, [Review]);
+	serveRequestTypes(self, [Review, Proposal]);
 	serveWork(host);
 	serveEngine(host);
 	thingServer(host, BoardKind, {
@@ -162,6 +163,47 @@ export default defineFacet((host, self) => {
 				return { kind: "server", id: "", name: "Server" };
 			};
 
+			/** A new card of `input` at the end of its column among `cards`, by the caller; the store numbers it. */
+			const newCard = (
+				input: NewCard,
+				row: StoredBoard,
+				cards: readonly Card[],
+				ctx: Ctx<PiRoamPrincipal>,
+			): Card => {
+				const status = targetStatus(row.statuses, input.status);
+				const author = authorOf(ctx);
+				const now = epochNow();
+				return {
+					id: uuidv7(),
+					number: row.numbered + 1,
+					title: titleOf(input.title),
+					description: descriptionOf(input.description ?? ""),
+					status: status.id,
+					order: orderAtEnd(cards, status.id),
+					labels: cleanLabels(input.labels),
+					blockedBy: checkBlockers(cards, undefined, input.blockedBy ?? []),
+					archived: false,
+					author,
+					createdAt: now,
+					updatedAt: now,
+					worker: input.worker ?? "agent",
+					responsible:
+						author.kind === "person" && ctx.principal?.kind === "person"
+							? { person: ctx.principal.person, name: ctx.principal.name }
+							: { person: row.owner, name: "" },
+					session: null,
+					branch: "",
+					worktree: "",
+					baseCommit: "",
+					job: null,
+					problem: null,
+					progress: "",
+					progressAt: null,
+					autoStart: false,
+					comments: [],
+				};
+			};
+
 			/** Changes card `id` (see `changeCard`); `make` answers `before` itself to leave the card as it is. */
 			const change = async (
 				id: Card["id"],
@@ -210,44 +252,17 @@ export default defineFacet((host, self) => {
 
 				create: async (input: NewCard, ctx) => {
 					const row = await boardRow(ctx);
-					const cards = await store.cardsNow({ board }, ctx);
-					const title = titleOf(input.title);
-					const description = descriptionOf(input.description ?? "");
-					const status = targetStatus(row.statuses, input.status);
-					const blockedBy = checkBlockers(cards, undefined, input.blockedBy ?? []);
-					const author = authorOf(ctx);
-					const responsible =
-						author.kind === "person" && ctx.principal?.kind === "person"
-							? { person: ctx.principal.person, name: ctx.principal.name }
-							: { person: row.owner, name: "" };
-					const now = epochNow();
-					const body: Card = {
-						id: uuidv7(),
-						number: row.numbered + 1,
-						title,
-						description,
-						status: status.id,
-						order: orderAtEnd(cards, status.id),
-						labels: cleanLabels(input.labels),
-						blockedBy,
-						archived: false,
-						author,
-						createdAt: now,
-						updatedAt: now,
-						worker: input.worker ?? "agent",
-						responsible,
-						session: null,
-						branch: "",
-						worktree: "",
-						baseCommit: "",
-						job: null,
-						problem: null,
-						progress: "",
-						progressAt: null,
-						autoStart: false,
-						comments: [],
-					};
+					const body = newCard(input, row, await store.cardsNow({ board }, ctx), ctx);
 					return copyCard((await store.addCard({ board, body }, ctx)).body);
+				},
+
+				accept: async ({ request, cards: asked }, ctx) => {
+					const row = await boardRow(ctx);
+					const cards = await store.cardsNow({ board }, ctx);
+					const bodies: Card[] = [];
+					// Each after the ones before it, in the order the agent proposed them.
+					for (const input of asked) bodies.push(newCard(input, row, [...cards, ...bodies], ctx));
+					return (await store.addProposed({ board, request, bodies }, ctx)).map(copyCard);
 				},
 
 				edit: ({ card: id, ...asked }: CardChange, ctx) =>
