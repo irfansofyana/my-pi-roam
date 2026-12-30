@@ -212,6 +212,32 @@ describe("the Threads rail", () => {
 		});
 	});
 
+	it("pins and unpins a session from its row's menu on the Threads tab", async () => {
+		const { page, session } = await rail();
+		const inGroup = (group: string) =>
+			document.querySelector<HTMLElement>(`[data-threads-group="${group}"] [data-threads-row="${session}"]`);
+		const choose = async (group: string, item: string) => {
+			const row = await waitFor(() => {
+				const found = inGroup(group)?.querySelector<HTMLElement>("[data-coding-row]");
+				assert.ok(found);
+				return found;
+			});
+			await page.user.click(row, "right");
+			// Read whole: the menu says it is loading until it has what its items need.
+			const offered = () => page.screen.queryAllByRole("menuitem").map((found) => found.textContent);
+			await waitFor(() => assert.ok(offered().includes(item), `the menu offers ${offered().join(", ")}`));
+			await page.user.click(page.screen.getByRole("menuitem", { name: item }));
+		};
+		await page.screen.findByText("Fix the header");
+		await page.loaded();
+		await choose("open", "Pin");
+		await waitFor(() => assert.ok(inGroup("pinned") !== null && inGroup("open") === null));
+		// The coding app's own Pinned section is there for its menus only: the session shows once.
+		assert.equal(page.screen.getAllByRole("link", { name: /Fix the header/ }).length, 1);
+		await choose("pinned", "Unpin");
+		await waitFor(() => assert.ok(inGroup("open") !== null && inGroup("pinned") === null));
+	});
+
 	it("folds Archived open and a press restores and opens its session", async () => {
 		const { page, archivedSession } = await rail();
 		await page.screen.findByText("Fix the header");
