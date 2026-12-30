@@ -1,7 +1,8 @@
 // The listed Automations app: all automations the reader may see, their recent runs, pause-all switch and New.
 
-import { Button, Chip, Heading, IconButton, Tabs } from "@earendil-works/elanor-react";
+import { Button, ButtonLink, Chip, Heading, IconButton, Tabs } from "@earendil-works/elanor-react";
 import { idOf, PI_WORKSPACE, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import {
 	AddIcon,
 	AddThing,
@@ -10,6 +11,7 @@ import {
 	BoltIcon,
 	ErrorLine,
 	HostedView,
+	homePath,
 	RowList,
 	RowNote,
 	SwitchRow,
@@ -56,7 +58,21 @@ export function AutomationsPage(props: AppProps) {
 	const chosen = focus?.kind === "thing" ? focus : undefined;
 	const listed = mine.kind === "ready" ? mine.held.data.list : [];
 	if (chosen === undefined || !listed.some((row) => row.automation === (chosen.thing as string)))
-		return <AutomationList {...props} />;
+		return (
+			<>
+				<div className={styles.back}>
+					<ButtonLink
+						data-automations-to-coding=""
+						hierarchy="tertiary"
+						href={homePath([], CodingApp)}
+						iconStart={<ArrowBackIcon />}
+					>
+						{t("toCoding")}
+					</ButtonLink>
+				</div>
+				<AutomationList {...props} />
+			</>
+		);
 	// The highest place the reader is in: from there the list has all they can reach.
 	const top = path.find((row) => row.present)?.workspace ?? chosen.workspace;
 	return (

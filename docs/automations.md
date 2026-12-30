@@ -12,7 +12,7 @@ Saved prompts on a schedule or webhook: start a new session or wake one, with ru
   - a guardrail: `ask` (park destructive calls for a person's approval) or `deny`;
   - limits: catch-up hours and webhook runs per hour;
   - a run history (newest 100 retrievable per automation; global log up to 500 rows).
-- **Automations app** (`automations.app`): all automations the reader may see, each row's next run and last outcome, an enable switch, New automation, recent runs, the owner's global Pause all switch, a page for each automation (a press on its row, with an arrow back to the list), and a per-place Pause switch for place admins (not at Global, where Pause all covers it).
+- **Automations app** (`automations.app`): all automations the reader may see, each row's next run and last outcome, an enable switch, New automation, recent runs, the owner's global Pause all switch, a page for each automation (a press on its row, with an arrow back to the list), and a per-place Pause switch for place admins (not at Global, where Pause all covers it). **Back to Coding** above the list goes to the sessions.
 - **Left-side rail entry** (`rail.tsx`): the coding rail below **+ New** shows **Automations** (opens the app, where New automation makes one in the current place).
 - **Automation view**: status, switch, Run now, Preview, next run times, editor, and for webhooks the URL and one-time secret row.
 - **Global pause** (`automations.pause`, seeded in Pi) and per-place pause (`automations.place-switches`, created on demand by a place admin); manual Run now still works while triggers are paused.

@@ -123,6 +123,16 @@ describe("artifacts in a browser", { skip, timeout: 90_000 }, () => {
 		assert.deepEqual(p.browser.errors, []);
 	});
 
+	it("goes back to the coding app from the library", async () => {
+		await p.open(`/w/${pi}?app=artifacts.library`);
+		await p.browser.wait("document.querySelector('[data-artifacts-to-coding]') !== null");
+		await p.browser.click("[data-artifacts-to-coding]");
+		await p.browser.wait(
+			"document.querySelector('[data-artifacts-library-page]') === null && document.querySelector('[data-artifacts-rail-open]') !== null",
+		);
+		assert.deepEqual(p.browser.errors, []);
+	});
+
 	it("makes a document from New and opens it, and again from its row", async () => {
 		const library = `/w/${pi}?app=artifacts.library`;
 		const opened = 'document.body.innerText.includes("This document is empty")';

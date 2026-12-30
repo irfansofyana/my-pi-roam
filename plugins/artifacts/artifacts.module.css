@@ -349,6 +349,11 @@
 	padding-inline: var(--semantic-dimension-space-padding-medium);
 }
 
+/* The way back to the coding app, above the heading. */
+.toCoding {
+	align-self: flex-start;
+}
+
 .libraryHead {
 	display: flex;
 	flex-wrap: wrap;

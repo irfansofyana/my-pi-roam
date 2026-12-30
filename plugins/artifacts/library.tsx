@@ -4,20 +4,23 @@
 // search, a type and a place filter narrow it. A row opens in the view of the plugin it belongs to. New makes a
 // document, a canvas or an artifact page in a project or Global and opens it.
 
-import { Button } from "@earendil-works/elanor-react";
+import { Button, ButtonLink } from "@earendil-works/elanor-react";
 import { type PersonId, PI_WORKSPACE, type Static, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { BoardKind } from "@earendil-works/pi-roam/v1/canvas";
+import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	AddIcon,
 	type AppProps,
+	ArrowBackIcon,
 	CodeIcon,
 	DescriptionIcon,
 	DraftIcon,
 	EditIcon,
 	ErrorLine,
+	homePath,
 	Menu,
 	NotAvailable,
 	useAction,
@@ -371,6 +374,15 @@ export function LibraryPage({ root }: AppProps) {
 	const { t } = useMessages(messages);
 	return (
 		<div className={styles.libraryPage} data-artifacts-library-page="">
+			<ButtonLink
+				className={styles.toCoding}
+				data-artifacts-to-coding=""
+				hierarchy="tertiary"
+				href={homePath([], CodingApp)}
+				iconStart={<ArrowBackIcon />}
+			>
+				{t("toCoding")}
+			</ButtonLink>
 			<header className={styles.libraryHead}>
 				<DescriptionIcon />
 				<h2 className={styles.title}>{t("libraryTitle")}</h2>

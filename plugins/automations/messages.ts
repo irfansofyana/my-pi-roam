@@ -35,6 +35,7 @@ export const messages = automationsPlugin.messages({
 		newAutomation: "New automation",
 		open: "Automations",
 		backToList: "All automations",
+		toCoding: "Back to Coding",
 		emptyTitle: "No automations yet",
 		emptyText: "Make one to run a prompt on a schedule or when a webhook is called.",
 		nextRun: (when: string) => `Next run · ${when}`,
