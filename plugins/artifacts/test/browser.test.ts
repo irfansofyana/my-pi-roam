@@ -442,7 +442,13 @@ describe("artifacts in a browser", { skip, timeout: 90_000 }, () => {
 		await agent(
 			`return await tools.artifacts__page__edit({ page: "${page}", edits: [{ old: "Hello", new: "Again" }] });`,
 		);
-		const link = await agent(`return await tools.artifacts__page__publish({ page: "${page}" });`);
+		// Without the time it took, which the answer tells too.
+		const publish = async () => {
+			const answer = await agent(`return await tools.artifacts__page__publish({ page: "${page}" });`);
+			return /"link":"[^"]+"/.exec(answer)?.[0];
+		};
+		const link = await publish();
+		assert.ok(link !== undefined);
 		const store = await thingsStore(p.server.host, context);
 		assert.equal((await store.placeOf(page, context))?.workspace, h.workspace);
 		const project = (await store.workspace(h.workspace, context))!.parent as string;
@@ -454,7 +460,7 @@ describe("artifacts in a browser", { skip, timeout: 90_000 }, () => {
 		await p.browser.wait(`(${text("[data-artifacts-markdown]")}).includes("Again")`);
 		assert.equal((await store.placeOf(page, context))?.workspace, project);
 		assert.match(await agent(`return await tools.artifacts__page__read({ page: "${page}" });`), /"version": ?2/);
-		assert.equal(await agent(`return await tools.artifacts__page__publish({ page: "${page}" });`), link);
+		assert.equal(await publish(), link);
 		assert.deepEqual(p.browser.errors, []);
 	});
 });
