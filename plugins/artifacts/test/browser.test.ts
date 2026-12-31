@@ -212,6 +212,19 @@ describe("artifacts in a browser", { skip, timeout: 90_000 }, () => {
 		assert.deepEqual(p.browser.errors, []);
 	});
 
+	it("puts the page beside the chat into the next message on Ask the agent", async () => {
+		await p.open(pane(await made("Launch plan", "# Launch\n\nOn Friday.")));
+		await p.browser.wait("document.querySelector('[data-artifacts-ask-agent]') !== null");
+		await p.browser.click("[data-artifacts-ask-agent]");
+		const chip = `document.querySelector('[data-composer-field] [data-mention-type="artifacts.page"]')?.textContent`;
+		await p.browser.wait(`${chip}?.includes("Launch plan")`);
+		await p.browser.call("Input.insertText", { text: "still right?" });
+		await p.browser.wait(
+			"/Launch plan[^]*still right/.test(document.querySelector('[data-composer-field]').textContent)",
+		);
+		assert.deepEqual(p.browser.errors, []);
+	});
+
 	it("opens the editor where a long page is pressed, ready to type", async () => {
 		const paragraphs = Array.from(
 			{ length: 80 },
@@ -429,7 +442,13 @@ describe("artifacts in a browser", { skip, timeout: 90_000 }, () => {
 		await agent(
 			`return await tools.artifacts__page__edit({ page: "${page}", edits: [{ old: "Hello", new: "Again" }] });`,
 		);
-		const link = await agent(`return await tools.artifacts__page__publish({ page: "${page}" });`);
+		// Without the time it took, which the answer tells too.
+		const publish = async () => {
+			const answer = await agent(`return await tools.artifacts__page__publish({ page: "${page}" });`);
+			return /"link":"[^"]+"/.exec(answer)?.[0];
+		};
+		const link = await publish();
+		assert.ok(link !== undefined);
 		const store = await thingsStore(p.server.host, context);
 		assert.equal((await store.placeOf(page, context))?.workspace, h.workspace);
 		const project = (await store.workspace(h.workspace, context))!.parent as string;
@@ -441,7 +460,7 @@ describe("artifacts in a browser", { skip, timeout: 90_000 }, () => {
 		await p.browser.wait(`(${text("[data-artifacts-markdown]")}).includes("Again")`);
 		assert.equal((await store.placeOf(page, context))?.workspace, project);
 		assert.match(await agent(`return await tools.artifacts__page__read({ page: "${page}" });`), /"version": ?2/);
-		assert.equal(await agent(`return await tools.artifacts__page__publish({ page: "${page}" });`), link);
+		assert.equal(await publish(), link);
 		assert.deepEqual(p.browser.errors, []);
 	});
 });

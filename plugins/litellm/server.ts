@@ -24,6 +24,7 @@ import {
 	type ModelProviderInfo,
 	type ModelsRefreshedAt,
 	PromptCache,
+	type PromptCacheChange,
 } from "@earendil-works/pi-roam/v1/providers";
 import { admitOwner, loadProvider, makeThing, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
 import {
@@ -78,11 +79,11 @@ import { litellmPlugin } from "./plugin.ts";
 
 /** Each gateway's configuration: address, the vault's key tokens, its catalog, its overrides. */
 const GatewayConfigValue = litellmPlugin.thingValue(LitellmModels, "config", {
-	version: 2,
+	version: 3,
 	schema: GatewayConfig,
 	empty: EMPTY_GATEWAY,
-	// Version 2 only added optional fields to a catalog model (thinkingLevels, adaptiveThinking): a version 1 value
-	// already matches the schema, so it is read as it is.
+	// Versions 2 and 3 only added optional fields to a catalog model and an override: an older value already matches the
+	// schema, so it is read as it is. The new facts come with the next refresh.
 	migrate: (old) => old as GatewayConfig,
 });
 
@@ -190,6 +191,16 @@ function piProvidersOf(id: string): string[] {
 	return [...prefixed, ...named];
 }
 
+/** What of a catalog model's `compat` is the model's own, not its provider's address's: that holds behind LiteLLM too. */
+function compatOf(compat: unknown): Pick<PiMatch, "adaptiveThinking" | "takesTemperature" | "keepsReasoning"> {
+	const said = (compat ?? {}) as Readonly<Record<string, unknown>>;
+	return {
+		adaptiveThinking: said.forceAdaptiveThinking === true,
+		...(said.supportsTemperature === false ? { takesTemperature: false } : {}),
+		...(said.requiresReasoningContentOnAssistantMessages === true ? { keepsReasoning: true } : {}),
+	};
+}
+
 type PiModel = { readonly id: string } & PiMatch;
 
 /** pi-ai's shipped catalogs loaded so far, by provider id. */
@@ -217,8 +228,12 @@ function piModels(providerType: string): Promise<readonly PiModel[]> {
 						cacheWrite: model.cost.cacheWrite,
 					},
 					...(model.thinkingLevelMap === undefined ? {} : { thinkingLevels: { ...model.thinkingLevelMap } }),
-					adaptiveThinking:
-						(model.compat as { forceAdaptiveThinking?: boolean } | undefined)?.forceAdaptiveThinking === true,
+					...(model.cost.tiers === undefined ? {} : { costTiers: model.cost.tiers.map((tier) => ({ ...tier })) }),
+					...(model.promptCache === undefined ? {} : { promptCache: { ...model.promptCache } }),
+					...(model.inputLimits === undefined
+						? {}
+						: { inputLimits: structuredClone(model.inputLimits) as unknown as Record<string, JsonValue> }),
+					...compatOf(model.compat),
 				}));
 			} catch {
 				return [];
@@ -241,17 +256,7 @@ async function matchPi(id: string, upstream: string | undefined): Promise<PiMatc
 		for (const name of wanted) found ??= models.find((model) => comparableId(model.id) === name);
 		if (found !== undefined) break;
 	}
-	if (found === undefined) return undefined;
-	return {
-		...(found.name === undefined ? {} : { name: found.name }),
-		...(found.reasoning === undefined ? {} : { reasoning: found.reasoning }),
-		...(found.input === undefined ? {} : { input: found.input }),
-		...(found.contextWindow === undefined ? {} : { contextWindow: found.contextWindow }),
-		...(found.maxTokens === undefined ? {} : { maxTokens: found.maxTokens }),
-		...(found.cost === undefined ? {} : { cost: found.cost }),
-		...(found.thinkingLevels === undefined ? {} : { thinkingLevels: found.thinkingLevels }),
-		...(found.adaptiveThinking === undefined ? {} : { adaptiveThinking: found.adaptiveThinking }),
-	};
+	return found;
 }
 
 /** The gateway's model ids resolved to catalog models: facts from /model/info, pi-ai's catalog, then the defaults. */
@@ -280,10 +285,10 @@ async function getJson(
 	return { ok: response.ok, status: response.status, body };
 }
 
-/** A model as a pi-ai definition (plain JSON) at `config`'s address. */
+/** A model, its override applied, as a pi-ai definition (plain JSON) at `config`'s address. */
 function definitionOf(model: CatalogModel, config: GatewayConfigType): JsonValue {
 	const origin = config.baseUrl === "" ? NO_ADDRESS : config.baseUrl;
-	return piModelOf(model, origin, LITELLM_TYPE) as unknown as JsonValue;
+	return piModelOf(model, origin, LITELLM_TYPE, config.overrides[model.id]) as unknown as JsonValue;
 }
 
 /** One model's row for the model picker (its summary and thinking levels). */
@@ -292,17 +297,26 @@ function infoOf(model: CatalogModel, config: GatewayConfigType): ModelInfo {
 }
 
 /** One model as its gateway's sheet shows it. */
-function viewOf(model: CatalogModel, override: ModelOverride | undefined): ModelView {
+function viewOf(model: CatalogModel, config: GatewayConfigType): ModelView {
+	const override = config.overrides[model.id];
 	const effective = applyOverride(model, override);
+	const thinking = infoOf({ ...effective, reasoning: true }, config).thinkingLevels;
 	return {
 		id: model.id,
 		name: effective.name,
 		api: effective.api,
 		inferred: model.api,
 		reasoning: effective.reasoning,
+		levels: [...thinking],
+		adaptiveThinking: effective.adaptiveThinking === true,
+		images: effective.input.includes("image"),
 		contextWindow: effective.contextWindow,
 		maxTokens: effective.maxTokens,
 		cost: { ...effective.cost },
+		costTiers: (effective.costTiers ?? []).map((tier) => ({ ...tier })),
+		tools: model.tools !== false,
+		responses: model.responses === true,
+		retires: model.retires ?? "",
 		hidden: override?.hidden === true,
 		overridden: override !== undefined,
 		override: override === undefined ? null : { ...override },
@@ -336,6 +350,7 @@ export default defineFacet((host, self) => {
 		GatewayOf,
 		({ provider }, self) => {
 			const value = GatewayConfigValue.at(self, provider as never);
+			const promptCache = PromptCacheValue.at(self, provider as never);
 			const secrets = self.get(Secrets, {});
 			const current = (): GatewayConfigType => value.value.value;
 
@@ -376,11 +391,11 @@ export default defineFacet((host, self) => {
 				const key = await readKey(before.keyToken, ctx);
 				if (key === "") return await fail("No API key saved.");
 				const auth = { Authorization: `Bearer ${key}`, Accept: "application/json" };
-				let listed: string[];
+				let listed: unknown;
 				try {
 					const res = await getJson(`${before.baseUrl}/v1/models`, auth, ctx.abortSignal);
 					if (!res.ok) return await fail(`The gateway answered ${res.status} to /v1/models.`);
-					listed = parseModelIds(res.body);
+					listed = res.body;
 				} catch (error) {
 					return await fail(`Could not reach ${before.baseUrl}: ${errorText(error)}`);
 				}
@@ -401,7 +416,7 @@ export default defineFacet((host, self) => {
 						// No facts: the list and pi-ai's catalog still resolve the models.
 					}
 				}
-				const catalog = disambiguateModelNames(await resolveCatalog(listed, facts));
+				const catalog = disambiguateModelNames(await resolveCatalog(parseModelIds(listed, facts), facts));
 				await value.update((config) => ({ ...config, catalog, refreshedAt: Date.now(), problem: "" }), ctx);
 				return current();
 			};
@@ -445,6 +460,9 @@ export default defineFacet((host, self) => {
 
 			return {
 				config: value.value,
+				promptCache: promptCache.value,
+				setPromptCache: (change: PromptCacheChange, ctx: Ctx<PiRoamPrincipal>) =>
+					setPromptCache(promptCache, change, ctx),
 				configure: async (
 					args: { baseUrl?: string; apiKey?: string; adminKey?: string; clearAdminKey?: boolean },
 					ctx: Ctx<PiRoamPrincipal>,
@@ -643,7 +661,8 @@ export default defineFacet((host, self) => {
 					hasAdminKey: config.adminToken !== "",
 					refreshedAt: config.refreshedAt,
 					problem: config.problem,
-					models: config.catalog.map((model) => viewOf(model, config.overrides[model.id])),
+					promptCache: gateway.promptCache.value,
+					models: config.catalog.map((model) => viewOf(model, config)),
 				};
 			};
 
@@ -709,6 +728,10 @@ export default defineFacet((host, self) => {
 					await store.remove({ provider }, ctx);
 					return await listNow(ctx);
 				},
+				setPromptCache: async (
+					{ provider, change }: { readonly provider: ThingId; readonly change: PromptCacheChange },
+					ctx: Ctx<PiRoamPrincipal>,
+				) => (await gatewayOf(provider, ctx)).setPromptCache(change, ctx),
 				usage: async ({ provider }: { readonly provider: ThingId }, ctx: Ctx<PiRoamPrincipal>) => {
 					const gateway = await gatewayOf(provider, ctx);
 					return await gateway.usage({}, ctx);

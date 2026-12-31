@@ -144,8 +144,13 @@
 	white-space: nowrap;
 }
 
+/* The zoom; a press goes back to the drawing's own size. */
 .zoom {
 	min-inline-size: 3.4em;
+	padding: 0;
+	border: 0;
+	background: none;
+	cursor: pointer;
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-tertiary);
 	text-align: center;
@@ -183,15 +188,34 @@
 	background-color: var(--semantic-color-background-canvas);
 	background-image: radial-gradient(circle, var(--semantic-color-border-secondary) 1px, transparent 1px);
 	background-size: 16px 16px;
+	cursor: grab;
+	user-select: none;
+}
+
+.canvas[data-dragging] {
+	cursor: grabbing;
+}
+
+.canvas:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-ring));
+}
+
+/* As large as the drawing is at its zoom; the stage in it is drawn that much larger (`zoom.ts`). */
+.drawing {
+	position: relative;
+	flex: none;
+	inline-size: 100%;
+	margin: auto;
+	/* The stage around the drawing is wider: it gives the canvas nothing to scroll to. */
+	overflow: clip;
 }
 
 .stage {
-	display: inline-flex;
-	flex: none;
+	display: flex;
 	align-items: center;
 	justify-content: center;
-	max-inline-size: 100%;
-	margin: auto;
+	inline-size: 100%;
 }
 
 .stage figure {
@@ -307,6 +331,8 @@
 
 /* The side pane's list of diagrams. */
 .pane {
+	/* The pane's area is a flex column with no height a percentage could take. */
+	flex: 1 1 auto;
 	display: flex;
 	flex-direction: column;
 	block-size: 100%;
@@ -420,6 +446,8 @@
 }
 
 .paneDiagram {
+	/* The pane's area is a flex column with no height a percentage could take. */
+	flex: 1 1 auto;
 	display: flex;
 	flex-direction: column;
 	block-size: 100%;
@@ -514,8 +542,9 @@
 		overflow: auto;
 	}
 
+	/* The code and the drawing share the height, each scrolled in itself; short of room, both keep enough to work in. */
 	.panel {
-		flex: none;
+		flex: 1 0 16rem;
 		min-block-size: 16rem;
 	}
 

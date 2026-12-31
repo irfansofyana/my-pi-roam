@@ -287,8 +287,58 @@ export const TurnEnded = obj({ at: EpochMs, failed: opt(str({ max: 200 })) });
 /** An agent's ended turn (see `TurnEnded`). */
 export type TurnEnded = Static<typeof TurnEnded>;
 
+/** A Git branch's name, without `origin/`. */
+export const BranchName = str({ min: 1, max: 200 });
+
 /** A card as the board and its tools read it. */
 export const Card = obj({
+	id: CardId,
+	/** Its number on the board: how people name it. */
+	number: int({ min: 1 }),
+	title: str({ min: 1, max: CARD_TITLE_MAX }),
+	description: str({ max: CARD_DESCRIPTION_MAX }),
+	/** The id of its column. */
+	status: StatusId,
+	/** Its place in the column, ascending. */
+	order: int({ min: 0 }),
+	labels: arr(Label, { max: CARD_LABELS_MAX }),
+	/** Cards on this board that must reach Done first. */
+	blockedBy: arr(CardId, { max: 50 }),
+	archived: bool(),
+	author: Author,
+	createdAt: EpochMs,
+	updatedAt: EpochMs,
+	/** Who works the card: an agent in its own session/worktree, or the responsible person. */
+	worker: oneOf("agent", "person"),
+	/** The person who answers for the card; null when none was resolved. */
+	responsible: nullable(Someone),
+	/** Its agent's session once started. */
+	session: nullable(SessionId),
+	/** Sessions it let go of (stopped, or out of reach): archived once a new one has its work. */
+	oldSessions: opt(arr(SessionId, { max: OLD_SESSIONS_MAX })),
+	/** The branch it starts from and lands on, in place of the board's; absent, the board's. */
+	base: opt(BranchName),
+	branch: str({ max: 500 }),
+	worktree: str({ max: 2_000 }),
+	baseCommit: str({ max: 80 }),
+	/** The unfinished server job, if any. */
+	job: nullable(Job),
+	/** What failed, in words a person can act on. */
+	problem: nullable(str({ max: 4_000 })),
+	/** One short line from the working agent. */
+	progress: str({ max: 200 }),
+	/** When `progress` last moved: what tells a quiet card from a busy one. */
+	progressAt: nullable(EpochMs),
+	/** Automatically start this card once room exists and its blockers are Done. */
+	autoStart: bool(),
+	comments: arr(Comment, { max: CARD_COMMENTS_MAX }),
+	finishSummary: opt(str({ max: 20_000 })),
+	/** Set while its agent's session is at rest though the card is still being worked on (see `TurnEnded`). */
+	turnEnded: opt(TurnEnded),
+});
+
+/** A card as version 5 of the store's `cards` table wrote it: no `base`. Frozen for the table's history. */
+export const CardV5 = obj({
 	id: CardId,
 	/** Its number on the board: how people name it. */
 	number: int({ min: 1 }),
@@ -520,6 +570,8 @@ export const NewCard = obj({
 	status: opt(StatusId),
 	/** Who works it; left out, an agent. */
 	worker: opt(oneOf("agent", "person")),
+	/** The branch it starts from and lands on; left out or empty, the board's. */
+	base: opt(str({ max: 200 })),
 });
 
 /** What `create` takes (see `NewCard`). */
@@ -548,6 +600,8 @@ export const CardChange = obj({
 	description: opt(str({ max: CARD_DESCRIPTION_MAX })),
 	labels: opt(arr(Label, { max: CARD_LABELS_MAX })),
 	blockedBy: opt(arr(CardId, { max: 50 })),
+	/** The branch it starts from and lands on; empty, the board's again. */
+	base: opt(str({ max: 200 })),
 });
 
 /** What `edit` takes (see `CardChange`). */
@@ -599,6 +653,9 @@ export const ChangesView = obj({
 	patch: str({ max: 500_000 }),
 	truncated: bool(),
 });
+
+/** How many branches `branches` answers. */
+export const BRANCHES_MAX = 200;
 
 /** How big one attachment may be: 32 MiB, enough for screenshots, logs and a short clip, carried in parts over the board's methods. */
 export const ATTACHMENT_BYTES_MAX = 32 * 1024 * 1024;
@@ -694,6 +751,8 @@ export const BoardKind = kanbanPlugin.thing("board", {
 		reviews: method(obj({}), arr(obj({ card: CardId, request: str(), summary: str(), tests: str() }), { max: 200 })),
 		/** What the card's worktree changed against the base: its files and their patch. */
 		changes: method(obj({ card: CardId }), ChangesView),
+		/** The repository's branches a card may start from, here and on origin, the latest worked on first. */
+		branches: method(obj({}), arr(BranchName, { max: BRANCHES_MAX })),
 		/** Starts a file on a card: answers its id and how many parts its bytes travel in. */
 		beginAttachment: method(
 			obj({
@@ -746,6 +805,7 @@ export const BoardKind = kanbanPlugin.thing("board", {
 				"putAttachmentPart",
 				"dropAttachment",
 				"land",
+				"branches",
 			],
 			atLeast: participant,
 		},

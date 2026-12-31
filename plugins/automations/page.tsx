@@ -12,6 +12,7 @@ import {
 	ErrorLine,
 	HostedView,
 	homePath,
+	NotAvailable,
 	RowList,
 	RowNote,
 	SwitchRow,
@@ -25,6 +26,7 @@ import {
 	useWatch,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
+import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useState } from "react";
 import styles from "./automations.module.css";
 import {
@@ -104,8 +106,14 @@ function AutomationList({ focus, root, path }: AppProps) {
 		focus?.kind === "workspace" ? focus.workspace : (root ?? path[path.length - 1]?.workspace ?? PI_WORKSPACE);
 	// At Pi itself "Pause all" already covers the place, so its own switch shows only to undo a pause set there before.
 	const atPi = place === PI_WORKSPACE || place === path[0]?.workspace;
-	if (hold.kind === "loading") return null;
-	if (hold.kind === "unavailable") return <RowNote>{t("loading")}</RowNote>;
+	if (hold.kind === "loading") {
+		return (
+			<output className={styles.loading} data-automations-loading="">
+				<WorkingMark working /> {t("loading")}
+			</output>
+		);
+	}
+	if (hold.kind === "unavailable") return <NotAvailable />;
 	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
 	const { list, runs, paused } = hold.held.data;
 	const names = new Map(list.map((row) => [row.automation, row.name]));

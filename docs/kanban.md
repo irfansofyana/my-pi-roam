@@ -49,7 +49,8 @@ with **+**, pasted or dropped. They go with the comment, and its message tells t
 
 1. In a project, **+ New → Kanban board** (one per project). In its settings, set the base branch, setup commands,
    checks, how many agents run at once, and whether landing stays local, is pushed or opens a pull request.
-2. Write cards into Backlog. Use **Blocked by** where order matters.
+2. Write cards into Backlog. Use **Blocked by** where order matters, and **Start from branch** to go on from a feature
+   branch (see "Stacked work").
 3. **Start** a card. Its agent gets a branch, a worktree and a session; past the limit the card queues.
 4. Watch the "needs you" line on the board, or **All boards** across them. A comment on a started card reaches its
    agent.
@@ -141,6 +142,21 @@ with **+**, pasted or dropped. They go with the comment, and its message tells t
 - Cards start, finish and land side by side, so a long setup or check holds up no other card. What changes a repository's
   branches and worktrees goes one at a time per repository, so two boards sharing one never land at once.
 
+### Stacked work
+
+- A card may name the branch it starts from (`base`); left empty, it uses the board's base branch. Everything that asks
+  for the base uses it: the card's branch and worktree, its changes, `finish`, and landing.
+- **As a request:** landing as a pull or merge request targets that branch, so the result is stacked on the feature
+  branch's own request. The feature branch has to be on `origin`; when it isn't, the card says to push it first.
+- **Landed locally or pushed:** the work goes onto the feature branch, not the board's base. When that branch is checked
+  out in a worktree, landing goes through there, so its files move with it.
+- **Which branches:** the field offers those here and those last seen on `origin`, and takes any other name. A branch that
+  is only on `origin` is made here when the card starts, or lands there, fetched first if need be. One that is already
+  here is used as it stands, even when `origin` is ahead of it.
+- **Changing it later:** allowed while the card has no job running. A started card keeps its branch, so only where its
+  work goes changes, for example to `main` once the feature branch is merged and gone. A card's own branch is refused.
+- **For agents:** `create` and `edit` take `base`. On a board where agents may land work, only a person picks it.
+
 ### Changes (partial)
 
 - **What is read:** the card's worktree against where its branch left the base (committed work, uncommitted edits and new
@@ -153,7 +169,8 @@ with **+**, pasted or dropped. They go with the comment, and its message tells t
   Layout and width are kept per device. Escape goes back to the card, as it was left.
 - **Notes:** as in a code review: select some code and **Add note**, drag over line numbers, or press one. A note names
   its lines, can be edited, and is listed in the comment box, where it leads back to its lines or is removed. Notes wait
-  with the card, while the board is open, until **Send to the agent** puts them all in one comment. In Review they go
+  with the card, also after leaving the board or loading the page again on the same device, until **Send to the agent**
+  puts them all in one comment. Escape leaves an empty note; one with words in it asks to be saved or cancelled. In Review they go
   from the box beside **Land it**; the bar leads there.
 - **Landing from it:** a card in Review has its review, with **How to land it**, under its last file.
 

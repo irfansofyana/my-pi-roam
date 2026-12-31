@@ -17,7 +17,8 @@ import {
 	union,
 	unknown,
 } from "@earendil-works/pi-roam/v1";
-import { GatewayConfig, LitellmApi, ModelCost, ModelOverride } from "./contract.ts";
+import { PromptCache, PromptCacheChange } from "@earendil-works/pi-roam/v1/providers";
+import { CostTier, GatewayConfig, LitellmApi, ModelCost, ModelOverride } from "./contract.ts";
 import { litellmPlugin } from "./plugin.ts";
 
 /** One gateway as the settings list shows it. */
@@ -48,9 +49,20 @@ export const ModelView = obj({
 	api: LitellmApi,
 	inferred: LitellmApi,
 	reasoning: bool(),
+	/** The levels it is offered at once it thinks, Off among them. */
+	levels: arr(str()),
+	adaptiveThinking: bool(),
+	images: bool(),
 	contextWindow: num(),
 	maxTokens: num(),
 	cost: ModelCost,
+	costTiers: arr(CostTier),
+	/** False: it calls no tools. */
+	tools: bool(),
+	/** Whether the gateway also serves it at `/v1/responses`. */
+	responses: bool(),
+	/** The day its provider retires it (ISO; "": none known). */
+	retires: str(),
 	hidden: bool(),
 	overridden: bool(),
 	override: union([ModelOverride, nul()]),
@@ -68,6 +80,7 @@ export const GatewayDetail = obj({
 	hasAdminKey: bool(),
 	refreshedAt: num(),
 	problem: str(),
+	promptCache: PromptCache,
 	models: arr(ModelView),
 });
 
@@ -106,10 +119,12 @@ export type GatewayIndex = Static<typeof GatewayIndex>;
 
 /** One gateway's configuration and what the server does with it. Server code only. */
 export const GatewayOf = litellmPlugin.local("gateway", {
-	version: 2,
+	version: 3,
 	params: { provider: ThingId },
 	members: {
 		config: GatewayConfig,
+		promptCache: PromptCache,
+		setPromptCache: method(PromptCacheChange, PromptCache),
 		configure: method(ConfigureArgs, GatewayConfig),
 		refresh: method(obj({}), GatewayConfig),
 		override: method(obj({ model: str(), override: union([ModelOverride, nul()]) }), GatewayConfig),
@@ -122,7 +137,7 @@ export const GatewayOf = litellmPlugin.local("gateway", {
 
 /** The owners' gateway settings: the gateway list, adding and configuring one, refreshing it, per-model overrides, usage. */
 export const GatewayAdmin = litellmPlugin.remote("admin", {
-	version: 1,
+	version: 2,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
@@ -146,6 +161,7 @@ export const GatewayAdmin = litellmPlugin.remote("admin", {
 			GatewayDetail,
 		),
 		remove: method(obj({ provider: ThingId }), GatewayList),
+		setPromptCache: method(obj({ provider: ThingId, change: PromptCacheChange }), PromptCache),
 		usage: method(obj({ provider: ThingId }), UsageAnswer),
 	},
 });

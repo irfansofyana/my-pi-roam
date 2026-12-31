@@ -39,62 +39,256 @@
 	block-size: var(--semantic-dimension-space-padding-xxx-large);
 }
 
-.model {
+.connection {
+	border: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.modelsHead {
+	position: relative;
+	z-index: 3;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+/* The search stays in reach while a long list scrolls under it. */
+.find {
+	position: sticky;
+	inset-block-start: 0;
+	z-index: 2;
+	padding-block: var(--semantic-dimension-space-padding-small);
+	background: var(--semantic-color-background-canvas);
+}
+
+/* A modal keeps its padding above what sticks: this covers the rows passing there. At rest it lies under the line above. */
+.find::before {
+	content: "";
+	position: absolute;
+	inset-inline: 0;
+	inset-block-end: 100%;
+	block-size: var(--semantic-dimension-space-padding-xxx-large);
+	background: inherit;
+}
+
+.groups {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-block-start: var(--semantic-dimension-space-padding-x-small);
+}
+
+/* Four groups are wider than a phone: they scroll sideways, their words whole. */
+.groupList {
+	max-inline-size: 100%;
+	overflow-x: auto;
+	white-space: nowrap;
+	scrollbar-width: none;
+}
+
+.group {
+	display: inline-flex;
+	flex: none;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.count,
+.found {
+	color: var(--semantic-color-text-secondary);
+	font-variant-numeric: tabular-nums;
+}
+
+.found {
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.none {
 	display: flex;
 	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-xx-small);
-	padding: var(--semantic-dimension-space-padding-small);
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: var(--semantic-dimension-space-padding-xxx-large) var(--semantic-dimension-space-padding-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	text-align: center;
+}
+
+.none p {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+/* What is scrolled to (by keyboard too) stops below the search, not under it. */
+.model :is(button, input, [role="switch"]) {
+	scroll-margin-block: 7rem var(--semantic-dimension-space-padding-large);
 }
 
 .model + .model {
 	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
 }
 
+/* The whole row opens it. */
+.modelOpen {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	box-sizing: border-box;
+	inline-size: 100%;
+	padding: var(--semantic-dimension-space-padding-small);
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: none;
+	color: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+
+.modelOpen:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.modelOpen:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-ring));
+}
+
+.modelText {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	min-inline-size: 0;
+}
+
+.chevron {
+	display: flex;
+	flex: none;
+	color: var(--semantic-color-icon-secondary);
+}
+
 .modelHead {
 	display: flex;
 	flex-wrap: wrap;
-	align-items: baseline;
-	column-gap: var(--semantic-dimension-space-gap-small);
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-xx-small) var(--semantic-dimension-space-gap-x-small);
 	min-inline-size: 0;
 }
 
 .modelName {
 	min-inline-size: 0;
-	margin: 0;
 	overflow-wrap: anywhere;
 	color: var(--semantic-color-text-primary);
 	font: var(--semantic-typography-ui-primary);
 }
 
-.badge,
+/* A hidden model reads as one that is not in use. */
+.model[data-hidden-model] .modelName {
+	color: var(--semantic-color-text-secondary);
+}
+
+.badge {
+	padding-inline: var(--semantic-dimension-space-padding-x-small);
+	border: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
 .modelMeta {
-	margin: 0;
+	overflow-wrap: anywhere;
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
 }
 
 .modelId {
-	margin: 0;
 	overflow-wrap: anywhere;
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-code-secondary);
 }
 
-/* Buttons of only words: their words stand under the model's name. */
-.modelActions {
-	display: flex;
-	flex-wrap: wrap;
-	margin-inline-start: -0.375rem;
-}
-
 .editor {
-	padding-block: var(--semantic-dimension-space-padding-small);
+	padding-block-end: var(--semantic-dimension-space-padding-small);
+	padding-inline-start: var(--semantic-dimension-space-padding-small);
 }
 
 .editorTitle {
 	margin: 0;
-	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-small)
+		var(--semantic-dimension-space-padding-x-small);
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
 	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+.levels {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+	margin: 0;
+	padding: var(--semantic-dimension-space-padding-small);
+	border: 0;
+}
+
+.levelsTitle {
+	padding: 0 0 var(--semantic-dimension-space-padding-x-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.level {
+	min-block-size: var(--semantic-dimension-size-medium);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	cursor: pointer;
+}
+
+.level[aria-pressed="true"] {
+	border-color: var(--semantic-color-text-primary);
+	color: var(--semantic-color-text-primary);
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+.level:hover:enabled {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.level:disabled {
+	cursor: default;
+}
+
+.level:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+}
+
+.advanced {
+	margin-block-start: var(--semantic-dimension-space-gap-small);
+	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+}
+
+.json {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding: var(--semantic-dimension-space-padding-small);
+}
+
+/* The open model's name stays under the search while its settings scroll, and they stop below both. */
+.model[data-open] > .modelOpen {
+	position: sticky;
+	inset-block-start: var(--litellm-find, 6rem);
+	z-index: 1;
+	border-radius: 0;
+	background: var(--semantic-color-background-canvas);
+	box-shadow: 0 var(--semantic-dimension-border-width-small) 0 var(--semantic-color-border-secondary);
+}
+
+.model[data-open] .editor :is(button, input, textarea, [role="switch"]) {
+	scroll-margin-block-start: calc(var(--litellm-find, 6rem) + 7rem);
 }

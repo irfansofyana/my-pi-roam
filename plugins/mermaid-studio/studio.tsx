@@ -31,6 +31,7 @@ import styles from "./mermaid.module.css";
 import { type Drawn, MermaidDiagram } from "./mermaid-diagram.tsx";
 import { messages } from "./messages.ts";
 import { TEMPLATES, type Template } from "./templates.ts";
+import { useZoom } from "./zoom.ts";
 
 /** A diagram's Read and Write, as the studio acts on them. */
 type Read = Access<typeof DiagramKind.contract, "read">;
@@ -125,11 +126,11 @@ function OpenStudio({ text, write, title }: { text: OpenText; write: Write | und
 	const narrow = useNarrowViewport();
 	const [theme, setTheme] = useDiagramTheme();
 	const [mode, setMode] = useState<Mode>(() => (narrow ? "diagram" : "split"));
-	const [zoom, setZoom] = useState(1);
 	const [expanded, setExpanded] = useState(false);
 	const [flash, setFlash] = useState<string | undefined>(undefined);
 	const [pending, setPending] = useState<Template | undefined>(undefined);
 	const [drawn, setDrawn] = useState<Drawn>({ svg: undefined, state: undefined, palette: undefined });
+	const view = useZoom(drawn.svg);
 	const templatesPopup = usePopup();
 	const downloadPopup = usePopup();
 	const themePopup = usePopup();
@@ -380,29 +381,30 @@ function OpenStudio({ text, write, title }: { text: OpenText; write: Write | und
 								hierarchy="tertiary"
 								aria-label={t("zoomOut")}
 								data-mermaid-zoom-out=""
-								onClick={() => setZoom((now) => Math.max(0.25, now - 0.25))}
+								onClick={view.zoomOut}
 							>
 								−
 							</Button>
-							<span className={styles.zoom} data-mermaid-zoom="">
-								{Math.round(zoom * 100)}%
-							</span>
+							<button
+								className={styles.zoom}
+								data-mermaid-zoom=""
+								onClick={view.reset}
+								title={t("zoomReset")}
+								type="button"
+							>
+								{Math.round(view.zoom * 100)}%
+							</button>
 							<Button
 								density="compact"
 								hierarchy="tertiary"
 								aria-label={t("zoomIn")}
 								data-mermaid-zoom-in=""
-								onClick={() => setZoom((now) => Math.min(4, now + 0.25))}
+								onClick={view.zoomIn}
 							>
 								+
 							</Button>
-							<Button
-								density="compact"
-								hierarchy="tertiary"
-								data-mermaid-zoom-reset=""
-								onClick={() => setZoom(1)}
-							>
-								{t("zoomReset")}
+							<Button density="compact" hierarchy="tertiary" data-mermaid-zoom-fit="" onClick={view.fit}>
+								{t("zoomFit")}
 							</Button>
 							<span className={styles.divider} />
 							<Button
@@ -418,7 +420,14 @@ function OpenStudio({ text, write, title }: { text: OpenText; write: Write | und
 								{t("copyDiagram")}
 							</Button>
 						</div>
-						<div className={styles.canvas} data-mermaid-canvas="">
+						<section
+							{...view.canvas}
+							aria-label={t("canvasLabel")}
+							className={styles.canvas}
+							data-mermaid-canvas=""
+							// biome-ignore lint/a11y/noNoninteractiveTabindex: scrolled and zoomed by keyboard.
+							tabIndex={0}
+						>
 							{empty ? (
 								canWrite ? (
 									<div className={styles.empty} data-mermaid-empty="">
@@ -446,8 +455,10 @@ function OpenStudio({ text, write, title }: { text: OpenText; write: Write | und
 									<div className={styles.emptyHint}>{t("empty")}</div>
 								)
 							) : (
-								<div className={styles.stage} data-mermaid-stage="" style={{ zoom }}>
-									<MermaidDiagram source={code} label={t("diagramLabel")} onDrawn={onDrawn} />
+								<div {...view.box} className={styles.drawing} data-mermaid-drawing="">
+									<div {...view.stage} className={styles.stage} data-mermaid-stage="">
+										<MermaidDiagram source={code} label={t("diagramLabel")} onDrawn={onDrawn} />
+									</div>
 								</div>
 							)}
 							{drawn.state === "source" && !empty ? (
@@ -456,7 +467,7 @@ function OpenStudio({ text, write, title }: { text: OpenText; write: Write | und
 									<span>{t("diagramError")}</span>
 								</div>
 							) : null}
-						</div>
+						</section>
 					</section>
 				) : null}
 			</div>

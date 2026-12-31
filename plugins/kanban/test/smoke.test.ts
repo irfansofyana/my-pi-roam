@@ -143,6 +143,78 @@ async function boardOf(name: string) {
 	return { ref, once, client, board: board as BoardId };
 }
 
+it("starts a card from a feature branch, and lands it there and not on the board's base", async () => {
+	const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+	git("branch", "feat/api");
+	const { ref, once } = await boardOf("Stacked");
+	const main = git("rev-parse", "main");
+	const { id } = await ref.create!({ title: "On top", base: "feat/api" }, context);
+	assert.ok((await ref.branches!({}, context)).includes("feat/api"));
+	await ref.start!({ card: id }, context);
+	const card = await once(id, (each) => each.problem !== null || each.session !== null);
+	assert.deepEqual([card.problem, card.baseCommit], [null, git("rev-parse", "feat/api")]);
+	await writeFile(join(card.worktree, "stacked.txt"), "on top\n", "utf8");
+	execFileSync("git", ["add", "."], { cwd: card.worktree });
+	execFileSync("git", ["commit", "-q", "-m", "on top"], { cwd: card.worktree });
+	await once(id, (each) => each.job === null || each.job.step === "assigning");
+	// Its own branch is among those offered: landed there, the work would go when the branch is cleared.
+	await ref.stop!({ card: id }, context);
+	await assert.rejects(ref.edit!({ card: id, base: card.branch }, context), /own branch/);
+	const landed = await ref.land!({ card: id }, context);
+	assert.equal(landed.status, "done");
+	assert.equal(git("show", "feat/api:stacked.txt"), "on top");
+	assert.equal(git("rev-parse", "main"), main, "the board's base did not move");
+});
+
+it("takes a started card to a branch only origin has: shows its changes against it, and lands it there", async () => {
+	const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+	const origin = await mkdtemp(join(tmpdir(), "kanban-origin-"));
+	try {
+		execFileSync("git", ["init", "-q", "--bare", origin]);
+		git("remote", "add", "origin", origin);
+		git("branch", "feat/away");
+		git("push", "-q", "origin", "feat/away");
+		git("branch", "-D", "feat/away");
+		// Not even seen here, as one a teammate just pushed.
+		git("update-ref", "-d", "refs/remotes/origin/feat/away");
+		const { ref, once } = await boardOf("Retargeted");
+		const { id } = await ref.create!({ title: "Moves on" }, context);
+		await ref.start!({ card: id }, context);
+		const card = await once(id, (each) => each.problem !== null || each.session !== null);
+		assert.equal(card.problem, null);
+		await writeFile(join(card.worktree, "moved.txt"), "moved\n", "utf8");
+		execFileSync("git", ["add", "."], { cwd: card.worktree });
+		execFileSync("git", ["commit", "-q", "-m", "moved"], { cwd: card.worktree });
+		await once(id, (each) => each.job === null || each.job.step === "assigning");
+		await ref.stop!({ card: id }, context);
+		await ref.edit!({ card: id, base: "feat/away" }, context);
+		const { base, files } = await ref.changes!({ card: id }, context);
+		assert.equal(base, "feat/away");
+		assert.deepEqual(
+			files.map(({ path }) => path),
+			["moved.txt"],
+		);
+		assert.equal(git("branch", "--list", "feat/away"), "", "looking makes no branch");
+		const landed = await ref.land!({ card: id }, context);
+		assert.equal(landed.status, "done");
+		assert.equal(git("show", "feat/away:moved.txt"), "moved");
+	} finally {
+		git("remote", "remove", "origin");
+		await rm(origin, { recursive: true, force: true });
+	}
+});
+
+it("says so on the card when the branch to start from is nowhere", async () => {
+	const { ref, once } = await boardOf("Nowhere");
+	const { id } = await ref.create!({ title: "Lost", base: "feat/nowhere" }, context);
+	await ref.start!({ card: id }, context);
+	assert.match((await once(id, (card) => card.problem !== null)).problem!, /no branch "feat\/nowhere"/);
+	await ref.edit!({ card: id, base: "" }, context);
+	await ref.start!({ card: id }, context);
+	const now = await once(id, (card) => card.problem !== null || card.session !== null);
+	assert.equal(now.problem, null);
+});
+
 it("holds up no other board while one card's setup runs", async () => {
 	const slow = await boardOf("Slow");
 	const quick = await boardOf("Quick");

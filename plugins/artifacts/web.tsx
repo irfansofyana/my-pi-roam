@@ -4,13 +4,16 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { appView, DescriptionIcon, type RouteShape, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
-import { SessionParts, sidePart, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
+import { thingMention } from "@earendil-works/pi-roam/v1/web/mentions";
+import { composerPart, SessionParts, sidePart, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
+import { AskSlot } from "./ask-agent.tsx";
 import { ArtifactsApp, PageKind, PageView, SharedApp } from "./contract.ts";
 import { PagePane, pagePaneRoute } from "./contract.web.ts";
 import { LibraryPage } from "./library.tsx";
 import { messages } from "./messages.ts";
 import { PAGE_READ } from "./page-body.tsx";
 import { PageScreen, PageViewRoute } from "./page-view.tsx";
+import { artifactsPlugin } from "./plugin.ts";
 import { ARTIFACTS_RAIL } from "./rail.tsx";
 import { SharedPageRoute } from "./shared-route.ts";
 import { SharedPage } from "./shared-view.tsx";
@@ -71,6 +74,9 @@ export default defineFacet((_host, self) => {
 			keepMounted: true,
 		}),
 	]);
+	// A page can be named in a message (`@`), and the pane puts the one it shows there.
+	thingMention(self, PageKind, { title: messages.message("kindTitle"), icon: DescriptionIcon });
+	composerPart(self, { slot: "footer", part: artifactsPlugin.id("ask"), component: AskSlot });
 	toolCard(self, "artifacts__page__make", MAKE_CARD);
 	toolCard(self, "artifacts__page__edit", WRITE_CARD);
 	toolCard(self, "artifacts__page__write", WRITE_CARD);

@@ -34,6 +34,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import type { SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useRef, useState } from "react";
+import { AskAgent } from "./ask-agent.tsx";
 import { type DiagramId, DiagramKind } from "./contract.ts";
 import styles from "./mermaid.module.css";
 import { messages } from "./messages.ts";
@@ -389,6 +390,7 @@ function DiagramPaneDiagram({
 							{name}
 						</span>
 						<span className={styles.spacer} />
+						<AskAgent diagram={diagram} name={name} session={session} />
 						{rename === undefined && move === undefined ? null : (
 							<RowMenu
 								thing={diagram}

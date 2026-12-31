@@ -19,6 +19,7 @@ import {
 	ThingsList,
 	Workspace,
 	WorkspaceId,
+	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { BoardKind } from "@earendil-works/pi-roam/v1/canvas";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
@@ -36,6 +37,7 @@ import {
 	thingTools,
 	WORKSPACE_FROM,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { type ThingMentionWorker, thingMention } from "@earendil-works/pi-roam/v1/worker/mentions";
 import { PageEdits, PageFormat, PageId, PageKind, PageRead, PageSource, RevisionRows, sharedPath } from "./contract.ts";
 import { looksLikeHtml, outsideAddresses } from "./frame.ts";
 
@@ -101,6 +103,17 @@ function pageOf(answer: unknown): { page?: string } {
 /** What a save answers: its version, and the outside addresses its frame will block. */
 const Saved = obj({ version: int({ min: 1 }), blocked: opt(arr(str())) });
 
+/**
+ * What a page named in a message tells the agents: its source as it is then. What is past the message's budget is cut, and
+ * said, by Pi Roam.
+ */
+export const expandPage: NonNullable<ThingMentionWorker<typeof PageKind>["expand"]> = async (page, _budget, ctx) => {
+	const read = withTicks(page, "read");
+	if (read === undefined) return { kind: "unavailable" };
+	const { format, version, source } = await read.readSource({}, ctx);
+	return { kind: "expanded", content: [{ type: "text", text: `${format}, version ${version}:\n${source}` }] };
+};
+
 export default defineFacet((_host, self) => {
 	thingTools(self, PageKind, {
 		description: WHEN,
@@ -122,6 +135,7 @@ export default defineFacet((_host, self) => {
 		instructions: PAGE_GUIDE,
 		tools: [],
 	}));
+	thingMention(self, PageKind, { expand: expandPage });
 });
 
 /** What a make answers when its page stayed in the session although a project is above it. */

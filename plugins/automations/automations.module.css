@@ -13,6 +13,16 @@
 	padding-inline: var(--semantic-dimension-space-padding-medium);
 }
 
+.loading {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: var(--semantic-dimension-space-padding-xxx-large);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
 .back {
 	inline-size: 100%;
 	max-inline-size: var(--semantic-dimension-size-max-width-content-medium);

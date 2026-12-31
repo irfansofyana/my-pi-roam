@@ -93,6 +93,12 @@ function targetStatus(statuses: readonly Status[], asked: string | undefined): S
 	return backlog;
 }
 
+/** `base` as a card keeps it: the branch's own name, however it was typed; nothing for the board's own branch. */
+function baseAsked(raw: string | undefined): Pick<Card, "base"> {
+	const base = (raw?.trim() ?? "").replace(/^origin\//, "");
+	return { base: base === "" ? undefined : base };
+}
+
 /** What a stop writes on `before`: its session is let go, or a stopped card would hold a place on the board forever. */
 function stoppedNow(
 	before: Card,
@@ -181,6 +187,15 @@ export default defineFacet((host, self) => {
 				return { kind: "server", id: "", name: "Server" };
 			};
 
+			/**
+			 * Refuses a card's own branch from an agent where agents land work: it could aim its work at any branch, while a
+			 * person let agents land on the board's.
+			 */
+			const checkBase = (base: string | undefined, row: StoredBoard) => {
+				if (base === undefined || caller.kind === "person" || !row.config.agentsLand) return;
+				throw invalid("args", "kanban: agents land work on this board, so only a person picks a card's branch");
+			};
+
 			/** A new card of `input` at the end of its column among `cards`, by the caller; the store numbers it. */
 			const newCard = (
 				input: NewCard,
@@ -213,6 +228,7 @@ export default defineFacet((host, self) => {
 					branch: "",
 					worktree: "",
 					baseCommit: "",
+					...baseAsked(input.base),
 					job: null,
 					problem: null,
 					progress: "",
@@ -270,6 +286,7 @@ export default defineFacet((host, self) => {
 
 				create: async (input: NewCard, ctx) => {
 					const row = await boardRow(ctx);
+					checkBase(input.base, row);
 					const body = newCard(input, row, await store.cardsNow({ board }, ctx), ctx);
 					return copyCard((await store.addCard({ board, body }, ctx)).body);
 				},
@@ -283,21 +300,33 @@ export default defineFacet((host, self) => {
 					return (await store.addProposed({ board, request, bodies }, ctx)).map(copyCard);
 				},
 
-				edit: ({ card: id, ...asked }: CardChange, ctx) =>
-					change(
+				edit: async ({ card: id, ...asked }: CardChange, ctx) => {
+					checkBase(asked.base, await boardRow(ctx));
+					return change(
 						id,
-						(before, cards) => ({
-							...before,
-							title: asked.title === undefined ? before.title : titleOf(asked.title),
-							description:
-								asked.description === undefined ? before.description : descriptionOf(asked.description),
-							labels: asked.labels === undefined ? before.labels : cleanLabels(asked.labels),
-							blockedBy:
-								asked.blockedBy === undefined ? before.blockedBy : checkBlockers(cards, id, asked.blockedBy),
-							updatedAt: epochNow(),
-						}),
+						(before, cards) => {
+							const { base } = asked.base === undefined ? before : baseAsked(asked.base);
+							if (base !== before.base && (before.job !== null || isLanding(before.id))) {
+								throw invalid("args", "kanban: the card is busy; change its branch once that is done");
+							}
+							if (base !== undefined && base === before.branch) {
+								throw invalid("args", "kanban: that is the card's own branch; pick another for it to go to");
+							}
+							return {
+								...before,
+								base,
+								title: asked.title === undefined ? before.title : titleOf(asked.title),
+								description:
+									asked.description === undefined ? before.description : descriptionOf(asked.description),
+								labels: asked.labels === undefined ? before.labels : cleanLabels(asked.labels),
+								blockedBy:
+									asked.blockedBy === undefined ? before.blockedBy : checkBlockers(cards, id, asked.blockedBy),
+								updatedAt: epochNow(),
+							};
+						},
 						ctx,
-					),
+					);
+				},
 
 				move: async ({ card: id, status: statusId }, ctx) => {
 					const { statuses } = await boardRow(ctx);
@@ -730,6 +759,14 @@ export default defineFacet((host, self) => {
 					await boardRow(ctx);
 					return runtime.value.host.root(
 						async (root) => (await root.get(KanbanWork, {})).changes({ board, card: id }, root),
+						ctx,
+					);
+				},
+
+				branches: async (_args, ctx) => {
+					await boardRow(ctx);
+					return runtime.value.host.root(
+						async (root) => (await root.get(KanbanWork, {})).branches({ board }, root),
 						ctx,
 					);
 				},

@@ -42,7 +42,9 @@ async function commitOf(run: Run, repo: Repo, ref: string): Promise<string | und
 export async function baseBranch(run: Run, repo: Repo, asked: string): Promise<string> {
 	if (asked !== "") {
 		if ((await commitOf(run, repo, `refs/heads/${asked}`)) === undefined) {
-			throw new GitError(`There is no branch "${asked}" in ${repo.top}.`);
+			throw new GitError(
+				`There is no branch "${asked}" in ${repo.top}. Pick another to start from, on the card or in the board's settings.`,
+			);
 		}
 		return asked;
 	}
@@ -57,6 +59,46 @@ export async function baseBranch(run: Run, repo: Repo, asked: string): Promise<s
 		return name;
 	}
 	throw new GitError("The repository has no commit to start from yet.");
+}
+
+/** The ref origin's branch `name` has here, asking origin for one this repository has not seen; undefined for none. */
+async function onOrigin(run: Run, repo: Repo, name: string): Promise<string | undefined> {
+	const remote = `refs/remotes/origin/${name}`;
+	if ((await commitOf(run, repo, remote)) !== undefined) return remote;
+	await git(run, repo.top, ["fetch", "--quiet", "origin", `+refs/heads/${name}:${remote}`]);
+	return (await commitOf(run, repo, remote)) === undefined ? undefined : remote;
+}
+
+/** `baseBranch` to compare with only: its name, and the ref to read, origin's while the branch is not here. */
+export async function baseToRead(
+	run: Run,
+	repo: Repo,
+	asked: string,
+): Promise<{ readonly name: string; readonly ref: string }> {
+	if (asked !== "" && (await commitOf(run, repo, `refs/heads/${asked}`)) === undefined) {
+		const ref = await onOrigin(run, repo, asked);
+		if (ref !== undefined) return { name: asked, ref };
+	}
+	const name = await baseBranch(run, repo, asked);
+	return { name, ref: name };
+}
+
+/**
+ * Makes the branch `name` here when only origin has it, asking origin for one this repository has not seen. Leaves a
+ * branch that is here as it stands, and one that is nowhere to `baseBranch`, which says so.
+ */
+export async function bringBranch(run: Run, repo: Repo, name: string): Promise<void> {
+	if (name === "" || (await commitOf(run, repo, `refs/heads/${name}`)) !== undefined) return;
+	const remote = await onOrigin(run, repo, name);
+	if (remote !== undefined) await must(run, repo.top, ["branch", "--no-track", name, remote]);
+}
+
+/** The branches here and those last seen on origin, by name, the latest commit first; at most `max`. */
+export async function branchesOf(run: Run, repo: Repo, max: number): Promise<string[]> {
+	const refs = ["refs/heads", "refs/remotes/origin"];
+	const out = await must(run, repo.top, ["for-each-ref", "--sort=-committerdate", "--format=%(refname)", ...refs]);
+	const names = out.split("\n").map((ref) => ref.replace(/^refs\/(heads|remotes\/origin)\//, ""));
+	return [...new Set(names)].filter((name) => name !== "" && name !== "HEAD" && name.length <= 200).slice(0, max);
 }
 
 /** A stable branch/worktree slug for a card title. */
@@ -339,15 +381,16 @@ async function mergedTree(run: Run, repo: Repo, base: string, baseCommit: string
 }
 
 /**
- * Lands a card's work on `base`, in the project folder when git needs the branch checked out there and through the
- * ref otherwise. Refuses before changing anything it cannot finish: a merge or a rebase with the base checked out
- * nowhere would leave the base unmoved after touching the worktree, so it says so instead. Answers the commit the base
- * now holds.
+ * Lands a card's work on `base`, in the folder that has it checked out (the project's, or another worktree: moving the
+ * ref under one would make its files look like edits) and through the ref when none has. Refuses before changing
+ * anything it cannot finish: a merge or a rebase with the base checked out nowhere would leave the base unmoved after
+ * touching the worktree, so it says so instead. Answers the commit the base now holds.
  */
 export async function landCardWork(run: Run, repo: Repo, landing: Landing): Promise<{ landed: string }> {
 	const baseCommit = await baseCommitOf(run, repo, landing.base);
-	const head = await run(["git", "symbolic-ref", "--short", "-q", "HEAD"], { cwd: repo.top });
-	const checkedOut = head.code === 0 && head.out.trim() === landing.base;
+	await git(run, repo.top, ["worktree", "prune"]);
+	const home = (await listedWorktrees(run, repo)).find((each) => each.branch === landing.base)?.path;
+	const overlap = `${home === undefined || home === repo.top ? "The project" : home} has edits that overlap this card.`;
 	if (landing.shape === "squash") {
 		const tree = await mergedTree(run, repo, landing.base, baseCommit, landing.branch);
 		const commit = await run(
@@ -368,9 +411,9 @@ export async function landCardWork(run: Run, repo: Repo, landing: Landing): Prom
 		);
 		if (commit.code !== 0) throw new Error(commit.err.trim() || "Could not build the landing commit.");
 		const landed = commit.out.trim();
-		if (checkedOut) {
-			const merge = await run(["git", "merge", "--ff-only", "--quiet", landed], { cwd: repo.top });
-			if (merge.code !== 0) throw new Error(merge.err.trim() || "The project has edits that overlap this card.");
+		if (home !== undefined) {
+			const merge = await run(["git", "merge", "--ff-only", "--quiet", landed], { cwd: home });
+			if (merge.code !== 0) throw new Error(merge.err.trim() || overlap);
 		} else {
 			const update = await run(["git", "update-ref", `refs/heads/${landing.base}`, landed, baseCommit], {
 				cwd: repo.top,
@@ -379,20 +422,20 @@ export async function landCardWork(run: Run, repo: Repo, landing: Landing): Prom
 		}
 		return { landed };
 	}
-	if (!checkedOut) {
+	if (home === undefined) {
 		throw new Error(
 			`A ${landing.shape} landing needs ${landing.base} checked out in the project folder; commit nothing else there and land again, or land squashed.`,
 		);
 	}
 	if (landing.shape === "merge") {
 		const merge = await run(["git", "merge", "--no-ff", "--quiet", "-m", landing.message, landing.branch], {
-			cwd: repo.top,
+			cwd: home,
 		});
 		if (merge.code !== 0) {
-			await run(["git", "merge", "--abort"], { cwd: repo.top });
+			await run(["git", "merge", "--abort"], { cwd: home });
 			throw new Error(merge.err.trim() || "The card conflicts with the base; land it after fixing the conflict.");
 		}
-		const merged = await run(["git", "rev-parse", "HEAD"], { cwd: repo.top });
+		const merged = await run(["git", "rev-parse", "HEAD"], { cwd: home });
 		return { landed: merged.out.trim() };
 	}
 	// Rebase: the card's own commits replay onto the base in its worktree, then the base moves forward to them.
@@ -406,8 +449,8 @@ export async function landCardWork(run: Run, repo: Repo, landing: Landing): Prom
 	const replay = await run(["git", "rev-parse", landing.branch], { cwd: repo.top });
 	if (replay.code !== 0) throw new Error(replay.err.trim() || "Could not read the rebased branch.");
 	const landed = replay.out.trim();
-	const merge = await run(["git", "merge", "--ff-only", "--quiet", landed], { cwd: repo.top });
-	if (merge.code !== 0) throw new Error(merge.err.trim() || "The project has edits that overlap this card.");
+	const merge = await run(["git", "merge", "--ff-only", "--quiet", landed], { cwd: home });
+	if (merge.code !== 0) throw new Error(merge.err.trim() || overlap);
 	return { landed };
 }
 
@@ -493,7 +536,14 @@ export async function openPullRequest(
 			`The branch was pushed, but opening ${what} needs \`${tool}\` installed and signed in on the board's machine.\n${resultText(created)}`,
 		);
 	}
-	if (created.code !== 0) throw new Error(resultText(created) || "Could not open the pull request.");
+	if (created.code !== 0) {
+		// A request needs its target on the remote; a branch made here for other work is often not there yet.
+		const target = await run(["git", "ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${pr.base}`], at);
+		if (target.code === 2) {
+			throw new Error(`"${pr.base}", the branch this card goes to, is not on origin yet. Push it, then land again.`);
+		}
+		throw new Error(resultText(created) || "Could not open the pull request.");
+	}
 	const url = created.out
 		.trim()
 		.split("\n")

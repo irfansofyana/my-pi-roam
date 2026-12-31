@@ -2,7 +2,7 @@
 // `write`, `edit`, through `thingTools`), and the direct tool `mermaid_render` that shows a Mermaid diagram in the
 // transcript as its call's card. Writing a diagram's code updates every open studio at once (a live text).
 
-import { bool, defineFacet, described, obj, opt, str, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { bool, defineFacet, described, obj, opt, str, WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
@@ -15,11 +15,27 @@ import {
 	thingTools,
 	WORKSPACE_FROM,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { type ThingMentionWorker, thingMention } from "@earendil-works/pi-roam/v1/worker/mentions";
 import { DiagramCode, DiagramEdits, DiagramId, DiagramKind } from "./contract.ts";
 import { RENDER_TOOL } from "./tools.ts";
 
 /** Where a diagram's id comes from, as the tools' descriptions say it. */
 const DIAGRAM_FROM = "`diagram` from `pi__things__workspace__things` (a row's `thing`) or a make's answer";
+
+/**
+ * What a diagram named in a message tells the agents: its code as it is then. What is past the message's budget is cut, and
+ * said, by Pi Roam.
+ */
+export const expandDiagram: NonNullable<ThingMentionWorker<typeof DiagramKind>["expand"]> = async (
+	diagram,
+	_budget,
+	ctx,
+) => {
+	const read = withTicks(diagram, "read");
+	if (read === undefined) return { kind: "unavailable" };
+	const { code } = await read.readText({}, ctx);
+	return { kind: "expanded", content: [{ type: "text", text: code === "" ? "(empty)" : code }] };
+};
 
 export default defineFacet((_host, self) => {
 	thingTools(self, DiagramKind, {
@@ -34,6 +50,7 @@ export default defineFacet((_host, self) => {
 			"`mermaid_render({ code, title? })` takes the Mermaid source.",
 		tools: [renderTool()],
 	}));
+	thingMention(self, DiagramKind, { expand: expandDiagram });
 });
 
 /** `mermaid_studio__diagram__make`: makes a Mermaid diagram, starting from `code`. */

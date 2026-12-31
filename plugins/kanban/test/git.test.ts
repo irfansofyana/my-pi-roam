@@ -10,6 +10,8 @@ import { it } from "node:test";
 import {
 	baseBranch,
 	baseCommitOf,
+	branchesOf,
+	bringBranch,
 	changesOf,
 	clearCardWork,
 	ensureWorktree,
@@ -350,6 +352,88 @@ it("opens a pull request for a card's branch with gh, answering its address", as
 		await rm(bin, { recursive: true, force: true });
 		await rm(root, { recursive: true, force: true });
 	}
+});
+
+it("starts a card from a feature branch only origin has, and lists the branches to start from", async () => {
+	const root = await mkdtemp(join(tmpdir(), "kanban-feature-"));
+	const remote = await mkdtemp(join(tmpdir(), "kanban-remote-"));
+	try {
+		const run = runFor();
+		const git = async (cwd: string, ...args: string[]) => {
+			const who = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+			const answer = await run(["git", ...who, ...args], { cwd });
+			assert.equal(answer.code, 0, answer.err);
+			return answer.out.trim();
+		};
+		await git(remote, "init", "-q", "--bare", "-b", "main");
+		await git(root, "init", "-q", "-b", "main");
+		await git(root, "commit", "-q", "--allow-empty", "-m", "first");
+		await git(root, "remote", "add", "origin", remote);
+		await git(root, "checkout", "-q", "-b", "feat/api");
+		await git(root, "commit", "-q", "--allow-empty", "-m", "api");
+		const tip = await git(root, "rev-parse", "HEAD");
+		await git(root, "push", "-q", "origin", "main", "feat/api");
+		await git(root, "checkout", "-q", "main");
+		await git(root, "branch", "-q", "-D", "feat/api");
+		const repo = (await repoOf(run, root))!;
+		assert.deepEqual((await branchesOf(run, repo, 10)).sort(), ["feat/api", "main"], "each name once");
+		assert.equal((await branchesOf(run, repo, 1)).length, 1);
+
+		// Not seen here yet either, as when somebody else has just pushed it.
+		await git(root, "update-ref", "-d", "refs/remotes/origin/feat/api");
+		await assert.rejects(baseBranch(run, repo, "feat/api"), /There is no branch "feat\/api"/);
+		await bringBranch(run, repo, "feat/api");
+		assert.equal(await baseBranch(run, repo, "feat/api"), "feat/api");
+		const path = worktreePath(repo, ".worktrees", "1-stacked");
+		await ensureWorktree(run, repo, { branch: "card/1-stacked", path, base: "feat/api" });
+		assert.equal(await git(path, "rev-parse", "HEAD"), tip);
+
+		// One that is here stays where it is; one that is nowhere is still refused.
+		await git(root, "branch", "-f", "feat/api", "main");
+		await bringBranch(run, repo, "feat/api");
+		assert.equal(await git(root, "rev-parse", "feat/api"), await git(root, "rev-parse", "main"));
+		await bringBranch(run, repo, "feat/none");
+		await assert.rejects(baseBranch(run, repo, "feat/none"), /There is no branch/);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+		await rm(remote, { recursive: true, force: true });
+	}
+});
+
+for (const shape of ["squash", "merge", "rebase"] as const) {
+	it(`lands a card (${shape}) on a branch checked out in another worktree, its files with it`, async () => {
+		const root = await mkdtemp(join(tmpdir(), "kanban-stacked-"));
+		try {
+			const run = runFor();
+			const { repo, a, b } = await twoCards(run, root, { a: { "a.txt": "from a\n" }, b: { "b.txt": "from b\n" } });
+			const main = await baseCommitOf(run, repo, "main");
+			const { landed } = await landCardWork(run, repo, { ...b, base: a.branch, shape });
+			assert.equal(await baseCommitOf(run, repo, a.branch), landed);
+			assert.equal(await readFile(join(a.worktree, "b.txt"), "utf8"), "from b\n");
+			const status = await run(["git", "status", "--porcelain"], { cwd: a.worktree });
+			assert.equal(status.out, "", "the other worktree is left clean");
+			assert.equal(await baseCommitOf(run, repo, "main"), main, "main did not move");
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
+	});
+}
+
+it("says a stacked request's target has to be pushed first", async () => {
+	const run: Run = async (command) => {
+		const line = typeof command === "string" ? command : command.join(" ");
+		if (line.startsWith("glab mr create")) return { code: 1, out: "", err: "400 target branch is invalid" };
+		if (line.startsWith("git ls-remote")) return { code: 2, out: "", err: "" };
+		const out = line.startsWith("git remote")
+			? "https://gitlab.com/group/repo\n"
+			: line.includes("mr list")
+				? "[]"
+				: "";
+		return { code: 0, out, err: "" };
+	};
+	const repo = { top: "/repo", common: "/repo/.git" } as unknown as Parameters<typeof openPullRequest>[1];
+	const request = { branch: "card/4", base: "feat/api", title: "Land #4", body: "" };
+	await assert.rejects(openPullRequest(run, repo, request), /"feat\/api".*is not on origin yet/);
 });
 
 it("reads the host of a remote however its address is written", () => {

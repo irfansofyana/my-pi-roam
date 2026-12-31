@@ -39,7 +39,7 @@ export type HeldPage = Held<typeof PageKind.contract, typeof PAGE_READ>;
 
 /**
  * Page `page` as `held` from `at`, named `title`, which the bar leaves out where the window names it (`named`); `lead`
- * goes before the title. `shown` is an older version, or none for the newest.
+ * goes before the title, `ask` before the page's own buttons. `shown` is an older version, or none for the newest.
  */
 export function PageBody({
 	at,
@@ -48,6 +48,7 @@ export function PageBody({
 	title,
 	named = false,
 	lead,
+	ask,
 	shown,
 	onShow,
 }: {
@@ -57,6 +58,7 @@ export function PageBody({
 	readonly title: string;
 	readonly named?: boolean;
 	readonly lead?: ReactNode;
+	readonly ask?: ReactNode;
 	readonly shown: number | undefined;
 	readonly onShow: (version: number | undefined) => void;
 }) {
@@ -240,6 +242,7 @@ export function PageBody({
 					</>
 				) : (
 					<>
+						{ask}
 						{older !== undefined && write !== undefined ? (
 							<Button
 								density="compact"
