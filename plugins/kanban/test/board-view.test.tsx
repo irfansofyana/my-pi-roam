@@ -556,6 +556,10 @@ describe("the board page", () => {
 		await inReview(page.team, page.person, board, body);
 		await changeTo(board, { ...body, updatedAt: (body.updatedAt + 1) as Card["updatedAt"] });
 		await page.user.click(document.querySelector("[data-kanban-card='c7']")!);
+		// Above the files, and read on its own: coming later it would push them from under the press.
+		await waitFor(() =>
+			assert.ok(document.querySelector("[data-kanban-card-review] [data-kanban-land-how]") !== null),
+		);
 		await waitFor(() => assert.ok(document.querySelector("[data-kanban-change-file='src/app.ts']") !== null));
 		await page.user.click(document.querySelector("[data-kanban-change-file='src/app.ts']")!);
 		await waitFor(() => assert.ok(document.querySelector("[data-kanban-changes-review] [data-kanban-composer]")));
@@ -584,6 +588,10 @@ describe("the board page", () => {
 		});
 		await page.screen.findByText("With changes");
 		await page.user.click(document.querySelector("[data-kanban-card='c7']")!);
+		// Above the files, and read on its own: coming later it would push them from under the press.
+		await waitFor(() =>
+			assert.ok(document.querySelector("[data-kanban-card-review] [data-kanban-land-how]") !== null),
+		);
 		await waitFor(() => assert.ok(document.querySelector("[data-kanban-change-file='src/app.ts']") !== null));
 		await page.user.click(document.querySelector("[data-kanban-change-file='src/app.ts']")!);
 		const file = "[data-kanban-file='src/app.ts']";

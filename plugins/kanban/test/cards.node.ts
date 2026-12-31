@@ -95,7 +95,23 @@ export async function offered(
 		context,
 	);
 	const input = { board, card: card.id, number: card.number, title: card.title, summary: "Did it.", tests: "" };
-	return agentAsks(host, sessionOf(row), Review, { input, why: "A test." }, context);
+	const ask = () => agentAsks(host, sessionOf(row), Review, { input, why: "A test." }, context);
+	// A session's worker takes back, once, as it starts, the reviews no card of its own waits on (`offers-worker.ts`), as
+	// `card` is another's: the form would go while the test uses it. It gets one to take back first.
+	await settled(await ask());
+	return ask();
+}
+
+/** Waits until `request` asks nobody any more. */
+async function settled(request: RequestId): Promise<void> {
+	await caseServer().host.root(async (root) => {
+		const ref = await root.get(RequestOutcomeOf, { request });
+		try {
+			await until(ref.outcome, (outcome) => outcome.kind !== "open", root);
+		} finally {
+			ref.release();
+		}
+	}, context);
 }
 
 /** Offers `card`, in Review on `board`, as its agent does: the ask, and the board's row for it. */
