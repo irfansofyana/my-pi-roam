@@ -21,6 +21,7 @@ import {
 import type { SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useState } from "react";
 import styles from "./artifacts.module.css";
+import { AskAgent } from "./ask-agent.tsx";
 import { type PageId, PageKind } from "./contract.ts";
 import { JustMade } from "./contract.web.ts";
 import { messages } from "./messages.ts";
@@ -142,6 +143,7 @@ function PageBeside({
 			<ArrowBackIcon />
 		</IconButton>
 	);
+	const title = nameOf(pages.kind === "ready" ? pages.rows : [], page) ?? t("paneTitle");
 	return (
 		<div className={styles.page} data-artifacts-side-page={page}>
 			{hold.kind === "ready" ? (
@@ -149,8 +151,9 @@ function PageBeside({
 					at={session}
 					page={page}
 					held={hold.held}
-					title={nameOf(pages.kind === "ready" ? pages.rows : [], page) ?? t("paneTitle")}
+					title={title}
 					lead={back}
+					ask={<AskAgent name={title} page={page} session={session} />}
 					shown={shown}
 					onShow={setShown}
 				/>

@@ -63,6 +63,9 @@ export const messages = artifactsPlugin.messages({
 		download: "Download",
 		toProject: "Move to project",
 		toProjectHint: (name: string) => `Everyone in ${name} can then see this page, and so can its other sessions.`,
+		askAgent: "Ask the agent",
+		askAgentHint: "Adds this page to your message in the chat.",
+		askAgentAdded: "Added to your message",
 		share: "Share",
 		sharedNow: "Shared",
 		shareHint:
