@@ -110,6 +110,16 @@ export function missingFields({ fields }: FormSpec, { values }: FormAnswer): rea
 	return fields.filter((field) => field.optional !== true && !values.some(({ id }) => id === field.id));
 }
 
+/** The answers so far with the agent's own suggestions in the choices still open; `undefined` when it adds none. */
+export function withRecommended(form: FormSpec, { values }: FormAnswer): FormAnswer["values"] | undefined {
+	const added = form.fields.flatMap((field) => {
+		const picks = (field.options ?? []).filter((option) => option.recommended === true).map(({ label }) => label);
+		if (picks.length === 0 || values.some(({ id }) => id === field.id)) return [];
+		return [{ id: field.id, value: field.kind === "choices" ? picks : picks[0]! }];
+	});
+	return added.length === 0 ? undefined : [...values, ...added];
+}
+
 /** Refuses an answer the form doesn't take: an unknown field, one twice, a value of another kind, one missing. */
 export function checkAnswer(form: FormSpec, answer: FormAnswer): void {
 	const seen = new Set<string>();

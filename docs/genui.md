@@ -4,10 +4,11 @@ Forms and charts an agent puts in the chat, as cards of the page itself.
 
 ## Forms
 
-When an agent needs several things from you at once, it asks with one form instead of a string of questions: pick one, pick several, text, a number, yes or no. The option it would pick is marked **Recommended**; nothing is picked for you. **Send** works once every field that isn't optional is filled, and "Anything else?" is there for what the form didn't ask.
+When an agent needs several things from you at once, it asks with one form instead of a string of questions: pick one, pick several, text, a number, yes or no. The option it would pick is marked **Recommended**; nothing is picked for you, but **Use the recommended** picks them all where you have not chosen yet. **Send** works once every field that isn't optional is filled, and "Anything else?" is there for what the form didn't ask.
 
 - The agent waits for the form, also over a restart, and goes on with your answers. **Skip** tells it to go on without them. Stopping the agent takes the form back.
 - The form is in the chat and in the Inbox. What you filled in stays while you look at another session or load the page again, on the same device.
+- By keyboard: a number picks that option of the question you are in, and Ctrl or ⌘ with Enter sends, or goes to the first question that still needs an answer.
 - **A message you type while a form is open waits until the form is sent or skipped**; it shows as queued. To say something right away, use "Anything else?" or Skip.
 
 A single question still comes through Pi Roam's own `ask`.

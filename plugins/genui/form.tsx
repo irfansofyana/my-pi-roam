@@ -1,11 +1,19 @@
 // The form of an agent's `ask_form`, in the asking conversation's card and in the Inbox alike. What is filled in is a
 // page slot by the request (`FormDrafts`), so it is there in both and after leaving the session. Send answers the
-// request; Skip declines it. Settled, it shows what was sent.
+// request; Skip declines it. Settled, it shows what was sent. By keyboard: a number picks that option of the question in
+// focus, Ctrl or ⌘ with Enter sends, or goes to the first question that still needs an answer.
 
 import { Button } from "@earendil-works/elanor-react";
 import { ErrorLine, type RequestFormProps, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useId } from "react";
-import { type FieldValue, type FormAnswer, type FormField, type FormSpec, missingFields } from "./contract.ts";
+import { type KeyboardEvent, useEffect, useId, useRef } from "react";
+import {
+	type FieldValue,
+	type FormAnswer,
+	type FormField,
+	type FormSpec,
+	missingFields,
+	withRecommended,
+} from "./contract.ts";
 import { FormDrafts } from "./contract.web.ts";
 import styles from "./genui.module.css";
 import { messages } from "./messages.ts";
@@ -19,6 +27,7 @@ export function AgentForm(form: RequestFormProps<FormSpec, FormAnswer>) {
 	const { t } = useMessages(messages);
 	const noteId = useId();
 	const [kept, setDraft] = usePageSlot(FormDrafts, request);
+	const box = useRef<HTMLFormElement>(null);
 	// Kept until it settled, however: a refused Send leaves what was filled in.
 	const over = status !== "open" && !refreshing && kept !== null;
 	useEffect(() => {
@@ -39,14 +48,28 @@ export function AgentForm(form: RequestFormProps<FormSpec, FormAnswer>) {
 		const note = draft.note?.trim();
 		return form.answer({ values: draft.values, ...(note ? { note } : {}) });
 	};
+	const suggested = withRecommended(input, draft);
+	const missing = missingFields(input, draft);
+	const onKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
+		if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing) return;
+		event.preventDefault();
+		if (off) return;
+		if (missing.length === 0) void send();
+		else {
+			const field = box.current?.querySelector(`[data-genui-field="${CSS.escape(missing[0]!.id)}"]`);
+			field?.querySelector<HTMLElement>("input, textarea")?.focus();
+		}
+	};
 	return (
 		<form
 			className={styles.form}
 			data-genui-form=""
+			onKeyDown={onKeyDown}
 			onSubmit={(event) => {
 				event.preventDefault();
 				void send();
 			}}
+			ref={box}
 		>
 			{input.fields.map((field) => (
 				<Field
@@ -76,9 +99,10 @@ export function AgentForm(form: RequestFormProps<FormSpec, FormAnswer>) {
 			<div className={styles.actions}>
 				<Button
 					data-genui-send=""
-					disabled={off || missingFields(input, draft).length > 0}
+					disabled={off || missing.length > 0}
 					hierarchy="primary"
 					pending={pending}
+					title={t("sendHint")}
 					type="submit"
 				>
 					{t("send")}
@@ -86,6 +110,17 @@ export function AgentForm(form: RequestFormProps<FormSpec, FormAnswer>) {
 				<Button data-genui-skip="" disabled={off} hierarchy="tertiary" onClick={() => void form.decline()}>
 					{t("skip")}
 				</Button>
+				{suggested === undefined ? null : (
+					<Button
+						data-genui-recommended=""
+						disabled={off}
+						hierarchy="tertiary"
+						onClick={() => setDraft({ ...draft, values: suggested })}
+						type="button"
+					>
+						{t("pickRecommended")}
+					</Button>
+				)}
 			</div>
 		</form>
 	);
@@ -122,24 +157,39 @@ function Field({ field, value, disabled, onChange }: FieldProps) {
 						value: option.label,
 						on: several ? picked.includes(option.label) : value === option.label,
 					}));
+		const pick = (option: (typeof options)[number], on: boolean) => {
+			if (!several) return onChange(option.value);
+			// In the form's order, whatever order they were ticked in.
+			const next = (field.options ?? [])
+				.map((each) => each.label)
+				.filter((each) => (each === option.label ? on : picked.includes(each)));
+			onChange(next.length === 0 ? undefined : next);
+		};
+		const numbered = field.kind !== "yes_no";
 		return (
-			<fieldset className={styles.field} data-genui-field={field.id} disabled={disabled}>
+			<fieldset
+				className={styles.field}
+				data-genui-field={field.id}
+				disabled={disabled}
+				onKeyDown={(event) => {
+					if (!numbered || event.ctrlKey || event.metaKey || event.altKey || !/^[1-9]$/.test(event.key)) return;
+					const at = Number(event.key) - 1;
+					const option = options[at];
+					if (option === undefined) return;
+					event.preventDefault();
+					pick(option, !option.on);
+					event.currentTarget.querySelectorAll("input")[at]?.focus();
+				}}
+			>
 				<legend>{label}</legend>
 				{help}
 				<div className={field.kind === "yes_no" ? styles.inline : styles.options}>
-					{options.map((option) => (
+					{options.map((option, at) => (
 						<label className={styles.option} key={option.label}>
 							<input
 								checked={option.on}
 								name={id}
-								onChange={(event) => {
-									if (!several) return onChange(option.value);
-									// In the form's order, whatever order they were ticked in.
-									const next = (field.options ?? [])
-										.map((each) => each.label)
-										.filter((each) => (each === option.label ? event.target.checked : picked.includes(each)));
-									onChange(next.length === 0 ? undefined : next);
-								}}
+								onChange={(event) => pick(option, event.target.checked)}
 								type={several ? "checkbox" : "radio"}
 							/>
 							<span className={styles.optionWords}>
@@ -153,6 +203,11 @@ function Field({ field, value, disabled, onChange }: FieldProps) {
 									<span className={styles.quiet}>{option.detail}</span>
 								) : null}
 							</span>
+							{numbered && at < 9 ? (
+								<span aria-hidden="true" className={styles.optionKey} title={t("optionKey", at + 1)}>
+									{at + 1}
+								</span>
+							) : null}
 						</label>
 					))}
 				</div>

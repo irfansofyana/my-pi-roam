@@ -87,3 +87,36 @@ it("skips without an answer", async () => {
 	assert.equal(one("sent"), null);
 	await page.screen.findByText("Skipped.");
 });
+
+it("fills in by keyboard, and takes the agent's suggestions where nothing is picked yet", async () => {
+	const { screen, user } = await asked();
+	const radio = (name: RegExp) => screen.getByRole<HTMLInputElement>("radio", { name });
+	const box = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+	await user.click(radio(/Live/));
+	assert.equal(one("recommended"), null, "what the person picked stays");
+	await user.keyboard("1");
+	await waitFor(() => assert.equal(radio(/Staging/).checked, true));
+	await user.click(box("API"));
+	await user.keyboard("3");
+	await waitFor(() => assert.equal(box("Jobs").checked, true));
+	await user.keyboard("1");
+	await waitFor(() => assert.equal(box("API").checked, false));
+
+	// Not all answered: it goes to what is missing instead of sending.
+	await user.keyboard("{Control>}{Enter}{/Control}");
+	await waitFor(() => assert.ok(document.activeElement === screen.getByRole("spinbutton")));
+	await user.keyboard("2");
+	await user.click(radio(/Yes/));
+	await waitFor(() => assert.equal(one("send")!.hasAttribute("disabled"), false));
+	await user.keyboard("{Control>}{Enter}{/Control}");
+	await waitFor(() => assert.ok(one("sent")));
+	const said = [...document.querySelectorAll("[data-genui-sent] dd")].map((each) => each.textContent);
+	assert.deepEqual(said, ["Staging", "Jobs", "2", "Yes"]);
+});
+
+it("picks what the agent recommends on one press", async () => {
+	const { screen, user } = await asked();
+	await user.click(one("recommended")!);
+	await waitFor(() => assert.equal(screen.getByRole<HTMLInputElement>("radio", { name: /Staging/ }).checked, true));
+	assert.equal(one("recommended"), null);
+});

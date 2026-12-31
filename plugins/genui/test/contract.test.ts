@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { type Chart, checkAnswer, checkChart, checkForm, type FormSpec } from "../contract.ts";
+import { type Chart, checkAnswer, checkChart, checkForm, type FormSpec, withRecommended } from "../contract.ts";
 import { cut, numberText, ticksOf, withUnit } from "../scale.ts";
 
 const FORM: FormSpec = {
@@ -25,6 +25,27 @@ describe("a form", () => {
 			/twice/,
 		);
 		assert.throws(() => checkForm({ ...FORM, fields: [{ ...b!, options: [{ label: "x" }] }] }), /takes no options/);
+	});
+
+	it("suggests what the agent recommends for choices still open only", () => {
+		const options = [{ label: "x", recommended: true }, { label: "y" }, { label: "z", recommended: true }];
+		const form: FormSpec = {
+			title: "T",
+			fields: [
+				{ id: "one", label: "One", kind: "choice", options },
+				{ id: "many", label: "Many", kind: "choices", options },
+			],
+		};
+		const all = withRecommended(form, { values: [] })!;
+		assert.deepEqual(all, [
+			{ id: "one", value: "x" },
+			{ id: "many", value: ["x", "z"] },
+		]);
+		checkAnswer(form, { values: all });
+		const picked = { id: "one", value: "y" };
+		assert.deepEqual(withRecommended(form, { values: [picked] }), [picked, { id: "many", value: ["x", "z"] }]);
+		assert.equal(withRecommended(form, { values: all }), undefined);
+		assert.equal(withRecommended(FORM, { values: [] }), undefined);
 	});
 
 	it("takes answers of its fields' kinds only, each once, the needed ones all there", () => {
