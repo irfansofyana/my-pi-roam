@@ -1,3 +1,15 @@
+## Unreleased
+
+### Added
+
+- **Ask the agent** in the side pane puts the diagram into your message; `@` finds diagrams too. The agent reads the code as it is when you send.
+- The drawing can be dragged, zoomed at the pointer (Ctrl or ⌘ with the wheel, or a pinch) and by keyboard, and shown whole with **Fit**.
+
+### Fixed
+
+- Zoom goes past the pane's width: a wide diagram used to stop growing there.
+- In a narrow pane the code and the drawing share the height and scroll in themselves.
+
 ## [0.1.0]
 
 ### Added

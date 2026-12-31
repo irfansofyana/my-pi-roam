@@ -3,10 +3,13 @@
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { DrawIcon, type ThingViewProps, thingPage } from "@earendil-works/pi-roam/v1/web";
-import { SessionParts, sidePart, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
+import { thingMention } from "@earendil-works/pi-roam/v1/web/mentions";
+import { composerPart, SessionParts, sidePart, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
+import { AskSlot } from "./ask-agent.tsx";
 import { DiagramKind, DiagramView } from "./contract.ts";
 import { DiagramPane, diagramPaneRoute } from "./contract.web.ts";
 import { messages } from "./messages.ts";
+import { mermaidStudioPlugin } from "./plugin.ts";
 import { DiagramPaneView } from "./side-pane.tsx";
 import { Studio } from "./studio.tsx";
 import { RENDER_CARD } from "./tool-cards.tsx";
@@ -47,6 +50,9 @@ export default defineFacet((_host, self) => {
 			keepMounted: true,
 		}),
 	]);
+	// A diagram can be named in a message (`@`), and the pane puts the one it shows there.
+	thingMention(self, DiagramKind, { title: messages.message("kindTitle"), icon: DrawIcon });
+	composerPart(self, { slot: "footer", part: mermaidStudioPlugin.id("ask"), component: AskSlot });
 	toolCard(self, RENDER_TOOL, RENDER_CARD);
 	self.contribute(Translations, messages.translations);
 });
