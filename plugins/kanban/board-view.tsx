@@ -17,6 +17,7 @@ import {
 	useMessages,
 	usePageSlot,
 	useSheet,
+	useThing,
 	useThings,
 } from "@earendil-works/pi-roam/v1/web";
 import { type DragEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
@@ -105,7 +106,10 @@ export function BoardScreen({ held, route, thing, workspace }: BoardScreenProps)
 	const [refusal, setRefusal] = useState<string | undefined>(undefined);
 	const selected = route.value.card ?? undefined;
 	const selectedCard = selected === undefined ? undefined : cards.find((card) => card.id === selected);
-	const changes = useChanges(selectedCard, read);
+	// Beside the board's own data: a viewer sees the board and not its settings.
+	const settings = useThing(BoardKind, workspace, thing, ["config"]);
+	const boardBase = settings.kind === "ready" ? settings.held.data.config.base : "";
+	const changes = useChanges(selectedCard, selectedCard?.base ?? boardBase, read);
 	const openId = selectedCard?.id;
 	// What is being written on the open card, the same in its panel and beside its changes.
 	const words = useCardWords(thing, openId);

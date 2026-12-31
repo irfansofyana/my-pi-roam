@@ -68,6 +68,14 @@ export async function writeWork(card: Card, path: string, text: string): Promise
 	writeFileSync(join(card.worktree, path), text);
 }
 
+/** Commits the file at `path` of `card`'s worktree, and has a new branch `name` hold that commit too. */
+export async function branchWith(card: Card, path: string, name: string): Promise<void> {
+	const git = (...args: string[]) => execFileSync("git", args, { cwd: card.worktree, stdio: "ignore" });
+	git("add", path);
+	git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", path);
+	git("branch", name);
+}
+
 /** Puts `body` in place of the card of its id on `board`. */
 export async function changeTo(board: BoardId, body: Card): Promise<void> {
 	await caseServer().host.root(async (root) => {

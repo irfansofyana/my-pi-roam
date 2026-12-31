@@ -80,30 +80,30 @@ const FOLLOW_MS = 15_000;
 const NO_PATCHES: ReadonlyMap<string, FilePatch> = new Map();
 
 /**
- * The changes of `card`, undefined for none open: read when it opens, when its agent says something or stops, and
- * every little while as it works, so nobody presses a button to see how far it is.
+ * The changes of `card` against `base`, undefined for none open: read when it opens or goes to another branch, when its
+ * agent says something or stops, and every little while as it works, so nobody presses a button to see how far it is.
  */
-export function useChanges(card: Card | undefined, read: ReadAccess | undefined): Changes {
+export function useChanges(card: Card | undefined, base: string, read: ReadAccess | undefined): Changes {
 	const action = useAction();
-	const [got, setGot] = useState<{ readonly card: string; readonly view: ChangesView } | undefined>(undefined);
+	const [got, setGot] = useState<{ readonly of: string; readonly view: ChangesView } | undefined>(undefined);
 	const [loading, setLoading] = useState(false);
 	const id = card === undefined || card.worktree === "" ? undefined : card.id;
-	const latest = useRef(id);
-	latest.current = id;
+	// Changes against another branch are no answer: read before the card was sent on, they would be landed unseen.
+	const of = `${id} ${base}`;
+	const latest = useRef(of);
+	latest.current = of;
 	const live = card !== undefined && card.session !== null && card.turnEnded === undefined && !card.archived;
 	const follows = `${card?.status} ${card?.progressAt} ${card?.turnEnded?.at} ${card?.job?.step}`;
 	const load = async () => {
 		if (id === undefined || read === undefined) return;
 		setLoading(true);
 		const done = await action.overlap((ctx) => read.changes({ card: id }, ctx));
-		if (latest.current !== id) return;
+		if (latest.current !== of) return;
 		setLoading(false);
 		if (done.kind !== "done") return;
 		// The same answer keeps its object: a read that found nothing new redraws no diff.
 		setGot((now) =>
-			now?.card === id && JSON.stringify(now.view) === JSON.stringify(done.value)
-				? now
-				: { card: id, view: done.value },
+			now?.of === of && JSON.stringify(now.view) === JSON.stringify(done.value) ? now : { of, view: done.value },
 		);
 	};
 	const reload = useRef(load);
@@ -111,7 +111,7 @@ export function useChanges(card: Card | undefined, read: ReadAccess | undefined)
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `follows` is what asks for another read.
 	useEffect(() => {
 		void reload.current();
-	}, [id, read === undefined, follows]);
+	}, [of, read === undefined, follows]);
 	useEffect(() => {
 		if (id === undefined || !live) return;
 		const timer = setInterval(() => {
@@ -119,7 +119,7 @@ export function useChanges(card: Card | undefined, read: ReadAccess | undefined)
 		}, FOLLOW_MS);
 		return () => clearInterval(timer);
 	}, [id, live]);
-	const view = got !== undefined && got.card === id ? got.view : undefined;
+	const view = id !== undefined && got?.of === of ? got.view : undefined;
 	const patches = useMemo(() => (view === undefined ? NO_PATCHES : readPatch(view.patch)), [view]);
 	return { view, patches, loading, error: action.error, reload: () => void reload.current() };
 }

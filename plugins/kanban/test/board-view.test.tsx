@@ -11,7 +11,7 @@ import { fireEvent, waitFor } from "@testing-library/dom";
 import threadsWeb from "../../threads/web.tsx";
 import { type BoardId, BoardKind, BoardView, type Card, FIRST_CONFIG } from "../contract.ts";
 import { card, LONG_AGO } from "./card.ts";
-import { cardsOf, changeTo, inReview, putCards, repository, writeWork } from "./cards.node.ts";
+import { branchWith, cardsOf, changeTo, inReview, putCards, repository, writeWork } from "./cards.node.ts";
 
 /** The page at the address, as the frame draws it. */
 function Page() {
@@ -573,6 +573,26 @@ describe("the board page", () => {
 		const { args } = await held.made;
 		held.refuse(new Error("Not in this test."));
 		assert.deepEqual(args[0], { card: "c7", text: "src/app.ts:1 — not here" });
+	});
+
+	it("reads a card's changes against the branch it goes to now, also once its agent has stopped", async () => {
+		// Its agent's turn is over, so nothing else asks for another read.
+		const turnEnded = { at: LONG_AGO() };
+		const { page, board, body } = await workOn({ id: "c7", number: 7, title: "With changes", turnEnded });
+		await branchWith(body, "README.md", "feat/docs");
+		await page.screen.findByText("With changes");
+		await page.user.click(document.querySelector("[data-kanban-card='c7']")!);
+		const files = () =>
+			[...document.querySelectorAll("[data-kanban-change-file]")]
+				.map((file) => file.getAttribute("data-kanban-change-file"))
+				.join(" ");
+		await waitFor(() => assert.equal(files(), "README.md src/app.ts"));
+		await changeTo(board, { ...body, base: "feat/docs" });
+		await waitFor(() => assert.equal(files(), "src/app.ts"));
+		// Sent to a branch that is nowhere, it shows no changes against another one.
+		await changeTo(board, { ...body, base: "feat/nowhere" });
+		await waitFor(() => assert.equal(files(), ""));
+		await waitFor(() => assert.match(document.body.textContent ?? "", /no branch "feat\/nowhere"/));
 	});
 
 	it("notes the lines a person selects, and lets them change it", async () => {
