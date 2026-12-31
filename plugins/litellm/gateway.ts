@@ -182,7 +182,8 @@ export type ModelFacts = {
 	readonly reasoning?: boolean;
 	readonly thinkingLevels?: ThinkingLevels;
 	readonly adaptiveThinking?: boolean;
-	readonly costTiers?: readonly CostTier[];
+	/** Its prices for long requests, only the ones the gateway gives: `resolveModel` fills in the rest. */
+	readonly costTiers?: readonly TierRates[];
 	/** LiteLLM's kind of model: "chat", "responses", "embedding", "image_generation" and so on. */
 	readonly mode?: string;
 	readonly audioOutput?: boolean;
@@ -217,6 +218,7 @@ const RATES = {
 } as const;
 
 type Rates = { input?: number; output?: number; cacheRead?: number; cacheWrite?: number };
+type TierRates = Rates & { readonly inputTokensAbove: number };
 
 /** The prices per million tokens in `info`, those named with `suffix`. */
 function ratesOf(info: Readonly<Record<string, unknown>>, suffix = ""): Rates {
@@ -230,10 +232,9 @@ function ratesOf(info: Readonly<Record<string, unknown>>, suffix = ""): Rates {
 
 /**
  * A model's prices for long requests: LiteLLM names them by their threshold (`input_cost_per_token_above_200k_tokens`)
- * or lists them with the `range` of input tokens each is for (`tiered_pricing`). A price a tier leaves out is the usual.
+ * or lists them with the `range` of input tokens each is for (`tiered_pricing`). A price a tier leaves out stays out.
  */
-export function costTiersOf(info: Readonly<Record<string, unknown>>): CostTier[] {
-	const base: ModelCost = { ...FREE_COST, ...ratesOf(info) };
+export function costTiersOf(info: Readonly<Record<string, unknown>>): TierRates[] {
 	const tiers = new Map<number, Rates>();
 	for (const key of Object.keys(info)) {
 		const above = /^(?:input|output)_cost_per_token_above_(\d+)k_tokens$/.exec(key)?.[1];
@@ -245,9 +246,7 @@ export function costTiersOf(info: Readonly<Record<string, unknown>>): CostTier[]
 		const from = finiteNumber(tier?.range?.[0]);
 		if (from !== undefined && from > 0) tiers.set(from, ratesOf(tier));
 	}
-	return [...tiers]
-		.sort(([a], [b]) => a - b)
-		.map(([inputTokensAbove, rates]) => ({ inputTokensAbove, ...base, ...rates }));
+	return [...tiers].sort(([a], [b]) => a - b).map(([inputTokensAbove, rates]) => ({ inputTokensAbove, ...rates }));
 }
 
 /** `value` when it is a yes or a no: LiteLLM answers null for what it doesn't know. */
@@ -397,7 +396,8 @@ export function resolveModel(id: string, facts: ModelFacts, match: PiMatch | und
 	const thinkingLevels = { ...match?.thinkingLevels, ...facts.thinkingLevels };
 	// The catalog's prices for long requests go with its own price, not with another one the gateway has.
 	const samePrice = match?.cost !== undefined && cost.input === match.cost.input && cost.output === match.cost.output;
-	const costTiers = facts.costTiers ?? (samePrice ? match?.costTiers : undefined);
+	// A price that the gateway's tier leaves out is the model's usual one, wherever that came from.
+	const costTiers: readonly TierRates[] | undefined = facts.costTiers ?? (samePrice ? match?.costTiers : undefined);
 	const chatCompat = chatCompatOf(id, facts, match);
 	return {
 		id,
@@ -413,7 +413,7 @@ export function resolveModel(id: string, facts: ModelFacts, match: PiMatch | und
 		...(Object.keys(chatCompat).length === 0 ? {} : { chatCompat }),
 		...((facts.takesTemperature ?? match?.takesTemperature) === false ? { takesTemperature: false } : {}),
 		...known({
-			costTiers: costTiers === undefined ? undefined : costTiers.map((tier) => ({ ...tier })),
+			costTiers: costTiers === undefined ? undefined : costTiers.map((tier) => ({ ...cost, ...tier })),
 			promptCache: promptCacheOf(id, facts, match),
 			inputLimits: match?.inputLimits,
 			tools: facts.tools,

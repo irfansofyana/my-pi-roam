@@ -275,7 +275,7 @@ it("takes the output limit and the prices for long requests from what LiteLLM sa
 	});
 	assert.equal(facts.maxTokens, 128_000);
 	const tier = { inputTokensAbove: 272_000, input: 5, output: 22.5, cacheRead: 0.25, cacheWrite: 0 };
-	assert.deepEqual(facts.costTiers, [tier]);
+	assert.deepEqual(facts.costTiers, [{ inputTokensAbove: 272_000, input: 5, output: 22.5 }]);
 	const model = resolveModel("it", facts, undefined);
 	assert.deepEqual(piModelOf(model, "https://gw.example.com", "litellm").cost.tiers, [tier]);
 	// A person's own price is for every request.
@@ -288,9 +288,24 @@ it("takes the output limit and the prices for long requests from what LiteLLM sa
 			{ range: [256_000, 1_000_000], input_cost_per_token: 0.00000025, output_cost_per_token: 0.000002 },
 		],
 	});
-	assert.deepEqual(ranges.costTiers, [
-		{ inputTokensAbove: 256_000, input: 0.25, output: 2, cacheRead: 0, cacheWrite: 0 },
+	assert.deepEqual(ranges.costTiers, [{ inputTokensAbove: 256_000, input: 0.25, output: 2 }]);
+});
+
+it("gives a price that a long request's tier leaves out the model's own, the catalog's too", () => {
+	const facts = factsOf("anthropic/claude-sonnet-4-5", {
+		input_cost_per_token_above_200k_tokens: 0.000006,
+		output_cost_per_token_above_200k_tokens: 0.0000225,
+	});
+	const match = { cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 } };
+	assert.deepEqual(resolveModel("sonnet", facts, match).costTiers, [
+		{ inputTokensAbove: 200_000, input: 6, output: 22.5, cacheRead: 0.3, cacheWrite: 3.75 },
 	]);
+	// A price of zero that the gateway gives stays.
+	const free = factsOf("anthropic/claude-sonnet-4-5", {
+		input_cost_per_token_above_200k_tokens: 0.000006,
+		cache_read_input_token_cost_above_200k_tokens: 0,
+	});
+	assert.equal(resolveModel("sonnet", free, match).costTiers?.[0]?.cacheRead, 0);
 });
 
 it("keeps the catalog's prices for long requests only beside the catalog's own price", () => {
