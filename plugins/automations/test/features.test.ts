@@ -381,6 +381,8 @@ describe("automations features", () => {
 
 	it("claims a due scheduled slot into a pending run", async () => {
 		const store = await thingsStore(t.host, context);
+		// Far enough ahead to be still to come when it is switched on, however slow the machine.
+		const at = Date.now() + 60 * 60_000;
 		const thing = await store.make(
 			{
 				kind: AutomationKind.name,
@@ -392,7 +394,7 @@ describe("automations features", () => {
 						prompt: "Run this",
 						trigger: {
 							kind: "schedule",
-							rule: { kind: "once", at: new Date(Date.now() + 80).toISOString() },
+							rule: { kind: "once", at: new Date(at).toISOString() },
 						},
 					},
 				},
@@ -408,11 +410,10 @@ describe("automations features", () => {
 				(control as { release?: () => void }).release?.();
 			}
 		}, context);
-		await new Promise((resolve) => setTimeout(resolve, 120));
 		await t.host.root(async (root) => {
 			const control = await root.get(AutomationStore, {});
 			try {
-				const made = await control.claimDue({ now: (Date.now() + 100) as never, limit: 20 }, root);
+				const made = await control.claimDue({ now: at as never, limit: 20 }, root);
 				assert.equal(
 					made.some((run) => run.automation === (thing as never)),
 					true,
