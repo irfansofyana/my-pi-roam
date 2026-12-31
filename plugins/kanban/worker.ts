@@ -244,7 +244,8 @@ function create() {
 		name: "create",
 		description:
 			`Makes a card on a board (${BOARD_FROM}). \`title\` is required; \`description\`, \`labels\`, \`blockedBy\` ` +
-			"(card ids) and `status` (column id) are optional. Answers the new card.",
+			"(card ids), `status` (column id) and `base` (the branch it starts from and lands on, in place of the board's: " +
+			"for work on top of a feature branch) are optional. Answers the new card.",
 		parameters: obj({
 			...BOARD_ARG,
 			title: str({ min: 1, max: 200 }),
@@ -252,6 +253,7 @@ function create() {
 			labels: opt(arr(Label, { max: 20 })),
 			blockedBy: opt(arr(CardId, { max: 50 })),
 			status: opt(StatusId),
+			base: opt(str({ max: 200 })),
 		}),
 		structuredOutputSchema: Card,
 		execute: async ({ board, ...input }, _api, context) =>
@@ -269,8 +271,8 @@ function edit() {
 	return defineTool({
 		name: "edit",
 		description:
-			`Changes a card's title, description, labels or blockers (${BOARD_FROM}; fields left out stay). Answers ` +
-			"the updated card.",
+			`Changes a card's title, description, labels, blockers or \`base\`, the branch it starts from and lands on ` +
+			`(${BOARD_FROM}; fields left out stay, an empty \`base\` is the board's). Answers the updated card.`,
 		parameters: obj({
 			...BOARD_ARG,
 			card: CardId,
@@ -278,6 +280,7 @@ function edit() {
 			description: opt(str({ max: 20_000 })),
 			labels: opt(arr(Label, { max: 20 })),
 			blockedBy: opt(arr(CardId, { max: 50 })),
+			base: opt(str({ max: 200 })),
 		}),
 		structuredOutputSchema: Card,
 		execute: async ({ board, ...change }, _api, context) =>

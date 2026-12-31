@@ -20,6 +20,7 @@ import {
 	useThings,
 } from "@earendil-works/pi-roam/v1/web";
 import { type DragEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { BaseField } from "./base-field.tsx";
 import styles from "./board.module.css";
 import { BoardSwitch } from "./board-switch.tsx";
 import { agoOf, lineOf, requestOf, StateLine } from "./card-state.tsx";
@@ -34,6 +35,7 @@ import {
 	type NewCard,
 	type Status,
 } from "./contract.ts";
+import { CaptureSlot, NewCardSlot, type NewDraft, useCardWords } from "./drafts.ts";
 import { FileRow, OwnFiles, useCardFiles } from "./files.tsx";
 import { LandingField, useLandingChoice } from "./land-choice.tsx";
 import { IN_CODING } from "./links.ts";
@@ -76,8 +78,8 @@ type CardDraft = {
 	readonly description: string;
 	readonly labels: string;
 	readonly blockedBy: string;
+	readonly base: string;
 };
-type NewDraft = CardDraft & { readonly status: string };
 
 /** The new-card sheet's id among the page's sheets. */
 const NEW_CARD = "kanban-new-card";
@@ -104,9 +106,9 @@ export function BoardScreen({ held, route, thing, workspace }: BoardScreenProps)
 	const selected = route.value.card ?? undefined;
 	const selectedCard = selected === undefined ? undefined : cards.find((card) => card.id === selected);
 	const changes = useChanges(selectedCard, read);
-	// The notes on each card's changes, kept while the board is open: they are written on one page and wait in another.
-	const [notes, setNotes] = useState<Readonly<Record<string, readonly Note[]>>>({});
 	const openId = selectedCard?.id;
+	// What is being written on the open card, the same in its panel and beside its changes.
+	const words = useCardWords(thing, openId);
 	useEffect(() => {
 		// The columns narrow as the card opens: its tile stays in sight beside it.
 		if (openId === undefined) return;
@@ -114,8 +116,6 @@ export function BoardScreen({ held, route, thing, workspace }: BoardScreenProps)
 		tile?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 	}, [openId]);
 	const [answerBox, setAnswerBox] = useState<HTMLElement | null>(null);
-	// What is being written on each card, the same in its panel and beside its changes.
-	const [comments, setComments] = useState<Readonly<Record<string, string>>>({});
 	const [startAt, setStartAt] = useState<string | undefined>(undefined);
 	const reading = selectedCard !== undefined && route.value.changes === true && read !== undefined;
 	const active = cards.filter((card) => !card.archived);
@@ -167,21 +167,21 @@ export function BoardScreen({ held, route, thing, workspace }: BoardScreenProps)
 				asks={asksOf(selectedCard, statuses) !== undefined}
 				key={selectedCard.id}
 				line={lineOf(selectedCard, cards, statuses, now, t)}
-				notes={notes[selectedCard.id] ?? NO_NOTES}
+				notes={words.notes}
 				onClose={() => route.go({ card: selectedCard.id })}
-				onNotes={(next) => setNotes((all) => ({ ...all, [selectedCard.id]: next }))}
+				onNotes={words.setNotes}
 				start={startAt}
 				write={write}
 			>
 				<OpenReview
 					boxRef={setAnswerBox}
 					card={selectedCard}
-					notes={notes[selectedCard.id] ?? NO_NOTES}
-					onNotes={(next) => setNotes((all) => ({ ...all, [selectedCard.id]: next }))}
-					onText={(text) => setComments((all) => ({ ...all, [selectedCard.id]: text }))}
+					notes={words.notes}
+					onNotes={words.setNotes}
+					onText={words.setComment}
 					read={read}
 					statuses={statuses}
-					text={comments[selectedCard.id] ?? ""}
+					text={words.comment}
 					write={write}
 				/>
 			</ChangesPage>
@@ -281,6 +281,7 @@ export function BoardScreen({ held, route, thing, workspace }: BoardScreenProps)
 			{write !== undefined && sheet.isOpen(NEW_CARD) ? (
 				<SheetFrame onClose={sheet.close} title={t("newCard")}>
 					<NewCardForm
+						board={thing}
 						cards={cards}
 						onCancel={sheet.close}
 						onCreated={(id) => {
@@ -299,7 +300,12 @@ export function BoardScreen({ held, route, thing, workspace }: BoardScreenProps)
 					</Heading>
 					<Text className={styles.meta}>{t("emptyHow")}</Text>
 					{write === undefined ? null : (
-						<QuickCapture onCreated={(id) => route.go({ card: id })} statuses={statuses} write={write} />
+						<QuickCapture
+							board={thing}
+							onCreated={(id) => route.go({ card: id })}
+							statuses={statuses}
+							write={write}
+						/>
 					)}
 				</div>
 			) : null}
@@ -371,6 +377,7 @@ export function BoardScreen({ held, route, thing, workspace }: BoardScreenProps)
 								</div>
 								{write === undefined || status.id !== backlog || cards.length === 0 ? null : adding ? (
 									<QuickCapture
+										board={thing}
 										onCancel={() => setAdding(false)}
 										onCreated={() => undefined}
 										statuses={statuses}
@@ -399,10 +406,10 @@ export function BoardScreen({ held, route, thing, workspace }: BoardScreenProps)
 						key={selectedCard.id}
 						onClose={() => route.go({ card: null })}
 						changes={changes}
-						comment={comments[selectedCard.id] ?? ""}
-						notes={notes[selectedCard.id] ?? NO_NOTES}
-						onComment={(text) => setComments((all) => ({ ...all, [selectedCard.id]: text }))}
-						onNotes={(next) => setNotes((all) => ({ ...all, [selectedCard.id]: next }))}
+						comment={words.comment}
+						notes={words.notes}
+						onComment={words.setComment}
+						onNotes={words.setNotes}
 						onChanges={(path) => {
 							setStartAt(path);
 							route.go({ card: selectedCard.id, changes: true });
@@ -423,8 +430,6 @@ export function BoardScreen({ held, route, thing, workspace }: BoardScreenProps)
 		</>
 	);
 }
-
-const NO_NOTES: readonly Note[] = [];
 
 /** The open review of `card`, answered where its changes end. */
 function OpenReview({
@@ -596,13 +601,18 @@ function CardTile({
 	);
 }
 
-/** One field for a thought: the first line becomes the title, the rest the description. Enter adds it. */
+/**
+ * One field for a thought: the first line becomes the title, the rest the description. Enter adds it; Escape puts the
+ * field away with its words, which are there when it opens again.
+ */
 function QuickCapture({
+	board,
 	statuses,
 	write,
 	onCreated,
 	onCancel,
 }: {
+	readonly board: string;
 	readonly statuses: readonly Status[];
 	readonly write: WriteAccess;
 	readonly onCreated: (id: string) => void;
@@ -610,7 +620,7 @@ function QuickCapture({
 }) {
 	const { t } = useMessages(messages);
 	const action = useAction(write);
-	const [text, setText] = useState("");
+	const [text, setText] = usePageSlot(CaptureSlot, board);
 	const submit = async () => {
 		const trimmed = text.trim();
 		if (trimmed === "") return;
@@ -641,7 +651,7 @@ function QuickCapture({
 						event.preventDefault();
 						void submit();
 					}
-					if (event.key === "Escape" && onCancel !== undefined) {
+					if (event.key === "Escape" && !event.nativeEvent.isComposing && onCancel !== undefined) {
 						event.preventDefault();
 						onCancel();
 					}
@@ -666,14 +676,19 @@ function QuickCapture({
 	);
 }
 
-/** The form for a new card: a title is required; the other fields have sensible defaults. */
+/**
+ * The form for a new card: a title is required; the other fields have sensible defaults. What is typed stays until the
+ * card is made or Cancel is pressed: a sheet closed by a slip opens again as it was.
+ */
 function NewCardForm({
+	board,
 	statuses,
 	cards,
 	write,
 	onCancel,
 	onCreated,
 }: {
+	readonly board: string;
 	readonly statuses: readonly Status[];
 	readonly cards: readonly Card[];
 	readonly write: WriteAccess;
@@ -682,15 +697,13 @@ function NewCardForm({
 }) {
 	const { t } = useMessages(messages);
 	const action = useAction(write);
-	const [draft, setDraft] = useState<NewDraft>(() => ({
-		title: "",
-		description: "",
-		labels: "",
-		blockedBy: "",
-		status: statuses.find((status) => status.stage === "backlog")?.id ?? statuses[0]?.id ?? "",
-	}));
+	const [kept, setDraft] = usePageSlot(NewCardSlot, board);
+	const first = statuses.find((status) => status.stage === "backlog")?.id ?? statuses[0]?.id ?? "";
+	const asked = kept ?? { title: "", description: "", labels: "", blockedBy: "", base: "", status: first };
+	// The column it was meant for may be gone since.
+	const draft = statuses.some((status) => status.id === asked.status) ? asked : { ...asked, status: first };
 	const [localError, setLocalError] = useState<string | undefined>(undefined);
-	const set = (patch: Partial<NewDraft>) => setDraft((now) => ({ ...now, ...patch }));
+	const set = (patch: Partial<NewDraft>) => setDraft((now) => ({ ...(now ?? draft), ...patch }));
 	const submit = async () => {
 		const title = draft.title.trim();
 		if (title === "") {
@@ -709,9 +722,12 @@ function NewCardForm({
 			labels: parseLabels(draft.labels),
 			blockedBy: blocked.ids,
 			status: draft.status,
+			base: draft.base,
 		};
 		const result = await action.run((ctx) => write.create(input, ctx));
-		if (result.kind === "done") onCreated(result.value.id);
+		if (result.kind !== "done") return;
+		setDraft(null);
+		onCreated(result.value.id);
 	};
 	return (
 		<form
@@ -786,6 +802,7 @@ function NewCardForm({
 					/>
 				</label>
 			</div>
+			<BaseField disabled={action.pending} onChange={(base) => set({ base })} value={draft.base} write={write} />
 			<ErrorLine text={localError ?? action.error} />
 			<div className={styles.actions}>
 				<Button data-kanban-new-submit="" disabled={action.pending} hierarchy="primary" type="submit">
@@ -795,7 +812,10 @@ function NewCardForm({
 					data-kanban-new-cancel=""
 					disabled={action.pending}
 					hierarchy="tertiary"
-					onClick={onCancel}
+					onClick={() => {
+						setDraft(null);
+						onCancel();
+					}}
 					type="button"
 				>
 					{t("cancel")}
@@ -867,6 +887,7 @@ function CardDetail({
 			description: card.description,
 			labels: card.labels.join(", "),
 			blockedBy: dependencyNumbers.join(", "),
+			base: card.base ?? "",
 		});
 	};
 	const submitEdit = async () => {
@@ -888,6 +909,8 @@ function CardDetail({
 			description: draft.description,
 			labels: parseLabels(draft.labels),
 			blockedBy: blocked.ids,
+			// Only when it changed: a card at work refuses another branch, not a new title.
+			...(draft.base.trim() === (card.base ?? "") ? {} : { base: draft.base }),
 		};
 		const result = await action.run((ctx) => write.edit(change, ctx));
 		if (result.kind === "done") setDraft(undefined);
@@ -1186,6 +1209,14 @@ function CardDetail({
 									value={draft.blockedBy}
 								/>
 							</label>
+							{write === undefined ? null : (
+								<BaseField
+									disabled={action.pending}
+									onChange={(base) => setDraft({ ...draft, base })}
+									value={draft.base}
+									write={write}
+								/>
+							)}
 							<div className={styles.actions}>
 								<Button
 									data-kanban-edit-save=""
@@ -1207,6 +1238,11 @@ function CardDetail({
 								</Button>
 							</div>
 						</div>
+					)}
+					{card.base === undefined ? null : (
+						<Text className={styles.depends} data-kanban-card-base="">
+							{t("basedOn", card.base)}
+						</Text>
 					)}
 					{dependencyNumbers.length > 0 ? (
 						<Text className={styles.depends} data-kanban-card-dependencies="">

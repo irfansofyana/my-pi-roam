@@ -209,6 +209,41 @@ describe("board cards", () => {
 		});
 	});
 
+	it("keeps the branch a card starts from, by its own name, until it is cleared", async () => {
+		await asEditor(async (ref, ctx) => {
+			const plain = await ref.create!({ title: "Plain", base: "  " }, ctx);
+			assert.equal(plain.base, undefined);
+			const { id, base } = await ref.create!({ title: "Stacked", base: " origin/feat/api " }, ctx);
+			assert.equal(base, "feat/api");
+			assert.equal((await ref.edit!({ card: id, title: "Renamed" }, ctx)).base, "feat/api");
+			assert.equal((await ref.edit!({ card: id, base: "feat/web" }, ctx)).base, "feat/web");
+			assert.equal((await ref.edit!({ card: id, base: "" }, ctx)).base, undefined);
+			await ref.start!({ card: id }, ctx);
+			await assert.rejects(ref.edit!({ card: id, base: "feat/api" }, ctx), /the card is busy/);
+		});
+	});
+
+	it("leaves a card's branch to people where agents land work", async () => {
+		const ann = await k.person("Ann");
+		const session = ids.session("agent");
+		const place = await k.workspace(session);
+		const board = await k.thingIn(place, "Board", {});
+		await k.role(place, board, { kind: "person", person: ann.person }, "editor");
+		const agent = { kind: "worker", session } as const;
+		const card = await k.holding(agent, place, board, (ref, ctx) =>
+			ref.create!({ title: "Work", base: "feat/api" }, ctx),
+		);
+		assert.equal(card.base, "feat/api", "an agent may stack a card a person will land");
+		await k.holding(ann, place, board, async (ref, ctx) => {
+			await ref.configure!({ agentsLand: true }, ctx);
+		});
+		await k.holding(agent, place, board, async (ref, ctx) => {
+			await assert.rejects(ref.create!({ title: "More", base: "main" }, ctx), /only a person picks/);
+			await assert.rejects(ref.edit!({ card: card.id, base: "main" }, ctx), /only a person picks/);
+			await ref.edit!({ card: card.id, title: "Still mine to name" }, ctx);
+		});
+	});
+
 	it("queues a stopped card in Backlog when the board is full, and moving it by hand unqueues it", async () => {
 		const ann = await k.person("Ann");
 		const board = await k.thingIn(k.pi, "Board", {});

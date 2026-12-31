@@ -137,6 +137,88 @@ describe("the board page", () => {
 		assert.match(document.querySelector(`[data-kanban-card-panel='${made.id}']`)?.textContent ?? "", /Ship it/);
 	});
 
+	it("makes a card that starts from another branch, shows it, and changes it", async () => {
+		const { page, board, body } = await workOn({ id: "c7", number: 7, title: "With changes" });
+		await page.screen.findByText("With changes");
+		await page.user.click(page.screen.getByRole("button", { name: "New card" }));
+		await page.screen.findByText("Add card");
+		// The repository's own branches are offered, and any name can be typed.
+		await waitFor(() => {
+			const offered = [...document.querySelectorAll("datalist option")].map((each) => each.getAttribute("value"));
+			assert.deepEqual(offered.sort(), ["card/7-with-changes", "main"]);
+		});
+		await page.user.type(document.querySelector("[data-kanban-new-title]")!, "On top");
+		await page.user.type(document.querySelector("[data-kanban-base]")!, "feat/api");
+		await page.user.click(page.screen.getByRole("button", { name: "Add card" }));
+		await page.screen.findByText("Based on feat/api");
+		const made = async () => (await cardsOf(board)).find((each) => each.id !== body.id)!;
+		assert.equal((await made()).base, "feat/api");
+		await page.user.click(page.screen.getByRole("button", { name: "Edit" }));
+		await page.user.clear(document.querySelector("[data-kanban-base]")!);
+		await page.user.click(document.querySelector("[data-kanban-edit-save]")!);
+		await waitFor(async () => assert.equal((await made()).base, undefined));
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-card-base]") === null));
+	});
+
+	it("keeps a new card half written when its sheet closes, until it is made or cancelled", async () => {
+		const { page } = await sprint();
+		const title = () => document.querySelector<HTMLInputElement>("[data-kanban-new-title]");
+		const open = async () => {
+			await page.user.click(await page.screen.findByRole("button", { name: "New card" }));
+			await waitFor(() => assert.ok(title() !== null));
+		};
+		await open();
+		await page.user.type(title()!, "Half a thought");
+		await page.user.keyboard("{Escape}");
+		await waitFor(() => assert.ok(title() === null));
+		await open();
+		assert.equal(title()!.value, "Half a thought");
+		await page.user.click(document.querySelector("[data-kanban-new-cancel]")!);
+		await waitFor(() => assert.ok(title() === null));
+		await open();
+		assert.equal(title()!.value, "");
+	});
+
+	it("keeps a comment and the notes on a card's lines after leaving the board, and no slip of Escape drops a note", async () => {
+		const page = await withWork({ id: "c9", number: 9, title: "Come back later" });
+		await page.screen.findByText("Come back later");
+		await page.user.click(document.querySelector("[data-kanban-card='c9']")!);
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-changes-open]") !== null));
+		await page.user.type(document.querySelector("[data-kanban-comment-input]")!, "Not done yet");
+		await page.user.click(document.querySelector("[data-kanban-changes-open]")!);
+		const line = () => document.querySelector("[data-kanban-file='src/app.ts'] [data-kanban-note-line='new:1']");
+		await waitFor(() => assert.ok(line() !== null));
+		const form = () => document.querySelector("[data-kanban-note-form]");
+		// Nothing written: Escape leaves.
+		await page.user.click(line()!);
+		await page.user.keyboard("{Escape}");
+		await waitFor(() => assert.ok(form() === null));
+		await page.user.click(line()!);
+		const field = () => page.screen.getByLabelText<HTMLTextAreaElement>("Your note");
+		await page.user.type(field(), "why this?");
+		// An input method's own Escape is not the page's.
+		fireEvent.keyDown(field(), { key: "Escape", isComposing: true });
+		assert.ok(document.querySelector("[data-kanban-note-stayed]") === null);
+		await page.user.keyboard("{Escape}");
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-note-stayed]") !== null));
+		assert.equal(field().value, "why this?");
+		await page.user.click(document.querySelector("[data-kanban-note-save]")!);
+		await waitFor(() => assert.ok(form() === null));
+
+		// Elsewhere and back: a page drawn anew.
+		page.render(<p>Elsewhere</p>);
+		await page.screen.findByText("Elsewhere");
+		page.render(<Page />);
+		await waitFor(() => assert.ok(document.querySelector("[data-kanban-file='src/app.ts'] [data-kanban-note]")));
+		await page.user.click(document.querySelector("[data-kanban-changes-back]")!);
+		await waitFor(() => assert.match(document.querySelector("[data-kanban-composer]")!.textContent!, /Not done yet/));
+		assert.match(boxNotes(), /why this\?/);
+		assert.ok(
+			Object.keys(localStorage).some((key) => key.includes("card-words")),
+			"kept for a page loaded again too",
+		);
+	});
+
 	it("lays a card's changes side by side when asked, and goes back to the card", async () => {
 		const page = await withWork({ id: "c9", number: 9, title: "Side by side" });
 		await page.screen.findByText("Side by side");

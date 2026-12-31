@@ -80,6 +80,11 @@ export const messages = kanbanPlugin.messages({
 		description: "Description",
 		labels: "Labels (comma-separated)",
 		blockedBy: "Blocked by (card numbers, comma-separated)",
+		startFrom: "Start from branch (optional)",
+		startFromBoard: "The board's base branch",
+		startFromHint:
+			"The card's work lands on this branch, and its pull request targets it. Once the card has started, changing it only changes where the work goes.",
+		basedOn: (branch: string) => `Based on ${branch}`,
 		status: "Column",
 		create: "Add card",
 		cancel: "Cancel",
@@ -169,6 +174,7 @@ export const messages = kanbanPlugin.messages({
 		noteText: "Your note",
 		noteSave: "Save note",
 		noteHint: "What should change here?",
+		noteStayed: "Not saved yet. Press Enter to keep it, or Cancel to drop it.",
 		noteOn: (lines: string, many: boolean) => (many ? `Lines ${lines}` : `Line ${lines}`),
 		noteSelected: (lines: string, many: boolean) =>
 			many ? `Add note on lines ${lines}` : `Add note on line ${lines}`,

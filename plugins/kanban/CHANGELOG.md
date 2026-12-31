@@ -2,6 +2,12 @@
 
 ### Added
 
+- **Start from branch**, optional, when a card is made or edited: the card starts from that branch in place of the
+  board's, its changes are read against it, and it lands there; as a pull or merge request it targets that branch, so work
+  on a feature branch comes back as a stacked request. The repository's branches are offered; one only on `origin` is
+  fetched. Agents pass `base` to `create` and `edit`, unless the board lets agents land work. Stored cards go to version 6.
+- What you write and have not sent stays on your device when you leave the board or load the page again: a comment, notes
+  on lines, a new card. Escape no longer drops a note with words in it: it says to save or cancel.
 - **Kanban** in the coding rail opens the board of the project you are in; in no project, the one you had open last.
 - A board's settings open from its own gear, over the board. Its name opens a menu of the other boards.
 - A project without a board is offered one where you look for it.
@@ -37,6 +43,7 @@
 
 ### Fixed
 
+- Landing on a branch that is checked out in another worktree updates its files too, instead of leaving them behind.
 - A session whose card was landed from the board, moved, archived or sent back to work kept saying "Needs you" in Threads,
   for a review that no longer waited. Its request is now taken back; older ones when their session next starts.
 - A card's changes showed new files as binary, and counted what landed on the base since the card started as its own.

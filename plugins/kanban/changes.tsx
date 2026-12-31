@@ -989,7 +989,10 @@ function useWords(lines: readonly PatchLine[], language: string | undefined): (i
 	};
 }
 
-/** Where a note is written, under its line. Enter keeps it, Shift+Enter starts a line, Escape leaves. */
+/**
+ * Where a note is written, under its line. Enter keeps it, Shift+Enter starts a line. Escape leaves an untouched one;
+ * with something written it says how to leave instead, so a slip loses no words.
+ */
 function NoteForm({
 	on,
 	text: before = "",
@@ -1004,6 +1007,7 @@ function NoteForm({
 }) {
 	const { t } = useMessages(messages);
 	const [text, setText] = useState(before);
+	const [stayed, setStayed] = useState(false);
 	const save = () => {
 		if (text.trim() !== "") onSave(text.trim());
 	};
@@ -1024,10 +1028,13 @@ function NoteForm({
 				className={board.captureField}
 				onChange={(event) => setText(event.target.value)}
 				onKeyDown={(event) => {
+					// While an input method composes, Escape and Enter are its own.
+					if (event.nativeEvent.isComposing) return;
 					if (event.key === "Escape") {
 						event.preventDefault();
-						onCancel();
-					} else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+						if (text.trim() === before.trim() || text.trim() === "") onCancel();
+						else setStayed(true);
+					} else if (event.key === "Enter" && !event.shiftKey) {
 						event.preventDefault();
 						save();
 					}
@@ -1036,6 +1043,11 @@ function NoteForm({
 				rows={2}
 				value={text}
 			/>
+			{stayed ? (
+				<Text className={board.hint} data-kanban-note-stayed="" role="status">
+					{t("noteStayed")}
+				</Text>
+			) : null}
 			<div className={board.actions}>
 				<Button data-kanban-note-save="" density="compact" hierarchy="secondary" type="submit">
 					{t("noteSave")}

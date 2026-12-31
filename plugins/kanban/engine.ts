@@ -28,6 +28,7 @@ import type { Attachment, BoardId, Card, Publish } from "./contract.ts";
 import {
 	baseBranch,
 	baseCommitOf,
+	bringBranch,
 	clearCardWork,
 	ensureWorktree,
 	headOf,
@@ -134,6 +135,7 @@ function assignment(board: StoredBoard, card: Card, files: readonly Attachment[]
 		card.comments.length === 0 ? "" : "People have commented on it: read them with the board's `card` tool first.",
 		card.blockedBy.length === 0 ? "" : `It was blocked by cards that are now Done.`,
 		`You work in the card's own Git worktree (${card.worktree}) on branch ${card.branch}. Keep your changes there.`,
+		card.base === undefined ? "" : `The branch started from ${card.base}, and your work goes back to it.`,
 		"Keep the card current with its board tools: `progress` for one short line at each step (a card without one looks stuck), `comment` for decisions and findings, `block` when it must wait for another card.",
 		"When the work is done, commit it on this branch and call `ready` with a summary and how you tested it: a person reviews it from there. If the card needed no code, call `finish` with the answer instead. Do not merge or push yourself.",
 	]
@@ -159,6 +161,16 @@ async function fail(
 				: { ...card, job: null, progress: "", problem: errorWords(error), updatedAt: Date.now() as never },
 		ctx,
 	);
+}
+
+/**
+ * The branch `card` starts from and lands on: its own choice, else the board's. Never the card's own branch: landed on
+ * itself, its work would go with the branch when that is cleared.
+ */
+async function baseFor(run: Run, repo: Repo, board: StoredBoard, card: Card, branch = card.branch): Promise<string> {
+	const base = await baseBranch(run, repo, card.base ?? board.config.base);
+	if (base === branch) throw new Error(`"${base}" is this card's own branch; pick another for it to go to.`);
+	return base;
 }
 
 /** What runs in each repository, by machine and Git folder: its last piece of work. */
@@ -200,9 +212,11 @@ async function advanceStart(
 		const run = await runOn(things, keep, board.workspace, location.machine, ctx);
 		const repo = await repoOf(run, location.folder);
 		if (repo === undefined) throw new Error(`The project folder ${location.folder} is not in a Git repository.`);
-		const base = await baseBranch(run, repo, board.config.base);
-		const baseCommit = await baseCommitOf(run, repo, base);
+		const asked = card.base ?? board.config.base;
+		await inTurn(location.machine, repo, () => bringBranch(run, repo, asked));
 		const branch = card.branch || `card/${card.number}-${slug(card.title)}`;
+		const base = await baseFor(run, repo, board, card, branch);
+		const baseCommit = await baseCommitOf(run, repo, base);
 		const path = card.worktree || worktreePath(repo, board.config.worktrees, `${card.number}-${slug(card.title)}`);
 		const next = async (patch: Partial<Card>, step: "worktree" | "setup" | "session" | "assigning" | null) => {
 			// The card is read again before each step's write: a setup or a session can take minutes, and a person may
@@ -333,7 +347,7 @@ async function advanceFinish(
 				if (status.code !== 0) throw new Error(status.err.trim() || "Could not inspect the card worktree.");
 				if (status.out.trim() !== "")
 					throw new Error(`finish refused: the worktree has uncommitted changes:\n${status.out.trim()}`);
-				const base = await baseBranch(run, repo, board.config.base);
+				const base = await baseFor(run, repo, board, card);
 				const head = await headOf(run, repo, card.branch);
 				const ahead = await run(["git", "rev-list", "--count", `${base}..${head}`], { cwd: repo.top });
 				if (ahead.code !== 0) throw new Error(ahead.err.trim() || "Could not inspect the card branch.");
@@ -502,7 +516,7 @@ async function landOnce(
 	if (status.code !== 0) throw new Error(status.err || "Could not inspect the card worktree.");
 	if (status.out.trim() !== "")
 		throw new Error("The card worktree still has uncommitted changes; commit them before landing.");
-	const base = await baseBranch(run, repo, board.config.base);
+	const base = await baseFor(run, repo, board, card);
 	// The board's checks judge the work before anything moves; the first that fails stops the landing with its output.
 	await runChecks(run, card.worktree, board.config.checks);
 	const done = board.statuses.find((entry) => entry.stage === "done");

@@ -143,6 +143,40 @@ async function boardOf(name: string) {
 	return { ref, once, client, board: board as BoardId };
 }
 
+it("starts a card from a feature branch, and lands it there and not on the board's base", async () => {
+	const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+	git("branch", "feat/api");
+	const { ref, once } = await boardOf("Stacked");
+	const main = git("rev-parse", "main");
+	const { id } = await ref.create!({ title: "On top", base: "feat/api" }, context);
+	assert.ok((await ref.branches!({}, context)).includes("feat/api"));
+	await ref.start!({ card: id }, context);
+	const card = await once(id, (each) => each.problem !== null || each.session !== null);
+	assert.deepEqual([card.problem, card.baseCommit], [null, git("rev-parse", "feat/api")]);
+	await writeFile(join(card.worktree, "stacked.txt"), "on top\n", "utf8");
+	execFileSync("git", ["add", "."], { cwd: card.worktree });
+	execFileSync("git", ["commit", "-q", "-m", "on top"], { cwd: card.worktree });
+	await once(id, (each) => each.job === null || each.job.step === "assigning");
+	// Its own branch is among those offered: landed there, the work would go when the branch is cleared.
+	await ref.stop!({ card: id }, context);
+	await assert.rejects(ref.edit!({ card: id, base: card.branch }, context), /own branch/);
+	const landed = await ref.land!({ card: id }, context);
+	assert.equal(landed.status, "done");
+	assert.equal(git("show", "feat/api:stacked.txt"), "on top");
+	assert.equal(git("rev-parse", "main"), main, "the board's base did not move");
+});
+
+it("says so on the card when the branch to start from is nowhere", async () => {
+	const { ref, once } = await boardOf("Nowhere");
+	const { id } = await ref.create!({ title: "Lost", base: "feat/nowhere" }, context);
+	await ref.start!({ card: id }, context);
+	assert.match((await once(id, (card) => card.problem !== null)).problem!, /no branch "feat\/nowhere"/);
+	await ref.edit!({ card: id, base: "" }, context);
+	await ref.start!({ card: id }, context);
+	const now = await once(id, (card) => card.problem !== null || card.session !== null);
+	assert.equal(now.problem, null);
+});
+
 it("holds up no other board while one card's setup runs", async () => {
 	const slow = await boardOf("Slow");
 	const quick = await boardOf("Quick");
