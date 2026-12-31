@@ -165,10 +165,13 @@ async function fail(
 
 /**
  * The branch `card` starts from and lands on: its own choice, else the board's. Never the card's own branch: landed on
- * itself, its work would go with the branch when that is cleared.
+ * itself, its work would go with the branch when that is cleared. One only origin has is made here first, also for a card
+ * that was sent to it after it started: call this in the repository's turn (`inTurn`).
  */
 async function baseFor(run: Run, repo: Repo, board: StoredBoard, card: Card, branch = card.branch): Promise<string> {
-	const base = await baseBranch(run, repo, card.base ?? board.config.base);
+	const asked = card.base ?? board.config.base;
+	await bringBranch(run, repo, asked);
+	const base = await baseBranch(run, repo, asked);
 	if (base === branch) throw new Error(`"${base}" is this card's own branch; pick another for it to go to.`);
 	return base;
 }
@@ -212,10 +215,8 @@ async function advanceStart(
 		const run = await runOn(things, keep, board.workspace, location.machine, ctx);
 		const repo = await repoOf(run, location.folder);
 		if (repo === undefined) throw new Error(`The project folder ${location.folder} is not in a Git repository.`);
-		const asked = card.base ?? board.config.base;
-		await inTurn(location.machine, repo, () => bringBranch(run, repo, asked));
 		const branch = card.branch || `card/${card.number}-${slug(card.title)}`;
-		const base = await baseFor(run, repo, board, card, branch);
+		const base = await inTurn(location.machine, repo, () => baseFor(run, repo, board, card, branch));
 		const baseCommit = await baseCommitOf(run, repo, base);
 		const path = card.worktree || worktreePath(repo, board.config.worktrees, `${card.number}-${slug(card.title)}`);
 		const next = async (patch: Partial<Card>, step: "worktree" | "setup" | "session" | "assigning" | null) => {
@@ -516,7 +517,7 @@ async function landOnce(
 	if (status.code !== 0) throw new Error(status.err || "Could not inspect the card worktree.");
 	if (status.out.trim() !== "")
 		throw new Error("The card worktree still has uncommitted changes; commit them before landing.");
-	const base = await baseFor(run, repo, board, card);
+	const base = await inTurn(location.machine, repo, () => baseFor(run, repo, board, card));
 	// The board's checks judge the work before anything moves; the first that fails stops the landing with its output.
 	await runChecks(run, card.worktree, board.config.checks);
 	const done = board.statuses.find((entry) => entry.stage === "done");

@@ -7,7 +7,7 @@ import { Things } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import { BoardId, BRANCHES_MAX, BranchName, Card, CardId, ChangesView, Publish } from "./contract.ts";
 import { landCard, projectLocation, runOn, withLanding } from "./engine.ts";
-import { baseBranch, branchesOf, changesOf, repoOf } from "./git.ts";
+import { baseToRead, branchesOf, changesOf, repoOf } from "./git.ts";
 import { kanbanPlugin } from "./plugin.ts";
 import { changeCard, KanbanStore } from "./store.ts";
 
@@ -41,9 +41,9 @@ export function serveWork(host: FacetHost<PiRoamPrincipal>): void {
 				const run = await runOn(things, keep.value, row.workspace, location.machine, ctx);
 				const repo = await repoOf(run, location.folder);
 				if (repo === undefined) throw invalid("args", "kanban: the project folder is not a Git repository");
-				const base = await baseBranch(run, repo, card.body.base ?? row.config.base);
-				const changes = await changesOf(run, card.body.worktree, base);
-				return { ...changes, files: [...changes.files] };
+				const base = await baseToRead(run, repo, card.body.base ?? row.config.base);
+				const changes = await changesOf(run, card.body.worktree, base.ref);
+				return { ...changes, base: base.name, files: [...changes.files] };
 			},
 			branches: async ({ board }, ctx) => {
 				const row = await store.board({ board }, ctx);

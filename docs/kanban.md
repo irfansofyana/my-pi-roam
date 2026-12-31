@@ -151,8 +151,8 @@ with **+**, pasted or dropped. They go with the comment, and its message tells t
 - **Landed locally or pushed:** the work goes onto the feature branch, not the board's base. When that branch is checked
   out in a worktree, landing goes through there, so its files move with it.
 - **Which branches:** the field offers those here and those last seen on `origin`, and takes any other name. A branch that
-  is only on `origin` is made here when the card starts, fetched first if need be. One that is already here is used as it
-  stands, even when `origin` is ahead of it.
+  is only on `origin` is made here when the card starts, or lands there, fetched first if need be. One that is already
+  here is used as it stands, even when `origin` is ahead of it.
 - **Changing it later:** allowed while the card has no job running. A started card keeps its branch, so only where its
   work goes changes, for example to `main` once the feature branch is merged and gone. A card's own branch is refused.
 - **For agents:** `create` and `edit` take `base`. On a board where agents may land work, only a person picks it.

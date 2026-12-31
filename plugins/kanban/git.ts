@@ -61,18 +61,36 @@ export async function baseBranch(run: Run, repo: Repo, asked: string): Promise<s
 	throw new GitError("The repository has no commit to start from yet.");
 }
 
+/** The ref origin's branch `name` has here, asking origin for one this repository has not seen; undefined for none. */
+async function onOrigin(run: Run, repo: Repo, name: string): Promise<string | undefined> {
+	const remote = `refs/remotes/origin/${name}`;
+	if ((await commitOf(run, repo, remote)) !== undefined) return remote;
+	await git(run, repo.top, ["fetch", "--quiet", "origin", `+refs/heads/${name}:${remote}`]);
+	return (await commitOf(run, repo, remote)) === undefined ? undefined : remote;
+}
+
+/** `baseBranch` to compare with only: its name, and the ref to read, origin's while the branch is not here. */
+export async function baseToRead(
+	run: Run,
+	repo: Repo,
+	asked: string,
+): Promise<{ readonly name: string; readonly ref: string }> {
+	if (asked !== "" && (await commitOf(run, repo, `refs/heads/${asked}`)) === undefined) {
+		const ref = await onOrigin(run, repo, asked);
+		if (ref !== undefined) return { name: asked, ref };
+	}
+	const name = await baseBranch(run, repo, asked);
+	return { name, ref: name };
+}
+
 /**
  * Makes the branch `name` here when only origin has it, asking origin for one this repository has not seen. Leaves a
  * branch that is here as it stands, and one that is nowhere to `baseBranch`, which says so.
  */
 export async function bringBranch(run: Run, repo: Repo, name: string): Promise<void> {
 	if (name === "" || (await commitOf(run, repo, `refs/heads/${name}`)) !== undefined) return;
-	const remote = `refs/remotes/origin/${name}`;
-	if ((await commitOf(run, repo, remote)) === undefined) {
-		await git(run, repo.top, ["fetch", "--quiet", "origin", `+refs/heads/${name}:${remote}`]);
-		if ((await commitOf(run, repo, remote)) === undefined) return;
-	}
-	await must(run, repo.top, ["branch", "--no-track", name, remote]);
+	const remote = await onOrigin(run, repo, name);
+	if (remote !== undefined) await must(run, repo.top, ["branch", "--no-track", name, remote]);
 }
 
 /** The branches here and those last seen on origin, by name, the latest commit first; at most `max`. */
