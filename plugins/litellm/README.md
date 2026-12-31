@@ -17,8 +17,12 @@ cost overrides, and the key's spend read from the gateway's ledger when an admin
 - **Thinking levels**: the ones the gateway tells of, then the ones in Pi's catalog, sent in the form each API and model
   takes (`reasoning_effort`, `reasoning.effort`, or a Claude's effort or token budget). Settings turns a model's thinking
   on or off. See [docs/litellm.md](../../docs/litellm.md#thinking).
-- **Per-model overrides**: the API, the name, reasoning, context window, output tokens, and the price per million tokens
-  (input, output, cache read, cache write), or Hide. An override survives refreshes; Reset returns to the catalog's. Settings edits the context window, output and name under a model's Limits, the price under Cost, and the API under its button.
+- **Everything else LiteLLM knows** about a model reaches Pi too: images, prices for long requests, prompt caching,
+  adaptive thinking, whether it takes a temperature, and which models only speak the Responses API. See
+  [docs/litellm.md](../../docs/litellm.md#what-litellm-knows-and-what-pi-does-with-it).
+- **Per-model overrides**: the API, images, the thinking levels offered, extra request fields and headers, Pi's `compat`
+  options, the name, reasoning, context window, output tokens, and the price per million tokens
+  (input, output, cache read, cache write), or Hide. An override survives refreshes; Reset returns to the catalog's. In Settings, search for a model or narrow the list (thinking, customized, hidden), then open it: its API, images, thinking and Hide apply at once, what is typed with Save.
 - **Keys in Pi's vault**: the API key (requests) and an optional admin key (only for `/model/info` and `/key/info`), saved
   through the server's own settings object; a key is never sent to a page or a worker, logged, or answered back.
 - **Usage and cost**: pi-ai's usage flows into Pi's own session spend with the model's prices (the catalog's or an
@@ -31,5 +35,5 @@ cost overrides, and the key's spend read from the gateway's ledger when an admin
 ## Settings
 
 This Pi → LiteLLM gateways: add a gateway (name, address, API key, optional admin key); per gateway, change its address
-or keys, Refresh models, see the key's usage, and per model change its API, turn its thinking on or off, Hide/Show it,
-or set its cost and limits.
+or keys, set its prompt cache, Refresh models, see the key's usage, and per model change its API, turn images or thinking on or
+off, pick its thinking levels, Hide/Show it, set its cost and limits, or open Advanced.

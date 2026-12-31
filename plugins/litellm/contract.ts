@@ -2,7 +2,22 @@
 // the APIs its models speak, and the shapes its gateway configuration and model overrides have. Data only: every facet
 // imports it.
 
-import { arr, bool, map, nul, num, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	type JsonValue,
+	map,
+	nul,
+	num,
+	obj,
+	oneOf,
+	opt,
+	type Schema,
+	type Static,
+	str,
+	union,
+	unknown,
+} from "@earendil-works/pi-roam/v1";
 import { ModelProvider, type ProviderTypeId } from "@earendil-works/pi-roam/v1/providers";
 import { litellmPlugin } from "./plugin.ts";
 
@@ -42,6 +57,21 @@ export type ModelCost = Static<typeof ModelCost>;
 /** No price: a model with no catalog price and no override. */
 export const FREE_COST: ModelCost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
+/** Any JSON, by name: what is handed on to pi-ai or the gateway as it is. */
+const JsonFields = map(unknown() as Schema<JsonValue>);
+
+/** What a model costs once a request reads more than `inputTokensAbove` tokens: every price of that request. */
+export const CostTier = obj({
+	inputTokensAbove: num(),
+	input: num(),
+	output: num(),
+	cacheRead: num(),
+	cacheWrite: num(),
+});
+
+/** A model's price for long requests (see `CostTier`). */
+export type CostTier = Static<typeof CostTier>;
+
 /** One model as its gateway listed it and the plugin resolved it, before a person's override. */
 export const CatalogModel = obj({
 	id: str(),
@@ -56,6 +86,22 @@ export const CatalogModel = obj({
 	thinkingLevels: opt(map(union([str(), nul()]))),
 	/** Whether a Claude takes an effort (adaptive thinking) in place of a budget of tokens, which newer ones refuse. */
 	adaptiveThinking: opt(bool()),
+	/** Its prices for long requests, the lowest threshold first. */
+	costTiers: opt(arr(CostTier)),
+	/** How long its provider keeps a cached prompt, in seconds, by pi-ai's retention tier. */
+	promptCache: opt(obj({ short: opt(num()), long: opt(num()) })),
+	/** What its provider takes of images and of a whole request (pi-ai's `inputLimits`): Pi shrinks images to it. */
+	inputLimits: opt(JsonFields),
+	/** What its Chat Completions need done differently (pi-ai's `compat` for that API). */
+	chatCompat: opt(JsonFields),
+	/** False: a Claude that refuses `temperature`. */
+	takesTemperature: opt(bool()),
+	/** False: it calls no tools, which Pi's agents work by. */
+	tools: opt(bool()),
+	/** Whether the gateway also serves it at `/v1/responses`. */
+	responses: opt(bool()),
+	/** The day its provider retires it (ISO), as LiteLLM's catalog has it. */
+	retires: opt(str()),
 });
 
 /** One catalog model (see `CatalogModel`). */
@@ -70,6 +116,18 @@ export const ModelOverride = obj({
 	maxTokens: opt(num()),
 	cost: opt(ModelCost),
 	hidden: opt(bool()),
+	/** Whether it is sent images. */
+	images: opt(bool()),
+	/** The thinking levels it is offered at, in place of the ones resolved. */
+	levels: opt(arr(str())),
+	/** Whether a Claude takes an effort in place of a budget of tokens. */
+	adaptiveThinking: opt(bool()),
+	/** Fields put into every request's body as they are: sampling, or what only LiteLLM knows. OpenAI's APIs only. */
+	fields: opt(JsonFields),
+	/** Headers sent with every request. */
+	headers: opt(map(str())),
+	/** pi-ai's `compat` for its API, over what was found out. */
+	compat: opt(JsonFields),
 });
 
 /** A person's overrides for one model (see `ModelOverride`). */

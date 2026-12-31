@@ -1,9 +1,9 @@
-// A thinking level on its way to LiteLLM: a stand-in gateway lists models under a company's names, Pi's definitions of
+// What a model is set to on its way to LiteLLM, its thinking level first: a stand-in gateway lists models under a company's names, Pi's definitions of
 // them go through the plugin's own request code, and the bodies that reach the gateway are read. The gateway has no
 // admin key: its API key reads /model/info.
 
 import assert from "node:assert/strict";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -33,11 +33,12 @@ const MODELS: readonly (readonly [string, string, Record<string, unknown>])[] = 
 ];
 
 type Body = Record<string, unknown>;
+type Sent = { readonly path: string; readonly body: Body; readonly headers: IncomingHttpHeaders };
 
 let t: TestServer;
 let stub: Server;
 let detail: GatewayDetail;
-let sent: { path: string; body: Body }[] = [];
+let sent: Sent[] = [];
 
 before(async () => {
 	stub = createServer(async (request, response) => {
@@ -49,7 +50,7 @@ before(async () => {
 		if (request.method === "POST") {
 			let text = "";
 			for await (const chunk of request) text += chunk;
-			sent.push({ path, body: JSON.parse(text) as Body });
+			sent.push({ path, body: JSON.parse(text) as Body, headers: request.headers });
 			// What came is all this test reads: the call itself ends here.
 			return json(400, { error: { message: "read" } });
 		}
@@ -98,11 +99,11 @@ async function definition(model: string): Promise<Model<Api>> {
 const levels = async (model: string) => modelInfo(await definition(model)).thinkingLevels;
 
 /** What reaches the gateway when `model` is asked at `level` (`undefined`: Off). */
-async function request(model: string, level: string | undefined): Promise<{ path: string; body: Body }> {
+async function request(model: string, level: string | undefined, content: unknown = "Hi"): Promise<Sent> {
 	sent = [];
 	const stream = litellmProvider().streamSimple(
 		await definition(model),
-		{ messages: [{ role: "user", content: "Hi", timestamp: 1 }] } as never,
+		{ messages: [{ role: "user", content, timestamp: 1 }] } as never,
 		{ apiKey: "test-key", maxRetries: 0, ...(level === undefined ? {} : { reasoning: level }) } as never,
 	);
 	await stream.result();
@@ -179,4 +180,52 @@ it("sends a level for a model nobody knows once a person turned its thinking on,
 		context,
 	);
 	assert.equal((await request("team-smart", "xhigh")).body.reasoning_effort, "xhigh");
+});
+
+it("sends pictures, extra fields, headers and only the levels a person set for a model", async () => {
+	const admin = await adminOf();
+	const args = { provider: detail.provider, model: "nameless" };
+	const picture = [
+		{ type: "text", text: "What is this?" },
+		{ type: "image", data: "aGk=", mimeType: "image/png" },
+	];
+	await admin.override({ ...args, override: { reasoning: true } }, context);
+	assert.doesNotMatch(JSON.stringify((await request("nameless", "high", picture)).body), /aGk=/);
+	const override = {
+		reasoning: true,
+		images: true,
+		levels: ["low", "max"],
+		fields: { temperature: 0.2, guardrails: ["pii"] },
+		headers: { "x-litellm-tags": "pi" },
+		compat: { maxTokensField: "max_tokens" as const },
+	};
+	await admin.override({ ...args, override }, context);
+	assert.deepEqual(await levels("nameless"), ["low", "max"]);
+	const { body, headers } = await request("nameless", "max", picture);
+	assert.match(JSON.stringify(body.messages), /aGk=/);
+	assert.equal(body.reasoning_effort, "max");
+	assert.equal(body.temperature, 0.2);
+	assert.deepEqual(body.guardrails, ["pii"]);
+	assert.equal(headers["x-litellm-tags"], "pi");
+	assert.equal(headers.authorization, "Bearer test-key");
+	assert.equal(body.max_completion_tokens, undefined);
+	await assert.rejects(admin.override({ ...args, override: { fields: { model: "other" } } }, context), /out of range/);
+});
+
+it("marks what a Claude may cache on Chat Completions too", async () => {
+	const admin = await adminOf();
+	const args = { provider: detail.provider, model: "claude-haiku-4-5" };
+	await admin.override({ ...args, override: { api: "openai-completions" } }, context);
+	const { path, body } = await request("claude-haiku-4-5", undefined);
+	assert.equal(path, "/v1/chat/completions");
+	assert.match(JSON.stringify(body.messages), /"cache_control":\{"type":"ephemeral"/);
+	assert.equal((await definition("claude-haiku-4-5")).promptCache?.short, 300);
+	await admin.override({ ...args, override: null }, context);
+});
+
+it("keeps the gateway's prompt cache setting", async () => {
+	const admin = await adminOf();
+	const { provider } = detail;
+	await admin.setPromptCache({ provider, change: { retention: "long" } }, context);
+	assert.equal((await admin.detail({ provider }, context)).promptCache.retention, "long");
 });

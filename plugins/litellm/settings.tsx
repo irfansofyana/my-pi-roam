@@ -1,16 +1,20 @@
 // The "This Pi → LiteLLM gateways" row and its sheet: the gateways the plugin made, adding one, and for each its
-// address and keys, refreshing its models, per-model API and cost overrides, and the key's usage from the gateway's
-// ledger. Keys typed go only to the server's GatewayAdmin, which encrypts them into Pi's vault; none is ever shown back.
+// address and keys, refreshing its models, the key's usage from the gateway's ledger, and its models (`models.tsx`). Keys typed go only to the server's GatewayAdmin, which encrypts them into Pi's vault; none is ever shown back.
 
 import { Button, Form } from "@earendil-works/elanor-react";
 import type { Context, ThingId } from "@earendil-works/pi-roam/v1";
+import type { PromptCache, PromptCacheChange, ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import {
 	ActionRow,
 	ChevronLeftIcon,
+	ConfirmSheet,
 	DeleteIcon,
 	ErrorLine,
+	ExpandLessIcon,
+	ExpandMoreIcon,
 	InputRow,
 	KeyIcon,
+	RefreshIcon,
 	RowHeading,
 	RowList,
 	RowNote,
@@ -20,11 +24,13 @@ import {
 	useMessages,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
-import { useCallback, useEffect, useState } from "react";
+import { PromptCacheSettings } from "@earendil-works/pi-roam/v1/web/providers";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ModelOverride } from "./contract.ts";
 import styles from "./litellm-settings.module.css";
 import { messages } from "./messages.ts";
-import { GatewayAdmin, type GatewayDetail, type GatewayList, type ModelView, type UsageAnswer } from "./own.ts";
+import { ModelsList } from "./models.tsx";
+import { GatewayAdmin, type GatewayDetail, type GatewayList, type UsageAnswer } from "./own.ts";
 
 /** GatewayAdmin has no followed member: its methods only. */
 const NOTHING_READ = [] as const;
@@ -53,6 +59,10 @@ type AdminAccess = {
 		context: Context,
 	) => Promise<GatewayDetail>;
 	readonly remove: (args: { readonly provider: ThingId }, context: Context) => Promise<GatewayList>;
+	readonly setPromptCache: (
+		args: { readonly provider: ThingId; readonly change: PromptCacheChange },
+		context: Context,
+	) => Promise<PromptCache>;
 	readonly usage: (args: { readonly provider: ThingId }, context: Context) => Promise<UsageAnswer>;
 };
 
@@ -61,21 +71,9 @@ function money(value: number): string {
 	return `$${Math.abs(value) >= 0.01 ? value.toFixed(2) : value.toFixed(6).replace(/0+$/, "")}`;
 }
 
-/** A price per million tokens, short. */
-function price(value: number): string {
-	return String(Number(value.toFixed(4)));
-}
-
-/** A token count, short: 200000 -> 200k, 8192 -> 8.2k. */
-function tokens(value: number): string {
-	if (value >= 1_000_000) return `${Number((value / 1_000_000).toFixed(2))}M`;
-	if (value >= 1_000) return `${Number((value / 1_000).toFixed(1))}k`;
-	return String(value);
-}
-
 /** A time (epoch ms) as a short local date and time. */
 function when(at: number): string {
-	return new Date(at).toLocaleString();
+	return new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
 /** The gateway's own time (ISO) as a short local date; as it came where it is none. */
@@ -276,6 +274,8 @@ function GatewayPanel({
 	const { t } = useMessages(messages);
 	const reading = useAction();
 	const [detail, setDetail] = useState<GatewayDetail>();
+	const [asking, setAsking] = useState(false);
+	const removed = useRef<GatewayList | undefined>(undefined);
 	useEffect(() => {
 		let current = true;
 		void reading
@@ -298,34 +298,141 @@ function GatewayPanel({
 				</Button>
 				<h2 className={styles.panelName}>{detail.name}</h2>
 			</div>
-			<GatewayFields admin={admin} detail={detail} onDetail={setDetail} />
 			{detail.problem !== "" ? <ErrorLine text={t("problem", detail.problem)} /> : null}
-			<RowHeading>{t("usageTitle")}</RowHeading>
-			<Usage admin={admin} detail={detail} />
-			<ModelsList admin={admin} detail={detail} onDetail={setDetail} />
+			<Connection admin={admin} detail={detail} onDetail={setDetail} />
+			{detail.hasAdminKey ? (
+				<>
+					<RowHeading>{t("usageTitle")}</RowHeading>
+					<Usage admin={admin} detail={detail} />
+				</>
+			) : null}
+			<PromptCacheSettings
+				promptCache={detail.promptCache}
+				provider={provider as unknown as ProviderId}
+				set={async (change, ctx) => {
+					const promptCache = await admin.setPromptCache({ provider, change }, ctx);
+					setDetail((now) => (now === undefined ? now : { ...now, promptCache }));
+					return promptCache;
+				}}
+			/>
+			<ModelsHead admin={admin} detail={detail} onDetail={setDetail} />
+			<ModelsList
+				models={detail.models}
+				onSave={async (model, override, ctx) => setDetail(await admin.override({ provider, model, override }, ctx))}
+			/>
 			<div className={styles.gap} />
 			<RowList>
 				<ActionRow
 					danger
-					disabled={reading.pending}
+					data={{ "data-litellm-remove": "" }}
 					Icon={DeleteIcon}
 					label={t("removeGateway")}
-					onChoose={async () => {
-						if (reading.pending) return;
-						const done = await reading.run((ctx) => admin.remove({ provider }, ctx));
-						if (done.kind === "done") {
-							onRemoved(done.value);
-							onBack();
-						}
-					}}
+					onChoose={() => setAsking(true)}
 				/>
 			</RowList>
-			<ErrorLine text={reading.error} />
+			{asking ? (
+				<ConfirmSheet
+					act={t("remove")}
+					data={{ "data-litellm-confirm": "" }}
+					onClose={() => {
+						setAsking(false);
+						if (removed.current === undefined) return;
+						onRemoved(removed.current);
+						onBack();
+					}}
+					onConfirm={async (ctx) => {
+						removed.current = await admin.remove({ provider }, ctx);
+					}}
+					text={t("removeText")}
+					title={t("removeTitle", detail.name)}
+				/>
+			) : null}
 		</div>
 	);
 }
 
-/** The gateway's address and keys: a Save form, and Refresh models. */
+/** The gateway's address and keys, folded to one line once it answers: they are set once, its models often. */
+function Connection({
+	admin,
+	detail,
+	onDetail,
+}: {
+	readonly admin: AdminAccess;
+	readonly detail: GatewayDetail;
+	readonly onDetail: (detail: GatewayDetail) => void;
+}) {
+	const { t } = useMessages(messages);
+	const id = useId();
+	const [open, setOpen] = useState(!detail.hasKey || detail.problem !== "" || detail.models.length === 0);
+	return (
+		<section className={styles.connection}>
+			<button
+				aria-controls={open ? id : undefined}
+				aria-expanded={open}
+				className={styles.modelOpen}
+				data-litellm-connection=""
+				onClick={() => setOpen((now) => !now)}
+				type="button"
+			>
+				<span className={styles.modelText}>
+					<span className={styles.modelName}>{t("connection")}</span>
+					<span className={styles.modelMeta}>
+						{detail.baseUrl || t("keyNotSet")} · {detail.hasKey ? t("keySaved") : t("keyMissing")}
+					</span>
+				</span>
+				<span className={styles.chevron}>{open ? <ExpandLessIcon /> : <ExpandMoreIcon />}</span>
+			</button>
+			{open ? (
+				<div id={id}>
+					<GatewayFields admin={admin} detail={detail} onDetail={onDetail} />
+				</div>
+			) : null}
+		</section>
+	);
+}
+
+/** Above the models: how many, when they were read, and Refresh models. */
+function ModelsHead({
+	admin,
+	detail,
+	onDetail,
+}: {
+	readonly admin: AdminAccess;
+	readonly detail: GatewayDetail;
+	readonly onDetail: (detail: GatewayDetail) => void;
+}) {
+	const { t } = useMessages(messages);
+	const refreshing = useAction();
+	const refresh = async () => {
+		if (refreshing.pending) return;
+		const done = await refreshing.run((ctx) => admin.refresh({ provider: detail.provider }, ctx));
+		if (done.kind === "done") onDetail(done.value);
+	};
+	return (
+		<>
+			<RowHeading>
+				{detail.models.length === 0 ? t("modelsTitle") : t("modelCount", detail.models.length)}
+			</RowHeading>
+			<div className={styles.modelsHead}>
+				<span className={styles.refreshed}>
+					{detail.refreshedAt > 0 ? t("refreshedAt", when(detail.refreshedAt)) : t("neverRefreshed")}
+				</span>
+				<Button
+					density="compact"
+					hierarchy="secondary"
+					iconStart={<RefreshIcon />}
+					onClick={() => void refresh()}
+					pending={refreshing.pending}
+				>
+					{t("refresh")}
+				</Button>
+			</div>
+			<ErrorLine text={refreshing.error} />
+		</>
+	);
+}
+
+/** The gateway's address and keys: a Save form. */
 function GatewayFields({
 	admin,
 	detail,
@@ -337,7 +444,6 @@ function GatewayFields({
 }) {
 	const { t } = useMessages(messages);
 	const action = useAction();
-	const refreshing = useAction();
 	const [baseUrl, setBaseUrl] = useState(detail.baseUrl);
 	const [apiKey, setApiKey] = useState("");
 	const [adminKey, setAdminKey] = useState("");
@@ -361,11 +467,6 @@ function GatewayFields({
 			onDetail(done.value);
 		}
 	};
-	const refresh = async () => {
-		if (refreshing.pending) return;
-		const done = await refreshing.run((ctx) => admin.refresh({ provider: detail.provider }, ctx));
-		if (done.kind === "done") onDetail(done.value);
-	};
 	return (
 		<Form aria-label={detail.name} data-litellm-form="" onFormSubmit={() => void save()}>
 			<RowList>
@@ -384,7 +485,7 @@ function GatewayFields({
 					value={apiKey}
 				/>
 				<InputRow
-					description={detail.hasAdminKey ? t("keySet") : t("keyNotSet")}
+					description={detail.hasAdminKey ? t("keySet") : t("adminKeyDescription")}
 					label={t("adminKey")}
 					onChange={setAdminKey}
 					placeholder={t("apiKeyPlaceholder")}
@@ -393,18 +494,11 @@ function GatewayFields({
 				/>
 			</RowList>
 			<div className={styles.actions}>
-				<span className={styles.refreshed}>
-					{detail.refreshedAt > 0 ? t("refreshedAt", when(detail.refreshedAt)) : t("neverRefreshed")}
-				</span>
-				<Button hierarchy="secondary" onClick={() => void refresh()} pending={refreshing.pending}>
-					{t("refresh")}
-				</Button>
 				<Button type="submit" disabled={!changed} pending={action.pending}>
 					{t("save")}
 				</Button>
 			</div>
 			<ErrorLine text={action.error} />
-			<ErrorLine text={refreshing.error} />
 		</Form>
 	);
 }
@@ -415,7 +509,6 @@ function Usage({ admin, detail }: { readonly admin: AdminAccess; readonly detail
 	const action = useAction();
 	const [answer, setAnswer] = useState<UsageAnswer>();
 	useEffect(() => {
-		if (!detail.hasAdminKey) return;
 		let current = true;
 		void action
 			.overlap((ctx) => admin.usage({ provider: detail.provider }, ctx))
@@ -425,8 +518,8 @@ function Usage({ admin, detail }: { readonly admin: AdminAccess; readonly detail
 		return () => {
 			current = false;
 		};
-	}, [admin, detail.provider, detail.hasAdminKey, action.overlap]);
-	if (!detail.hasAdminKey || answer?.kind === "noAdminKey") return <RowNote>{t("usageNoAdmin")}</RowNote>;
+	}, [admin, detail.provider, action.overlap]);
+	if (answer?.kind === "noAdminKey") return <RowNote>{t("usageNoAdmin")}</RowNote>;
 	if (action.error !== undefined) return <ErrorLine text={action.error} />;
 	if (answer === undefined) return <RowNote>{t("loading")}</RowNote>;
 	if (answer.kind === "failed") return <RowNote>{t("usageFailed", answer.why)}</RowNote>;
@@ -439,246 +532,5 @@ function Usage({ admin, detail }: { readonly admin: AdminAccess; readonly detail
 				label={t("usageSpend", money(answer.spend), budget)}
 			/>
 		</RowList>
-	);
-}
-
-/** The gateway's models: each one's API (a click changes it), cost override and hide, and a Reset. */
-function ModelsList({
-	admin,
-	detail,
-	onDetail,
-}: {
-	readonly admin: AdminAccess;
-	readonly detail: GatewayDetail;
-	readonly onDetail: (detail: GatewayDetail) => void;
-}) {
-	const { t } = useMessages(messages);
-	return (
-		<>
-			<RowHeading>
-				{detail.models.length === 0 ? t("modelsTitle") : t("modelCount", detail.models.length)}
-			</RowHeading>
-			{detail.models.length === 0 ? (
-				<RowNote>{t("noModels")}</RowNote>
-			) : (
-				<RowList>
-					{detail.models.map((model) => (
-						<ModelRow key={model.id} admin={admin} detail={detail} model={model} onDetail={onDetail} />
-					))}
-				</RowList>
-			)}
-		</>
-	);
-}
-
-const NEXT_API: Record<string, string> = {
-	"openai-completions": "anthropic-messages",
-	"anthropic-messages": "openai-responses",
-	"openai-responses": "openai-completions",
-};
-
-/** One model: its name and API, the API cycle, thinking and Hide/Show buttons, the cost editor and Reset. */
-function ModelRow({
-	admin,
-	detail,
-	model,
-	onDetail,
-}: {
-	readonly admin: AdminAccess;
-	readonly detail: GatewayDetail;
-	readonly model: ModelView;
-	readonly onDetail: (detail: GatewayDetail) => void;
-}) {
-	const { t } = useMessages(messages);
-	const action = useAction();
-	const [editing, setEditing] = useState(false);
-	const [limiting, setLimiting] = useState(false);
-	const setOverride = async (override: ModelOverride | null) => {
-		if (action.pending) return;
-		const done = await action.run((ctx) =>
-			admin.override({ provider: detail.provider, model: model.id, override }, ctx),
-		);
-		if (done.kind === "done") onDetail(done.value);
-	};
-	const patch = (change: ModelOverride) => setOverride({ ...(model.override ?? {}), ...change });
-	const nextApi = NEXT_API[model.api] ?? "openai-completions";
-	return (
-		<li className={styles.model} data-litellm-model={model.id}>
-			<div className={styles.modelHead}>
-				<h4 className={styles.modelName}>{model.name}</h4>
-				{model.overridden ? <span className={styles.badge}>{t("overridden")}</span> : null}
-				{model.hidden ? <span className={styles.badge}>{t("hidden")}</span> : null}
-			</div>
-			{model.name === model.id ? null : <p className={styles.modelId}>{model.id}</p>}
-			<p className={styles.modelMeta}>
-				{model.api} · {t("costSummary", price(model.cost.input), price(model.cost.output))}
-				{" · "}
-				{t("limitsSummary", tokens(model.contextWindow), tokens(model.maxTokens))}
-				{model.reasoning ? ` · ${t("thinking")}` : null}
-			</p>
-			<div className={styles.modelActions}>
-				<Button
-					density="compact"
-					hierarchy="tertiary"
-					onClick={() => void patch({ api: nextApi as ModelView["api"] })}
-					pending={action.pending}
-				>
-					{t("useApi", nextApi)}
-				</Button>
-				<Button
-					density="compact"
-					hierarchy="tertiary"
-					onClick={() => void patch({ reasoning: !model.reasoning })}
-					pending={action.pending}
-				>
-					{model.reasoning ? t("thinkingOff") : t("thinkingOn")}
-				</Button>
-				<Button
-					density="compact"
-					hierarchy="tertiary"
-					onClick={() => void patch({ hidden: !model.hidden })}
-					pending={action.pending}
-				>
-					{model.hidden ? t("show") : t("hide")}
-				</Button>
-				<Button
-					density="compact"
-					hierarchy="tertiary"
-					aria-expanded={editing}
-					onClick={() => setEditing((now) => !now)}
-				>
-					{t("editCost")}
-				</Button>
-				<Button
-					density="compact"
-					hierarchy="tertiary"
-					aria-expanded={limiting}
-					onClick={() => setLimiting((now) => !now)}
-				>
-					{t("editLimits")}
-				</Button>
-				{model.overridden ? (
-					<Button
-						density="compact"
-						hierarchy="tertiary"
-						onClick={() => void setOverride(null)}
-						pending={action.pending}
-					>
-						{t("reset")}
-					</Button>
-				) : null}
-			</div>
-			{editing ? (
-				<div className={styles.editor}>
-					<CostEditor
-						cost={model.cost}
-						onSave={(cost) => {
-							setEditing(false);
-							void patch({ cost });
-						}}
-					/>
-				</div>
-			) : null}
-			{limiting ? (
-				<div className={styles.editor}>
-					<LimitsEditor
-						name={model.name}
-						contextWindow={model.contextWindow}
-						maxTokens={model.maxTokens}
-						onSave={(limits) => {
-							setLimiting(false);
-							void patch(limits);
-						}}
-					/>
-				</div>
-			) : null}
-			<ErrorLine text={action.error} />
-		</li>
-	);
-}
-
-/** A model's name, context window and max output, each optional in what is sent: Save sends all three as overrides. */
-function LimitsEditor({
-	name,
-	contextWindow,
-	maxTokens,
-	onSave,
-}: {
-	readonly name: string;
-	readonly contextWindow: number;
-	readonly maxTokens: number;
-	readonly onSave: (limits: { name: string; contextWindow: number; maxTokens: number }) => void;
-}) {
-	const { t } = useMessages(messages);
-	const [nameText, setName] = useState(name);
-	const [context, setContext] = useState(String(contextWindow));
-	const [output, setOutput] = useState(String(maxTokens));
-	const numbers = [context, output].map((text) => Number(text));
-	const valid =
-		nameText.trim() !== "" && numbers.every((value) => Number.isInteger(value) && value > 0 && value <= 100_000_000);
-	return (
-		<Form
-			aria-label={t("limitsTitle")}
-			onFormSubmit={() => {
-				if (valid) onSave({ name: nameText.trim(), contextWindow: numbers[0]!, maxTokens: numbers[1]! });
-			}}
-		>
-			<h4 className={styles.editorTitle}>{t("limitsTitle")}</h4>
-			<RowList>
-				<InputRow label={t("limitsName")} onChange={setName} value={nameText} />
-				<InputRow label={t("limitsContext")} onChange={setContext} value={context} />
-				<InputRow label={t("limitsOutput")} onChange={setOutput} value={output} />
-			</RowList>
-			{valid ? null : <RowNote>{t("limitsInvalid")}</RowNote>}
-			<div className={styles.actions}>
-				<Button type="submit" disabled={!valid}>
-					{t("save")}
-				</Button>
-			</div>
-		</Form>
-	);
-}
-
-/** Four price fields (per million tokens) and Save, to override a model's cost. */
-function CostEditor({
-	cost,
-	onSave,
-}: {
-	readonly cost: {
-		readonly input: number;
-		readonly output: number;
-		readonly cacheRead: number;
-		readonly cacheWrite: number;
-	};
-	readonly onSave: (cost: { input: number; output: number; cacheRead: number; cacheWrite: number }) => void;
-}) {
-	const { t } = useMessages(messages);
-	const [input, setInput] = useState(String(cost.input));
-	const [output, setOutput] = useState(String(cost.output));
-	const [cacheRead, setCacheRead] = useState(String(cost.cacheRead));
-	const [cacheWrite, setCacheWrite] = useState(String(cost.cacheWrite));
-	const numbers = [input, output, cacheRead, cacheWrite].map((text) => Number(text));
-	const valid = numbers.every((value) => Number.isFinite(value) && value >= 0);
-	return (
-		<Form
-			aria-label={t("costTitle")}
-			onFormSubmit={() => {
-				if (valid)
-					onSave({ input: numbers[0]!, output: numbers[1]!, cacheRead: numbers[2]!, cacheWrite: numbers[3]! });
-			}}
-		>
-			<h4 className={styles.editorTitle}>{t("costTitle")}</h4>
-			<RowList>
-				<InputRow label={t("costInput")} onChange={setInput} value={input} />
-				<InputRow label={t("costOutput")} onChange={setOutput} value={output} />
-				<InputRow label={t("costCacheRead")} onChange={setCacheRead} value={cacheRead} />
-				<InputRow label={t("costCacheWrite")} onChange={setCacheWrite} value={cacheWrite} />
-			</RowList>
-			<div className={styles.actions}>
-				<Button type="submit" disabled={!valid}>
-					{t("save")}
-				</Button>
-			</div>
-		</Form>
 	);
 }

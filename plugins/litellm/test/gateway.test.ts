@@ -256,3 +256,130 @@ it("reads the thinking levels a gateway tells of", () => {
 		},
 	);
 });
+
+/** What LiteLLM says of one model behind the name `model`. */
+const factsOf = (model: string, model_info: Record<string, unknown>) =>
+	parseModelInfo({ data: [{ model_name: "it", litellm_params: { model }, model_info }] }).it!;
+
+it("takes the output limit and the prices for long requests from what LiteLLM says", () => {
+	const facts = factsOf("openai/gpt-5.4", {
+		mode: "chat",
+		max_tokens: 1_050_000,
+		max_output_tokens: 128_000,
+		input_cost_per_token: 0.0000025,
+		output_cost_per_token: 0.000015,
+		cache_read_input_token_cost: 0.00000025,
+		input_cost_per_token_above_272k_tokens: 0.000005,
+		output_cost_per_token_above_272k_tokens: 0.0000225,
+		input_cost_per_token_above_272k_tokens_flex: 0.0000025,
+	});
+	assert.equal(facts.maxTokens, 128_000);
+	const tier = { inputTokensAbove: 272_000, input: 5, output: 22.5, cacheRead: 0.25, cacheWrite: 0 };
+	assert.deepEqual(facts.costTiers, [tier]);
+	const model = resolveModel("it", facts, undefined);
+	assert.deepEqual(piModelOf(model, "https://gw.example.com", "litellm").cost.tiers, [tier]);
+	// A person's own price is for every request.
+	assert.equal(applyOverride(model, { cost: FREE_COST }).costTiers, undefined);
+
+	const ranges = factsOf("dashscope/qwen-flash", {
+		input_cost_per_token: 0.00000005,
+		tiered_pricing: [
+			{ range: [0, 256_000], input_cost_per_token: 0.00000005 },
+			{ range: [256_000, 1_000_000], input_cost_per_token: 0.00000025, output_cost_per_token: 0.000002 },
+		],
+	});
+	assert.deepEqual(ranges.costTiers, [
+		{ inputTokensAbove: 256_000, input: 0.25, output: 2, cacheRead: 0, cacheWrite: 0 },
+	]);
+});
+
+it("keeps the catalog's prices for long requests only beside the catalog's own price", () => {
+	const costTiers = [{ inputTokensAbove: 200_000, input: 4, output: 12, cacheRead: 1, cacheWrite: 0 }];
+	const match = { cost: { input: 2, output: 6, cacheRead: 0.5, cacheWrite: 0 }, costTiers };
+	assert.deepEqual(resolveModel("grok", {}, match).costTiers, costTiers);
+	assert.equal(resolveModel("grok", { cost: { input: 3 } }, match).costTiers, undefined);
+});
+
+it("lists what a session can use by LiteLLM's mode, and by name when it says none", () => {
+	const rows = ["house-embedder", "sora-chat", "gpt-audio", "text-embedding-3", "plain"].map((id) => ({ id }));
+	const facts = {
+		"house-embedder": { mode: "image_generation" },
+		"sora-chat": { mode: "chat" },
+		"gpt-audio": { mode: "chat", audioOutput: true },
+	};
+	assert.deepEqual(parseModelIds({ data: rows }, facts), ["sora-chat", "plain"]);
+});
+
+it("uses the Responses API for a model served nowhere else", () => {
+	assert.equal(resolveModel("gpt-5-pro", { mode: "responses" }, undefined).api, "openai-responses");
+	const only = factsOf("azure/codex-mini", { supported_endpoints: ["/v1/responses"] });
+	assert.equal(resolveModel("codex", only, undefined).api, "openai-responses");
+	const both = factsOf("openai/gpt-5.4", { supported_endpoints: ["/v1/chat/completions", "/v1/responses"] });
+	const model = resolveModel("gpt-5.4", both, undefined);
+	assert.equal(model.api, "openai-completions");
+	assert.equal(model.responses, true);
+});
+
+it("tells Pi what a model needs done differently on the API it speaks", () => {
+	const claude = resolveModel(
+		"team-smart",
+		factsOf("bedrock/eu.anthropic.claude-opus-4-7", {
+			supports_adaptive_thinking: true,
+			supports_sampling_params: false,
+			thinking_always_on: true,
+		}),
+		{ promptCache: { short: 300, long: 3600 }, inputLimits: { maxRequestBytes: 1_000 } },
+	);
+	const definition = piModelOf(claude, "https://gw.example.com", "litellm");
+	assert.deepEqual(definition.compat, { forceAdaptiveThinking: true, supportsTemperature: false });
+	assert.deepEqual(definition.promptCache, { short: 300, long: 3600 });
+	assert.deepEqual(definition.inputLimits, { maxRequestBytes: 1_000 });
+	assert.equal(definition.thinkingLevelMap?.off, null);
+	const chat = piModelOf(applyOverride(claude, { api: "openai-completions" }), "https://gw.example.com", "litellm");
+	assert.deepEqual(chat.compat, { cacheControlFormat: "anthropic" });
+
+	const old = resolveModel(
+		"codestral",
+		{ maxCompletionTokens: false, streamOptions: false, promptCaching: false },
+		{ keepsReasoning: true, promptCache: { short: 300 } },
+	);
+	assert.deepEqual(piModelOf(old, "https://gw.example.com", "litellm").compat, {
+		maxTokensField: "max_tokens",
+		supportsUsageInStreaming: false,
+		requiresReasoningContentOnAssistantMessages: true,
+	});
+	assert.equal(old.promptCache, undefined);
+	// A Claude that Pi's catalog doesn't have.
+	const cached = { supports_prompt_caching: true, cache_creation_input_token_cost_above_1hr: 0.000006 };
+	const unlisted = resolveModel("fast", factsOf("anthropic/claude-sonnet-4-5", cached), undefined);
+	assert.deepEqual(unlisted.promptCache, { short: 300, long: 3_600 });
+	assert.equal(resolveModel("gpt", factsOf("openai/gpt-9", cached), undefined).promptCache, undefined);
+});
+
+it("offers the levels a person picked, each with the effort the model has for it", () => {
+	const model = resolveModel("house", { thinkingLevels: { high: "HIGH", low: null } }, undefined);
+	assert.deepEqual(applyOverride(model, { levels: ["off", "low", "high", "max"] }).thinkingLevels, {
+		minimal: null,
+		low: "low",
+		medium: null,
+		high: "HIGH",
+		xhigh: null,
+		max: "max",
+	});
+	assert.equal(applyOverride(model, { levels: ["high"] }).thinkingLevels?.off, null);
+	assert.deepEqual(applyOverride(model, { images: true }).input, ["text", "image"]);
+});
+
+it("refuses JSON settings that would break a request or give the key away", () => {
+	assert.ok(checkedOverride({ fields: { temperature: 0.2, metadata: { tags: ["pi"] } } }));
+	assert.equal(checkedOverride({ fields: { messages: [] } }), undefined);
+	assert.ok(checkedOverride({ headers: { "x-litellm-tags": "pi" } }));
+	assert.equal(checkedOverride({ headers: { Authorization: "Bearer sk" } }), undefined);
+	assert.equal(checkedOverride({ headers: { "x-a": "one\r\nx-b: two" } }), undefined);
+	assert.ok(checkedOverride({ compat: { maxTokensField: "max_tokens" } }));
+	assert.equal(checkedOverride({ compat: { maxTokensField: "tokens" } }), undefined);
+	assert.equal(checkedOverride({ compat: { supportsNothing: true } }), undefined);
+	assert.ok(checkedOverride({ levels: ["off", "low"] }));
+	assert.equal(checkedOverride({ levels: ["off"] }), undefined);
+	assert.equal(checkedOverride({ levels: ["huge"] }), undefined);
+});
